@@ -1,0 +1,55 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Open Atlas",
+  "version": "0.1.0",
+  "identifier": "dev.openatlas.poe2",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "cowork-studio",
+        "title": "Open Atlas — El Gremio",
+        "width": 1320,
+        "height": 840,
+        "minWidth": 390,
+        "minHeight": 640,
+        "resizable": true
+      },
+      {
+        "label": "overlay-card",
+        "title": "Open Atlas — Modo A",
+        "url": "overlay-card.html",
+        "width": 300,
+        "height": 340,
+        "visible": false,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true
+      },
+      {
+        "label": "overlay-hud",
+        "title": "Open Atlas — Modo B",
+        "url": "overlay-hud.html",
+        "width": 960,
+        "height": 640,
+        "visible": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": [
+      "icons/icon.png"
+    ]
+  }
+}

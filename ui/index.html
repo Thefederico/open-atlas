@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Open Atlas — El Gremio (Tauri v2 + Rust)</title>
+<style>
+  :root {
+    --bg: #090809;
+    --surface: #110d0f;
+    --surface-hover: #181114;
+    --line: #2a181e;
+    --line-strong: #4a1e2a;
+    --ink: #f3eff0;
+    --ink-soft: #b8afb2;
+    --ink-mute: #7c7175;
+    --accent: #e11d48;
+    --accent-bright: #f43f5e;
+    --accent-soft: #fda4af;
+    --accent-dim: #5e1123;
+    --warn: #fbbf24;
+    --fresh: #34d399;
+    --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+    --radius: 2px;
+    --measure: 1320px;
+  }
+
+  body.theme-instrument {
+    --bg: #0B1220;
+    --surface: #101C2F;
+    --surface-hover: #142238;
+    --line: #1E3250;
+    --line-strong: #2C466E;
+    --ink: #E8EEF8;
+    --ink-soft: #B5C4DA;
+    --ink-mute: #8FA3BF;
+    --accent: #D4A72C;
+    --accent-bright: #F0C44B;
+    --accent-soft: #FDE68A;
+    --accent-dim: #4D3D13;
+    --warn: #F59E0B;
+    --fresh: #4ADE80;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-mono);
+    font-size: 14px;
+    line-height: 1.55;
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+
+  body {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+
+  button, input {
+    font-family: inherit;
+    font-size: inherit;
+  }
+
+  button:focus-visible, input:focus-visible, a:focus-visible {
+    outline: 2px solid var(--accent-bright);
+    outline-offset: 2px;
+  }
+
+  /* Topbar */
+  .topbar {
+    width: 100%;
+    max-width: var(--measure);
+    margin: 0 auto;
+    padding: 16px 24px 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 1px solid var(--line);
+    position: relative;
+    z-index: 3;
+  }
+
+  .topbar-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    color: var(--ink);
+    letter-spacing: 0.04em;
+  }
+
+  .brand-dot {
+    width: 8px;
+    height: 8px;
+    background: var(--accent);
+    display: inline-block;
+  }
+
+  .league-pill {
+    font-size: 12px;
+    color: var(--ink-soft);
+    border: 1px solid var(--line);
+    padding: 2px 8px;
+    border-radius: var(--radius);
+  }
+
+  .topbar-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .seg-btn {
+    min-height: 36px;
+    padding: 6px 10px;
+    background: var(--surface);
+    color: var(--ink-soft);
+    border: 1px solid var(--line);
+    cursor: pointer;
+    font-size: 12px;
+    border-radius: var(--radius);
+  }
+
+  .seg-btn.active {
+    border-color: var(--accent);
+    color: var(--ink);
+    background: var(--surface-hover);
+  }
+
+  /* Workspace Grid */
+  .workspace {
+    width: 100%;
+    max-width: var(--measure);
+    margin: 0 auto;
+    padding: 20px 24px 140px;
+    display: grid;
+    grid-template-columns: 184px minmax(0, 1fr) 310px;
+    gap: 24px;
+    position: relative;
+    z-index: 3;
+  }
+
+  /* Left Navigation */
+  .nav-col {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .nav-btn {
+    min-height: 44px;
+    padding: 10px 12px;
+    text-align: left;
+    background: transparent;
+    color: var(--ink-soft);
+    border: 1px solid transparent;
+    border-left: 2px solid transparent;
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-radius: var(--radius);
+  }
+
+  .nav-btn:hover {
+    background: var(--surface);
+    color: var(--ink);
+  }
+
+  .nav-btn.active {
+    background: var(--surface);
+    color: var(--ink);
+    border-color: var(--line);
+    border-left-color: var(--accent);
+  }
+
+  .nav-tag {
+    font-size: 11px;
+    color: var(--ink-mute);
+  }
+
+  /* Center Main Column */
+  .main-col {
+    min-width: 0;
+  }
+
+  .view {
+    display: none;
+  }
+  .view.active {
+    display: block;
+  }
+
+  .mago-hero {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 16px;
+  }
+
+  .avatar-frame {
+    width: 72px;
+    height: 72px;
+    flex-shrink: 0;
+    border: 1px solid var(--line-strong);
+    padding: 2px;
+    overflow: hidden;
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+
+  .avatar-frame img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  body.is-thinking .avatar-frame {
+    border-color: #fb923c;
+    box-shadow: 0 0 16px rgba(249, 115, 22, 0.32);
+  }
+
+  .hero-title {
+    margin: 0 0 4px;
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  .hero-sub {
+    margin: 0;
+    font-size: 12px;
+    color: var(--ink-soft);
+    font-family: var(--font-sans);
+  }
+
+  /* Prompt form */
+  .prompt-form {
+    display: flex;
+    gap: 8px;
+    padding: 8px 10px;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-bottom: 2px solid var(--accent-dim);
+    margin-bottom: 14px;
+  }
+
+  .prompt-form input {
+    flex: 1;
+    min-width: 0;
+    min-height: 36px;
+    background: transparent;
+    border: 0;
+    color: var(--ink);
+  }
+
+  .btn-primary {
+    min-height: 44px;
+    padding: 8px 14px;
+    background: rgba(225, 29, 72, 0.16);
+    border: 1px solid var(--accent);
+    color: var(--ink);
+    cursor: pointer;
+    border-radius: var(--radius);
+    white-space: nowrap;
+  }
+
+  body.theme-instrument .btn-primary {
+    background: rgba(212, 167, 44, 0.18);
+  }
+
+  .btn-ghost {
+    min-height: 44px;
+    padding: 8px 12px;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    color: var(--ink-soft);
+    cursor: pointer;
+    border-radius: var(--radius);
+  }
+
+  .quick-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+
+  /* Guild Pipeline (6 roles) */
+  .guild-steps {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .guild-step {
+    padding: 10px 8px;
+    border-bottom: 1px solid var(--line);
+    display: grid;
+    grid-template-columns: 112px 1fr auto;
+    gap: 10px;
+    align-items: start;
+  }
+
+  .guild-step.vetoed {
+    background: rgba(251, 191, 36, 0.08);
+    border-left: 2px solid var(--warn);
+  }
+
+  .role-badge {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--accent-soft);
+    text-transform: uppercase;
+  }
+
+  .step-summary {
+    font-family: var(--font-sans);
+    font-size: 13px;
+    color: var(--ink-soft);
+  }
+
+  .status-pill {
+    font-size: 11px;
+    padding: 2px 6px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    white-space: nowrap;
+  }
+
+  .status-pill.FRESH { color: var(--fresh); border-color: rgba(52, 211, 153, 0.45); }
+  .status-pill.STALE { color: var(--warn); border-color: rgba(251, 191, 36, 0.45); }
+  .status-pill.LOW_LIQUIDITY { color: #fb923c; border-color: rgba(251, 146, 60, 0.45); }
+  .status-pill.NULL { color: var(--ink-soft); border-style: dashed; }
+
+  .null-hatch {
+    background: repeating-linear-gradient(
+      -45deg,
+      rgba(124, 113, 117, 0.1),
+      rgba(124, 113, 117, 0.1) 5px,
+      transparent 5px,
+      transparent 10px
+    );
+    border: 1px dashed var(--line-strong);
+  }
+
+  /* Panels / Tables */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    padding: 14px;
+    margin-bottom: 14px;
+    border-radius: var(--radius);
+  }
+
+  .panel-title {
+    margin: 0 0 10px;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--ink-mute);
+  }
+
+  .table-wrap {
+    overflow-x: auto;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+
+  th, td {
+    text-align: left;
+    padding: 8px 6px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  th {
+    color: var(--ink-mute);
+    font-weight: 500;
+  }
+
+  /* Diff lines */
+  .diff-box {
+    border: 1px solid var(--line);
+    background: var(--bg);
+    font-size: 12px;
+    max-height: 300px;
+    overflow: auto;
+  }
+
+  .diff-line {
+    padding: 3px 10px;
+    white-space: pre-wrap;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+  }
+  .diff-line.add { background: rgba(225, 29, 72, 0.13); color: var(--ink); }
+  .diff-line.del { background: rgba(124, 113, 117, 0.15); color: var(--ink-mute); text-decoration: line-through; }
+  .diff-line.null { background: rgba(251, 191, 36, 0.1); color: var(--warn); }
+
+  /* Character Sidebar */
+  .char-panel {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    padding: 14px;
+    border-radius: var(--radius);
+    align-self: start;
+  }
+
+  .res-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+    margin: 12px 0;
+  }
+
+  .res-box {
+    border: 1px solid var(--line);
+    padding: 8px;
+    background: var(--bg);
+  }
+
+  .res-box.danger {
+    border-color: var(--accent);
+    background: rgba(225, 29, 72, 0.1);
+  }
+
+  .slot-row {
+    padding: 6px 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 12px;
+  }
+
+  /* SVG Chart */
+  .chart-svg {
+    width: 100%;
+    height: 170px;
+    display: block;
+    background: var(--bg);
+    border: 1px solid var(--line);
+  }
+
+  /* Legal footer */
+  .disclaimer {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 4;
+    background: rgba(9, 8, 9, 0.92);
+    border-top: 1px solid var(--line);
+    padding: 8px 20px;
+    font-size: 11px;
+    color: var(--ink-mute);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .dither-floor {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 120px;
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  .dither-floor canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  @media (max-width: 980px) {
+    .workspace {
+      grid-template-columns: 1fr;
+      padding: 14px 14px 120px;
+      gap: 16px;
+    }
+    .nav-col {
+      flex-direction: row;
+      overflow-x: auto;
+      padding-bottom: 4px;
+    }
+    .nav-btn {
+      white-space: nowrap;
+      border-left: 1px solid var(--line);
+      border-bottom: 2px solid transparent;
+    }
+    .nav-btn.active {
+      border-bottom-color: var(--accent);
+    }
+    .guild-step {
+      grid-template-columns: 1fr;
+      gap: 4px;
+    }
+  }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <span class="brand"><span class="brand-dot"></span>OPEN ATLAS · EL GREMIO</span>
+      <span class="league-pill" id="leagueBadge">Conquerors of Wraeclast (1.0.1)</span>
+      <span class="league-pill" id="rateBadge">GGG 80% Cap: —</span>
+    </div>
+    <div class="topbar-right">
+      <button type="button" class="seg-btn active" id="btnLocal">Local Qwen · $0</button>
+      <button type="button" class="seg-btn" id="btnCloud">Cloud Credits · $4.82</button>
+      <button type="button" class="seg-btn" id="btnTheme">Tema: Obsidian Ruby</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <nav class="nav-col" aria-label="Vistas de Open Atlas">
+      <button type="button" class="nav-btn active" data-view="mago"><span>Mago / Gremio</span><span class="nav-tag">6 roles</span></button>
+      <button type="button" class="nav-btn" data-view="filtro"><span>Filtro (.filter)</span><span class="nav-tag">.bak</span></button>
+      <button type="button" class="nav-btn" data-view="mejoras"><span>Mejoras</span><span class="nav-tag">trade2</span></button>
+      <button type="button" class="nav-btn" data-view="overlay"><span>Overlays A/B</span><span class="nav-tag">ToS</span></button>
+      <button type="button" class="nav-btn" data-view="mercado"><span>Mercado</span><span class="nav-tag">NULL!=0</span></button>
+    </nav>
+
+    <section class="main-col">
+      <!-- View 1: Mago / El Gremio -->
+      <div class="view active" id="view-mago">
+        <div class="mago-hero">
+          <div class="avatar-frame">
+            <img src="assets/avatar-mago.jpg" alt="Retrato de El Mago" />
+          </div>
+          <div>
+            <h1 class="hero-title">El Gremio · Arnés Agéntico en Rust (Capa 2.5)</h1>
+            <p class="hero-sub" id="heroSub">Sin sidecar TypeScript · La Biblioteca (PoE 2 v1.0.1) + La Fragua + El Consejo</p>
+          </div>
+        </div>
+
+        <form class="prompt-form" id="missionForm">
+          <input id="missionInput" type="text" value="Cerrar Caos -12% en Waystone T11 con 42 Ex y proteger Goldshaper SIN_DATOS en .filter" aria-label="Instrucción para El Gremio" />
+          <button type="submit" class="btn-primary" id="runMissionBtn">Ejecutar Gremio</button>
+        </form>
+
+        <div class="quick-actions">
+          <button type="button" class="btn-ghost" id="btnRunVeto">Probar Veto del Guardián (NULL→0)</button>
+          <button type="button" class="btn-ghost" id="btnGoFiltro">Ver Diff .filter</button>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title" id="missionStateTitle">El Consejo · Traza de Ejecución</div>
+          <p id="answerSummary" style="margin:0 0 12px; font-family:var(--font-sans); color:var(--ink);">
+            Cargando estado desde SQLite WAL en Rust...
+          </p>
+          <ul class="guild-steps" id="guildSteps"></ul>
+        </div>
+      </div>
+
+      <!-- View 2: Filtro -->
+      <div class="view" id="view-filtro">
+        <div class="panel">
+          <div class="panel-title">La Fragua · Staging y Respaldo Atómico (.bak)</div>
+          <div id="filterMeta" style="font-size:12px; color:var(--ink-soft); margin-bottom:10px;"></div>
+          <div class="diff-box" id="diffBox"></div>
+          <div style="margin-top:12px; display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
+            <button type="button" class="btn-primary" id="applyFilterBtn">Aplicar y guardar copia (.bak)</button>
+            <span id="applyResultMsg" style="font-size:12px; color:var(--fresh);"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- View 3: Mejoras -->
+      <div class="view" id="view-mejoras">
+        <div class="panel">
+          <div class="panel-title">Plan de Upgrades · Presupuesto en Exalted (NULL excluido de sumas)</div>
+          <div id="upgradesList"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-title">Telemetría Pasiva `Client.txt` (Solo Lectura)</div>
+          <div id="clientLogList" style="font-size:12px;"></div>
+        </div>
+      </div>
+
+      <!-- View 4: Overlays A/B -->
+      <div class="view" id="view-overlay">
+        <div class="panel">
+          <div class="panel-title">Overlays A/B y Capacidades Nativas</div>
+          <p id="platformNote" style="font-size:12px; color:var(--ink-soft); margin-top:0;"></p>
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px;">
+            <div class="panel" style="margin:0;">
+              <div class="panel-title">Modo A · overlay-card (1 tecla = 1 lectura)</div>
+              <iframe src="overlay-card.html" title="Vista previa Modo A" style="width:100%; height:210px; border:1px solid var(--line);"></iframe>
+            </div>
+            <div class="panel" style="margin:0;">
+              <div class="panel-title">Modo B · overlay-hud (Click-Through Opt-In)</div>
+              <iframe src="overlay-hud.html" title="Vista previa Modo B" style="width:100%; height:210px; border:1px solid var(--line);"></iframe>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- View 5: Mercado (Time Machine + Arbitrage + Signal Audit) -->
+      <div class="view" id="view-mercado">
+        <div class="panel">
+          <div class="panel-title">Time Machine · Divine Orb (Exalted) — Cortes Reales NULL != 0</div>
+          <svg class="chart-svg" id="timeMachineSvg" viewBox="0 0 600 170" preserveAspectRatio="none" aria-label="Gráfica Time Machine con huecos NULL"></svg>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title">Precios Normalizados (Triple Divisa + Frescura)</div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Ítem</th><th>Exalted</th><th>Chaos</th><th>Divine</th><th>Muestra</th><th>Estado</th></tr>
+              </thead>
+              <tbody id="marketBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title">Arbitrage Engine (Gold Fee) & Signal Audit</div>
+          <div id="arbitrageBody" style="font-size:12px;"></div>
+          <div id="auditSummary" style="margin-top:10px; font-size:12px; color:var(--ink-soft);"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Sidebar: Character Paper-Doll -->
+    <aside class="char-panel">
+      <div class="panel-title">Personaje Activo (Ficha GGG)</div>
+      <div id="charHeader" style="font-size:13px; font-weight:600;"></div>
+      <div id="charSub" style="font-size:12px; color:var(--ink-soft); margin-bottom:8px;"></div>
+      <div class="res-grid" id="resGrid"></div>
+      <div class="panel-title" style="margin-top:12px;">Equipo Equipado</div>
+      <div id="slotsList"></div>
+    </aside>
+  </main>
+
+  <div class="dither-floor" aria-hidden="true">
+    <canvas id="ditherCanvas"></canvas>
+  </div>
+
+  <footer class="disclaimer">
+    <span>Open Atlas · Single Tauri v2 + Rust binary (no TS backend) · NULL != 0</span>
+    <span>This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</span>
+  </footer>
+
+  <script type="module">
+    import { atlasBridge } from "./bridge.js";
+
+    let snapshot = null;
+
+    function fmtNum(v, decimals = 1) {
+      return v === null || v === undefined ? "—" : Number(v).toFixed(decimals);
+    }
+
+    function renderSnapshot(data) {
+      snapshot = data;
+      document.getElementById("leagueBadge").textContent = data.league;
+
+      const ggg = data.source_health.find(s => s.source.includes("GGG Currency"));
+      if (ggg) {
+        document.getElementById("rateBadge").textContent =
+          `GGG 80% Cap: ${ggg.available_tokens.toFixed(0)}/${ggg.effective_cap_80pct} (limit ${ggg.reported_limit})`;
+      }
+
+      document.getElementById("btnLocal").classList.toggle("active", data.llm_mode === "local");
+      document.getElementById("btnCloud").classList.toggle("active", data.llm_mode === "cloud");
+      document.getElementById("btnCloud").textContent = `Cloud Credits · $${data.llm_credits_usd.toFixed(2)}`;
+
+      renderCharacter(data.character);
+      renderFilterDiff(data.filter_preview);
+      renderMarket(data);
+      renderClientEvents(data.client_events);
+      document.getElementById("platformNote").textContent =
+        `OS: ${data.platform.os} · ${data.platform.mode_a_rule} · ${data.platform.ggg_tos_note}`;
+
+      if (data.last_mission) {
+        renderMission(data.last_mission);
+      }
+    }
+
+    function renderCharacter(c) {
+      document.getElementById("charHeader").textContent = `${c.name} · ${c.ascendancy} (${c.class_name})`;
+      document.getElementById("charSub").textContent =
+        `Nivel ${c.level} · ${c.area_tier} · Spirit ${c.spirit_used}/${c.spirit_max} · ${c.budget_exalted} Ex`;
+      document.getElementById("resGrid").innerHTML = `
+        <div class="res-box"><div>Fuego</div><strong>${c.res_fire}%</strong></div>
+        <div class="res-box"><div>Frío</div><strong>${c.res_cold}%</strong></div>
+        <div class="res-box"><div>Rayo</div><strong>${c.res_lightning}%</strong></div>
+        <div class="res-box danger"><div>Caos (T11 meta 75%)</div><strong>${c.res_chaos}%</strong></div>
+      `;
+      document.getElementById("slotsList").innerHTML = c.slots.map(s => `
+        <div class="slot-row">
+          <div><strong>${s.slot}:</strong> ${s.item_name} <span style="color:var(--ink-mute)">ilvl ${s.ilvl}</span></div>
+          <div style="color:var(--ink-soft); font-size:11px;">${s.stats_summary}</div>
+        </div>
+      `).join("");
+    }
+
+    function renderMission(m) {
+      document.getElementById("missionStateTitle").textContent =
+        `El Consejo · Estado: ${m.state} · Reintentos Guardián: ${m.retries}/${m.max_retries} · ${m.llm_mode}`;
+      document.getElementById("answerSummary").textContent = m.answer_summary;
+      document.getElementById("guildSteps").innerHTML = m.steps.map(st => `
+        <li class="guild-step ${st.vetoed ? "vetoed" : ""}">
+          <span class="role-badge">${st.role}</span>
+          <div class="step-summary">
+            <div><strong>${st.action}</strong> <span style="color:var(--ink-mute)">(${st.privilege})</span></div>
+            <div>${st.summary}</div>
+          </div>
+          <span class="status-pill ${st.data_status}">${st.vetoed ? "VETO" : st.data_status}</span>
+        </li>
+      `).join("");
+
+      if (m.filter_diff) {
+        renderFilterDiff(m.filter_diff);
+      }
+      renderUpgrades(m.upgrades || []);
+    }
+
+    function renderFilterDiff(diff) {
+      if (!diff) return;
+      document.getElementById("filterMeta").textContent =
+        `Estado: ${diff.stage_state} · Reglas: ${diff.affected_rules} · Staging: ${diff.staged_path}` +
+        (diff.backup_path ? ` · Backup: ${diff.backup_path}` : "");
+      document.getElementById("diffBox").innerHTML = diff.diff_lines
+        .map(l => `<div class="diff-line ${l.kind}">${escapeHtml(l.text)}</div>`)
+        .join("");
+    }
+
+    function renderUpgrades(upgrades) {
+      if (!upgrades.length) {
+        document.getElementById("upgradesList").innerHTML =
+          `<div style="color:var(--ink-mute); font-size:12px;">Ejecuta El Gremio para generar enlaces deterministas de trade2.</div>`;
+        return;
+      }
+      document.getElementById("upgradesList").innerHTML = upgrades.map(u => `
+        <div class="slot-row ${u.price_state === "NULL" ? "null-hatch" : ""}" style="padding:8px;">
+          <div><strong>${u.slot}</strong> · ${u.target_item} · <strong>${u.est_exalted ? u.est_exalted + " Ex" : "— NULL (SIN_DATOS)"}</strong></div>
+          <div style="color:var(--ink-soft);">${u.reason}</div>
+          <div style="color:var(--ink-mute); font-size:11px; margin-top:4px;">${u.trade2_url}</div>
+        </div>
+      `).join("");
+    }
+
+    function renderClientEvents(events) {
+      document.getElementById("clientLogList").innerHTML = events
+        .map(e => `<div class="slot-row"><strong>[${e.kind}]</strong> ${e.timestamp} · ${e.detail}</div>`)
+        .join("");
+    }
+
+    function renderMarket(data) {
+      document.getElementById("marketBody").innerHTML = data.market_items.map(it => {
+        const isNull = it.price.state === "NULL";
+        return `
+          <tr class="${isNull ? "null-hatch" : ""}">
+            <td>${it.name}</td>
+            <td>${fmtNum(it.price.exalted, 1)}</td>
+            <td>${fmtNum(it.price.chaos, 1)}</td>
+            <td>${fmtNum(it.price.divine, 2)}</td>
+            <td>n=${it.price.sample_size}</td>
+            <td><span class="status-pill ${it.price.state}">${it.price.state}</span></td>
+          </tr>
+        `;
+      }).join("");
+
+      renderTimeMachineChart(data.time_machine);
+
+      document.getElementById("arbitrageBody").innerHTML = data.arbitrage_routes.map(r => `
+        <div class="slot-row ${r.excluded_reason ? "null-hatch" : ""}" style="padding:8px;">
+          <div><strong>${r.path}</strong> · Gold fee: ${r.gold_fee} · Score: ${r.opportunity_score ?? "— NULL"}</div>
+          <div style="color:${r.excluded_reason ? "var(--warn)" : "var(--fresh)"};">
+            ${r.excluded_reason ? r.excluded_reason : `Retorno neto: +${r.net_profit_pct}% (slippage ${r.slippage_pct}%)`}
+          </div>
+        </div>
+      `).join("");
+
+      const a = data.signal_audit;
+      document.getElementById("auditSummary").textContent =
+        `Signal Audit: ${a.total_signals} señales · Win Rate: ${a.win_rate_pct}% · Sin verificar (NULL): ${a.null_unverifiable_pct}%`;
+    }
+
+    function renderTimeMachineChart(points) {
+      const svg = document.getElementById("timeMachineSvg");
+      if (!points.length) return;
+      const w = 600, h = 170, pad = 22;
+      const vals = points.map(p => p.median_exalted).filter(v => v !== null);
+      const minV = Math.min(...vals) - 3;
+      const maxV = Math.max(...vals) + 3;
+      const xStep = (w - pad * 2) / Math.max(1, points.length - 1);
+      const yFor = v => h - pad - ((v - minV) / Math.max(1, maxV - minV)) * (h - pad * 2);
+
+      let parts = [];
+      // Render hatched NULL outage bands & split polylines (never interpolate across NULL!)
+      let seg = [];
+      points.forEach((p, idx) => {
+        const x = pad + idx * xStep;
+        if (p.median_exalted === null) {
+          if (seg.length > 1) {
+            parts.push(`<polyline fill="none" stroke="var(--accent-bright)" stroke-width="2" points="${seg.join(" ")}" />`);
+          }
+          seg = [];
+          parts.push(`<rect x="${x - 16}" y="${pad}" width="32" height="${h - pad * 2}" fill="rgba(251,191,36,0.12)" stroke="var(--warn)" stroke-dasharray="3 3" />`);
+          parts.push(`<text x="${x}" y="${h / 2}" text-anchor="middle" fill="var(--warn)" font-size="10">NULL</text>`);
+        } else {
+          const y = yFor(p.median_exalted);
+          seg.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+          parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="var(--accent-bright)" />`);
+        }
+        parts.push(`<text x="${x.toFixed(1)}" y="${h - 6}" text-anchor="middle" fill="var(--ink-mute)" font-size="10">${p.timestamp}</text>`);
+      });
+      if (seg.length > 1) {
+        parts.push(`<polyline fill="none" stroke="var(--accent-bright)" stroke-width="2" points="${seg.join(" ")}" />`);
+      }
+      svg.innerHTML = parts.join("");
+    }
+
+    function escapeHtml(s) {
+      return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function switchView(name) {
+      document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.view === name));
+      document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === `view-${name}`));
+    }
+
+    document.querySelectorAll(".nav-btn").forEach(btn => {
+      btn.addEventListener("click", () => switchView(btn.dataset.view));
+    });
+
+    document.getElementById("btnTheme").addEventListener("click", () => {
+      const inst = document.body.classList.toggle("theme-instrument");
+      document.getElementById("btnTheme").textContent = inst ? "Tema: Instrument Panel" : "Tema: Obsidian Ruby";
+    });
+
+    document.getElementById("btnLocal").addEventListener("click", async () => {
+      renderSnapshot(await atlasBridge.setLlmMode("local"));
+    });
+    document.getElementById("btnCloud").addEventListener("click", async () => {
+      renderSnapshot(await atlasBridge.setLlmMode("cloud"));
+    });
+
+    async function launchMission(prompt, simulateFlaw) {
+      document.body.classList.add("is-thinking");
+      try {
+        const res = await atlasBridge.runMission(prompt, simulateFlaw);
+        renderMission(res);
+      } finally {
+        document.body.classList.remove("is-thinking");
+      }
+    }
+
+    document.getElementById("missionForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const prompt = document.getElementById("missionInput").value.trim();
+      if (prompt) await launchMission(prompt, false);
+    });
+
+    document.getElementById("btnRunVeto").addEventListener("click", async () => {
+      const prompt = document.getElementById("missionInput").value.trim();
+      await launchMission(prompt, true);
+    });
+
+    document.getElementById("btnGoFiltro").addEventListener("click", () => switchView("filtro"));
+
+    document.getElementById("applyFilterBtn").addEventListener("click", async () => {
+      const applied = await atlasBridge.applyFilter();
+      renderFilterDiff(applied);
+      document.getElementById("applyResultMsg").textContent =
+        `Aplicado atómicamente con respaldo: ${applied.backup_path || "creado"}`;
+    });
+
+    // Static Bayer dither floor (zero continuous animation loop to save VRAM)
+    function drawStaticDither() {
+      const canvas = document.getElementById("ditherCanvas");
+      const w = canvas.width = window.innerWidth;
+      const h = canvas.height = 120;
+      const ctx = canvas.getContext("2d");
+      const bayer = [[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]];
+      ctx.clearRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 3) {
+        const t = y / h;
+        for (let x = 0; x < w; x += 3) {
+          const threshold = bayer[(y / 3) & 3][(x / 3) & 3] / 16;
+          if (t * 0.68 > threshold) {
+            ctx.fillStyle = t > 0.8 ? "rgba(225, 29, 72, 0.24)" : "rgba(159, 18, 57, 0.14)";
+            ctx.fillRect(x, y, 2, 2);
+          }
+        }
+      }
+    }
+
+    drawStaticDither();
+
+    // Boot from Rust backend + run initial El Gremio mission automatically
+    (async () => {
+      const snap = await atlasBridge.getSnapshot();
+      renderSnapshot(snap);
+      await launchMission(document.getElementById("missionInput").value, false);
+    })();
+  </script>
+</body>
+</html>

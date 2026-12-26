@@ -1,0 +1,947 @@
+use std::path::Path;
+
+use chrono::Utc;
+use rusqlite::{params, Connection};
+use sha2::{Digest, Sha256};
+
+use crate::ingest::{normalize_triple_price, parse_client_log_lines, TokenBucket};
+use crate::models::{
+    ArbitrageRoute, BreakerState, CharacterProfile, CharacterSlot, ClientLogEvent, CurrencyRates,
+    MarketItem, PriceState, SignalAuditEntry, SignalAuditSummary, SkillEntry, SourceHealth,
+    TimeMachinePoint, TriplePrice,
+};
+
+pub struct AtlasDb {
+    pub conn: Connection,
+}
+
+impl AtlasDb {
+    pub fn open(path: &Path) -> Result<Self, String> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("db mkdir error: {e}"))?;
+        }
+        let conn = Connection::open(path).map_err(|e| format!("sqlite open error: {e}"))?;
+        conn.execute_batch(
+            "
+            PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = NORMAL;
+            PRAGMA busy_timeout = 1500;
+            PRAGMA foreign_keys = ON;
+            ",
+        )
+        .map_err(|e| format!("sqlite pragma error: {e}"))?;
+
+        let db = Self { conn };
+        db.init_schema()?;
+        db.seed_if_empty()?;
+        Ok(db)
+    }
+
+    pub fn open_in_memory() -> Result<Self, String> {
+        let conn = Connection::open_in_memory().map_err(|e| format!("sqlite mem error: {e}"))?;
+        conn.execute_batch("PRAGMA busy_timeout = 1500; PRAGMA foreign_keys = ON;")
+            .map_err(|e| format!("sqlite pragma error: {e}"))?;
+        let db = Self { conn };
+        db.init_schema()?;
+        db.seed_if_empty()?;
+        Ok(db)
+    }
+
+    fn init_schema(&self) -> Result<(), String> {
+        self.conn
+            .execute_batch(
+                "
+                CREATE TABLE IF NOT EXISTS league (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    active INTEGER NOT NULL,
+                    started_utc TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS item_catalog (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    ilvl INTEGER NOT NULL,
+                    rarity TEXT NOT NULL,
+                    trade2_url TEXT NOT NULL,
+                    affixes_json TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS currency_rate_snapshot (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    league_id TEXT NOT NULL,
+                    divine_in_exalted REAL,
+                    chaos_in_exalted REAL,
+                    divine_in_chaos REAL,
+                    state TEXT NOT NULL,
+                    timestamp_utc TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS market_price_snapshot (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    league_id TEXT NOT NULL,
+                    item_id TEXT NOT NULL,
+                    price_exalted REAL,
+                    price_chaos REAL,
+                    price_divine REAL,
+                    state TEXT NOT NULL,
+                    sample_size INTEGER NOT NULL,
+                    age_minutes INTEGER,
+                    change_24h_pct REAL,
+                    source TEXT NOT NULL,
+                    timestamp_utc TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS aggregated_candle (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    league_id TEXT NOT NULL,
+                    item_id TEXT NOT NULL,
+                    granularity TEXT NOT NULL,
+                    bucket_ts TEXT NOT NULL,
+                    median_exalted REAL,
+                    mad_exalted REAL,
+                    sample_size INTEGER NOT NULL,
+                    state TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS arbitrage_opportunity (
+                    id TEXT PRIMARY KEY,
+                    league_id TEXT NOT NULL,
+                    path TEXT NOT NULL,
+                    net_profit_pct REAL,
+                    gold_fee INTEGER NOT NULL,
+                    slippage_pct REAL NOT NULL,
+                    opportunity_score INTEGER,
+                    leg_states_json TEXT NOT NULL,
+                    excluded_reason TEXT
+                );
+                CREATE TABLE IF NOT EXISTS signal_audit_log (
+                    id TEXT PRIMARY KEY,
+                    route TEXT NOT NULL,
+                    t0_score INTEGER NOT NULL,
+                    outcome_t4h TEXT NOT NULL,
+                    realized_pct REAL,
+                    state TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS source_health_state (
+                    source TEXT PRIMARY KEY,
+                    breaker TEXT NOT NULL,
+                    effective_cap_80pct INTEGER NOT NULL,
+                    reported_limit INTEGER NOT NULL,
+                    available_tokens REAL NOT NULL,
+                    latency_ms INTEGER,
+                    freshness TEXT NOT NULL,
+                    last_error TEXT
+                );
+                CREATE TABLE IF NOT EXISTS user_config (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS character_profile (
+                    id TEXT PRIMARY KEY,
+                    league_id TEXT NOT NULL,
+                    payload_json TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS skill_registry (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    version TEXT NOT NULL,
+                    model_profile TEXT NOT NULL,
+                    max_steps INTEGER NOT NULL,
+                    allowed_tools_json TEXT NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    verified INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS mission_run (
+                    mission_id TEXT PRIMARY KEY,
+                    prompt TEXT NOT NULL,
+                    llm_mode TEXT NOT NULL,
+                    state TEXT NOT NULL,
+                    retries INTEGER NOT NULL,
+                    answer_summary TEXT NOT NULL,
+                    created_utc TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS mission_step_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    mission_id TEXT NOT NULL,
+                    step_index INTEGER NOT NULL,
+                    role TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    privilege TEXT NOT NULL,
+                    data_status TEXT NOT NULL,
+                    summary TEXT NOT NULL,
+                    vetoed INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS mission_artifact (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    mission_id TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    payload_json TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS scribe_memory (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    key TEXT NOT NULL,
+                    summary TEXT NOT NULL,
+                    updated_utc TEXT NOT NULL
+                );
+                ",
+            )
+            .map_err(|e| format!("schema init error: {e}"))
+    }
+
+    fn seed_if_empty(&self) -> Result<(), String> {
+        let count: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM league", [], |r| r.get(0))
+            .map_err(|e| format!("count league error: {e}"))?;
+        if count > 0 {
+            return Ok(());
+        }
+
+        let now = Utc::now().to_rfc3339();
+        self.conn
+            .execute(
+                "INSERT INTO league (id, name, active, started_utc) VALUES (?1, ?2, 1, ?3)",
+                params![
+                    "conquerors_1_0",
+                    "Conquerors of Wraeclast (1.0.1)",
+                    "2026-12-11T19:00:00Z"
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+
+        self.conn
+            .execute(
+                "INSERT INTO user_config (key, value) VALUES ('llm_mode', 'local'), ('credits_usd', '4.82')",
+                [],
+            )
+            .map_err(|e| e.to_string())?;
+
+        let div_in_ex = 112.0_f64;
+        let ch_in_ex = 3.2_f64;
+        self.conn
+            .execute(
+                "INSERT INTO currency_rate_snapshot (league_id, divine_in_exalted, chaos_in_exalted, divine_in_chaos, state, timestamp_utc)
+                 VALUES (?1, ?2, ?3, ?4, 'FRESH', ?5)",
+                params![
+                    "conquerors_1_0",
+                    div_in_ex,
+                    ch_in_ex,
+                    (div_in_ex / ch_in_ex * 10.0).round() / 10.0,
+                    now
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+
+        // Seed items including fresh, low-liquidity, stale, and NULL (SIN_DATOS) items.
+        let items: Vec<(&str, &str, &str, u16, &str, Vec<f64>, Option<u32>, Option<f64>, &str, Vec<&str>)> = vec![
+            (
+                "divine_orb",
+                "Divine Orb",
+                "Currency",
+                1,
+                "Currency",
+                vec![110.0, 111.5, 112.0, 112.0, 113.0, 114.0, 111.8, 112.4],
+                Some(4),
+                Some(3.7),
+                "https://www.pathofexile.com/trade2/search/poe2/Conquerors",
+                vec!["Reforge numeric values of explicit modifiers", "Endgame reserve currency"],
+            ),
+            (
+                "svalinn_shield",
+                "Svalinn (Crucible Tower Shield)",
+                "Shield",
+                79,
+                "Unique",
+                vec![280.0, 290.0, 295.0, 300.0, 305.0, 315.0],
+                Some(9),
+                Some(6.2),
+                "https://www.pathofexile.com/trade2/search/poe2/Conquerors?q=Svalinn",
+                vec!["Lucky Block Chance (effective ~75%)", "+120 Armour", "-10% Max Block penalty mitigated"],
+            ),
+            (
+                "goldshaper_new",
+                "Goldshaper (1.0.1 Unique)",
+                "Belt",
+                81,
+                "Unique",
+                vec![], // SIN_DATOS / NULL — must NEVER coerce to 0 or be hidden in filter!
+                None,
+                None,
+                "https://www.pathofexile.com/trade2/search/poe2/Conquerors?q=Goldshaper",
+                vec!["1.0.1 release item — insufficient trade volume", "Fail-safe Show rule in .filter"],
+            ),
+            (
+                "essence_sanguar",
+                "Essence of the Sanguar",
+                "Essence",
+                80,
+                "Currency",
+                vec![44.0, 48.0], // n=2 LowLiquidity — excluded from Arbitrage
+                Some(18),
+                None,
+                "https://www.pathofexile.com/trade2/search/poe2/Conquerors?q=Sanguar",
+                vec!["n=2 samples: Low liquidity warning", "Excluded from Arbitrage routes"],
+            ),
+            (
+                "amethyst_ring_t11",
+                "Amethyst Ring (ilvl 75 · Chaos + Ele Res)",
+                "Ring",
+                75,
+                "Rare",
+                vec![14.0, 15.0, 16.0, 16.5, 18.0, 22.0],
+                Some(6),
+                Some(-2.1),
+                "https://www.pathofexile.com/trade2/search/poe2/Conquerors?q=AmethystRingChaos",
+                vec!["Implicit +11% Chaos Resistance", "+38% Chaos Res", "+36% Fire Res", "+68 Max Life"],
+            ),
+            (
+                "gatecrasher_stale",
+                "Gatecrasher (Stale Cache)",
+                "Boots",
+                82,
+                "Unique",
+                vec![62.0, 64.0, 65.0, 68.0, 70.0],
+                Some(110), // >75m => STALE
+                Some(0.0),
+                "https://www.pathofexile.com/trade2/search/poe2/Conquerors?q=Gatecrasher",
+                vec!["Cache age 110m (STALE > 75m)", "Excluded from Arbitrage until refreshed"],
+            ),
+        ];
+
+        for (id, name, cat, ilvl, rarity, samples, age, chg, url, affixes) in items {
+            let triple = normalize_triple_price(
+                &samples,
+                Some(div_in_ex),
+                Some(ch_in_ex),
+                age,
+                if samples.is_empty() { "poe2scout (NULL)" } else { "GGG Exchange + poe.ninja" },
+            );
+            let state_str = format!("{:?}", triple.state).to_uppercase();
+            let affixes_json = serde_json::to_string(&affixes).unwrap_or_else(|_| "[]".into());
+            self.conn
+                .execute(
+                    "INSERT INTO item_catalog (id, name, category, ilvl, rarity, trade2_url, affixes_json)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![id, name, cat, ilvl as i64, rarity, url, affixes_json],
+                )
+                .map_err(|e| e.to_string())?;
+            self.conn
+                .execute(
+                    "INSERT INTO market_price_snapshot
+                     (league_id, item_id, price_exalted, price_chaos, price_divine, state, sample_size, age_minutes, change_24h_pct, source, timestamp_utc)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                    params![
+                        "conquerors_1_0",
+                        id,
+                        triple.exalted,
+                        triple.chaos,
+                        triple.divine,
+                        state_str,
+                        triple.sample_size as i64,
+                        triple.age_minutes.map(|a| a as i64),
+                        chg,
+                        triple.source,
+                        now
+                    ],
+                )
+                .map_err(|e| e.to_string())?;
+        }
+
+        // Seed Time Machine series with explicit NULL outage gaps (never 0!)
+        let tm_points: Vec<(&str, Option<f64>, Option<f64>, u32, &str)> = vec![
+            ("08:00", Some(106.0), Some(2.4), 48, "FRESH"),
+            ("09:00", Some(107.5), Some(2.1), 52, "FRESH"),
+            ("10:00", None, None, 0, "NULL"), // real gap
+            ("11:00", None, None, 0, "NULL"), // real gap
+            ("12:00", Some(109.2), Some(3.0), 41, "FRESH"),
+            ("13:00", Some(110.8), Some(2.8), 63, "FRESH"),
+            ("14:00", Some(111.4), Some(2.5), 59, "FRESH"),
+            ("15:00", Some(112.0), Some(2.2), 71, "FRESH"),
+        ];
+        for (ts, med, mad, n, st) in tm_points {
+            self.conn
+                .execute(
+                    "INSERT INTO aggregated_candle (league_id, item_id, granularity, bucket_ts, median_exalted, mad_exalted, sample_size, state)
+                     VALUES ('conquerors_1_0', 'divine_orb', '1h', ?1, ?2, ?3, ?4, ?5)",
+                    params![ts, med, mad, n as i64, st],
+                )
+                .map_err(|e| e.to_string())?;
+        }
+
+        // Seed Arbitrage routes (with Gold fee deduction & strict NULL/Stale exclusion)
+        let routes = vec![
+            (
+                "arb_tri_ex_ch_div",
+                "Exalted → Chaos → Divine → Exalted",
+                Some(4.35),
+                1850_i64,
+                0.85_f64,
+                Some(84_i64),
+                vec![PriceState::Fresh, PriceState::Fresh, PriceState::Fresh],
+                None::<&str>,
+            ),
+            (
+                "arb_sanguar_excl",
+                "Exalted → Essence of the Sanguar → Divine",
+                None,
+                920,
+                1.40,
+                None,
+                vec![PriceState::Fresh, PriceState::LowLiquidity, PriceState::Fresh],
+                Some("Excluded: Essence of the Sanguar has Low Liquidity (n=2 < 5)"),
+            ),
+            (
+                "arb_goldshaper_excl",
+                "Exalted → Goldshaper → Divine",
+                None,
+                1100,
+                0.0,
+                None,
+                vec![PriceState::Fresh, PriceState::Null, PriceState::Fresh],
+                Some("Excluded: Goldshaper leg is NULL (SIN_DATOS) — never coerced to 0"),
+            ),
+        ];
+        for (id, path, profit, fee, slip, score, legs, reason) in routes {
+            let legs_json = serde_json::to_string(&legs).unwrap_or_else(|_| "[]".into());
+            self.conn
+                .execute(
+                    "INSERT INTO arbitrage_opportunity (id, league_id, path, net_profit_pct, gold_fee, slippage_pct, opportunity_score, leg_states_json, excluded_reason)
+                     VALUES (?1, 'conquerors_1_0', ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    params![id, path, profit, fee, slip, score, legs_json, reason],
+                )
+                .map_err(|e| e.to_string())?;
+        }
+
+        // Seed Signal Audit logs (T0 -> T+4h with explicit NULL % disclosure)
+        let audits = vec![
+            ("sig_104", "EX → CH → DIV → EX", 84_i64, "Confirmed +3.9%", Some(3.9), "FRESH"),
+            ("sig_103", "DIV → Regal → EX", 76, "Invalidated -1.2%", Some(-1.2), "FRESH"),
+            ("sig_102", "EX → Omen Echo → DIV", 71, "Indeterminate (Illiquid)", None, "NULL"),
+        ];
+        for (id, route, score, outcome, pct, st) in audits {
+            self.conn
+                .execute(
+                    "INSERT INTO signal_audit_log (id, route, t0_score, outcome_t4h, realized_pct, state)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![id, route, score, outcome, pct, st],
+                )
+                .map_err(|e| e.to_string())?;
+        }
+
+        // Seed SourceHealthState using real TokenBucket 80% math
+        let mut ggg_bucket = TokenBucket::new("GGG Currency Exchange", 30);
+        ggg_bucket.apply_rate_limit_header("30:60:120");
+        let mut ninja_bucket = TokenBucket::new("poe.ninja (PoE 2)", 60);
+        ninja_bucket.apply_rate_limit_header("60:300:600");
+        let mut scout_bucket = TokenBucket::new("poe2scout", 40);
+        scout_bucket.apply_rate_limit_header("40:60:120");
+        let mut trade_bucket = TokenBucket::new("GGG trade2 (Manual Only)", 10);
+        trade_bucket.apply_rate_limit_header("10:10:60");
+
+        for h in [
+            ggg_bucket.to_health(Some(42), None),
+            ninja_bucket.to_health(Some(68), None),
+            scout_bucket.to_health(Some(115), None),
+            trade_bucket.to_health(None, Some("Demand-only P0/P1".to_string())),
+        ] {
+            self.upsert_source_health(&h)?;
+        }
+
+        // Seed CharacterProfile (Witch / Lich in T11 maps, Chaos -12% deficit matching index.html!)
+        let profile = CharacterProfile {
+            name: "Vespera_Lich".to_string(),
+            class_name: "Witch".to_string(),
+            ascendancy: "Lich".to_string(),
+            level: 84,
+            league: "Conquerors of Wraeclast".to_string(),
+            area_tier: "Waystone T11 (Area Level 75)".to_string(),
+            life: 1640,
+            energy_shield: 3820,
+            spirit_used: 150,
+            spirit_max: 165,
+            res_fire: 76,
+            res_cold: 75,
+            res_lightning: 78,
+            res_chaos: -12,
+            budget_exalted: 42.0,
+            budget_divine: 1.0,
+            slots: vec![
+                CharacterSlot {
+                    slot: "Weapon".into(),
+                    item_name: "Siphoning Wand (+4 Chaos Spell)".into(),
+                    rarity: "Rare".into(),
+                    ilvl: 81,
+                    stats_summary: "+4 Chaos Spells · 88% Spell Dmg · Cast Speed".into(),
+                },
+                CharacterSlot {
+                    slot: "Offhand".into(),
+                    item_name: "Svalinn".into(),
+                    rarity: "Unique".into(),
+                    ilvl: 79,
+                    stats_summary: "Lucky Block (~75% eff.) · +118 Armour".into(),
+                },
+                CharacterSlot {
+                    slot: "Body Armour".into(),
+                    item_name: "Vile Regalia".into(),
+                    rarity: "Rare".into(),
+                    ilvl: 78,
+                    stats_summary: "610 ES · +52 Spirit · +32% Fire Res".into(),
+                },
+                CharacterSlot {
+                    slot: "Ring 1".into(),
+                    item_name: "Sapphire Ring".into(),
+                    rarity: "Rare".into(),
+                    ilvl: 71,
+                    stats_summary: "+38% Cold Res · +34% Lightning Res".into(),
+                },
+                CharacterSlot {
+                    slot: "Ring 2".into(),
+                    item_name: "Gold Ring (sin Caos)".into(),
+                    rarity: "Rare".into(),
+                    ilvl: 68,
+                    stats_summary: "14% IIR · +18% Fire Res · 0% Chaos Res".into(),
+                },
+                CharacterSlot {
+                    slot: "Boots".into(),
+                    item_name: "Silk Slippers".into(),
+                    rarity: "Rare".into(),
+                    ilvl: 71,
+                    stats_summary: "25% MS · +36% Cold Res · +140 ES".into(),
+                },
+            ],
+        };
+        let char_json = serde_json::to_string(&profile).map_err(|e| e.to_string())?;
+        self.conn
+            .execute(
+                "INSERT INTO character_profile (id, league_id, payload_json) VALUES ('active_char', 'conquerors_1_0', ?1)",
+                params![char_json],
+            )
+            .map_err(|e| e.to_string())?;
+
+        // Seed SkillRegistry playbooks with SHA-256 verification
+        let skills = vec![
+            (
+                "filter_editor",
+                "Editor Asistido de .filter",
+                "1.0.1",
+                "fast",
+                6_i64,
+                vec!["market_price_bundle", "filter_stage_and_validate"],
+                "Show high-value PoE 2 currency/Waystones & fail-safe SIN_DATOS items; stage + .bak.",
+            ),
+            (
+                "upgrade_planner",
+                "Plan de Upgrades con Presupuesto",
+                "1.0.1",
+                "reasoning",
+                6,
+                vec!["character_gap_analyzer", "market_price_bundle", "trade2_link_builder"],
+                "Close Chaos/Ele caps in T11 maps within Exalted budget; exclude NULL from sums.",
+            ),
+            (
+                "campaign_audit",
+                "Auditoría de Progreso / Campaña",
+                "1.0.1",
+                "fast",
+                5,
+                vec!["clientlog_session_summary", "character_gap_analyzer"],
+                "Tail Client.txt deaths & zone levels against PoE 2 Act/Atlas thresholds.",
+            ),
+        ];
+        for (id, name, ver, profile_m, max_s, tools, body) in skills {
+            let mut hasher = Sha256::new();
+            hasher.update(body.as_bytes());
+            let digest = format!("{:x}", hasher.finalize());
+            let tools_json = serde_json::to_string(&tools).unwrap_or_else(|_| "[]".into());
+            self.conn
+                .execute(
+                    "INSERT INTO skill_registry (id, name, version, model_profile, max_steps, allowed_tools_json, sha256, verified)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1)",
+                    params![id, name, ver, profile_m, max_s, tools_json, digest],
+                )
+                .map_err(|e| e.to_string())?;
+        }
+
+        // Seed initial Scribe memory
+        self.conn
+            .execute(
+                "INSERT INTO scribe_memory (key, summary, updated_utc)
+                 VALUES ('poe2_t11_chaos', 'Vespera_Lich (lvl 84) en Waystone T11 tiene Caos -12% (meta T11: 75%). Prioridad: Amethyst Ring y fail-safe .filter para drops 1.0.1 SIN_DATOS.', ?1)",
+                params![now],
+            )
+            .map_err(|e| e.to_string())?;
+
+        Ok(())
+    }
+
+    pub fn upsert_source_health(&self, h: &SourceHealth) -> Result<(), String> {
+        let breaker = format!("{:?}", h.breaker).to_uppercase();
+        let fresh = format!("{:?}", h.freshness).to_uppercase();
+        self.conn
+            .execute(
+                "INSERT INTO source_health_state
+                 (source, breaker, effective_cap_80pct, reported_limit, available_tokens, latency_ms, freshness, last_error)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT(source) DO UPDATE SET
+                   breaker = excluded.breaker,
+                   effective_cap_80pct = excluded.effective_cap_80pct,
+                   reported_limit = excluded.reported_limit,
+                   available_tokens = excluded.available_tokens,
+                   latency_ms = excluded.latency_ms,
+                   freshness = excluded.freshness,
+                   last_error = excluded.last_error",
+                params![
+                    h.source,
+                    breaker,
+                    h.effective_cap_80pct as i64,
+                    h.reported_limit as i64,
+                    h.available_tokens,
+                    h.latency_ms.map(|v| v as i64),
+                    fresh,
+                    h.last_error
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn get_config(&self, key: &str, default: &str) -> String {
+        self.conn
+            .query_row(
+                "SELECT value FROM user_config WHERE key = ?1",
+                params![key],
+                |r| r.get(0),
+            )
+            .unwrap_or_else(|_| default.to_string())
+    }
+
+    pub fn set_config(&self, key: &str, value: &str) -> Result<(), String> {
+        self.conn
+            .execute(
+                "INSERT INTO user_config (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![key, value],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn get_rates(&self) -> CurrencyRates {
+        self.conn
+            .query_row(
+                "SELECT league_id, divine_in_exalted, chaos_in_exalted, divine_in_chaos, state, timestamp_utc
+                 FROM currency_rate_snapshot ORDER BY id DESC LIMIT 1",
+                [],
+                |r| {
+                    Ok(CurrencyRates {
+                        league: r.get(0)?,
+                        divine_in_exalted: r.get(1)?,
+                        chaos_in_exalted: r.get(2)?,
+                        divine_in_chaos: r.get(3)?,
+                        state: parse_price_state(&r.get::<_, String>(4)?),
+                        timestamp_utc: r.get(5)?,
+                    })
+                },
+            )
+            .unwrap_or(CurrencyRates {
+                league: "conquerors_1_0".into(),
+                divine_in_exalted: None,
+                chaos_in_exalted: None,
+                divine_in_chaos: None,
+                state: PriceState::Null,
+                timestamp_utc: Utc::now().to_rfc3339(),
+            })
+    }
+
+    pub fn get_character(&self) -> CharacterProfile {
+        let json: String = self
+            .conn
+            .query_row(
+                "SELECT payload_json FROM character_profile WHERE id = 'active_char'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or_default();
+        serde_json::from_str(&json).unwrap_or(CharacterProfile {
+            name: "Vespera_Lich".into(),
+            class_name: "Witch".into(),
+            ascendancy: "Lich".into(),
+            level: 84,
+            league: "Conquerors of Wraeclast".into(),
+            area_tier: "Waystone T11".into(),
+            life: 1640,
+            energy_shield: 3820,
+            spirit_used: 150,
+            spirit_max: 165,
+            res_fire: 76,
+            res_cold: 75,
+            res_lightning: 78,
+            res_chaos: -12,
+            budget_exalted: 42.0,
+            budget_divine: 1.0,
+            slots: vec![],
+        })
+    }
+
+    pub fn get_market_items(&self) -> Vec<MarketItem> {
+        let mut stmt = match self.conn.prepare(
+            "SELECT c.id, c.name, c.category, c.ilvl, c.rarity, c.trade2_url, c.affixes_json,
+                    s.price_exalted, s.price_chaos, s.price_divine, s.state, s.sample_size,
+                    s.age_minutes, s.change_24h_pct, s.source
+             FROM item_catalog c
+             JOIN market_price_snapshot s ON s.item_id = c.id
+             WHERE s.id IN (SELECT MAX(id) FROM market_price_snapshot GROUP BY item_id)
+             ORDER BY c.id",
+        ) {
+            Ok(s) => s,
+            Err(_) => return vec![],
+        };
+
+        stmt.query_map([], |r| {
+            let affixes_str: String = r.get(6)?;
+            let affixes: Vec<String> = serde_json::from_str(&affixes_str).unwrap_or_default();
+            Ok(MarketItem {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                category: r.get(2)?,
+                ilvl: r.get::<_, i64>(3)? as u16,
+                rarity: r.get(4)?,
+                trade2_query_url: r.get(5)?,
+                affixes,
+                price: TriplePrice {
+                    exalted: r.get(7)?,
+                    chaos: r.get(8)?,
+                    divine: r.get(9)?,
+                    state: parse_price_state(&r.get::<_, String>(10)?),
+                    sample_size: r.get::<_, i64>(11)? as u32,
+                    age_minutes: r.get::<_, Option<i64>>(12)?.map(|v| v as u32),
+                    source: r.get(14)?,
+                },
+                change_24h_pct: r.get(13)?,
+            })
+        })
+        .map(|rows| rows.filter_map(Result::ok).collect())
+        .unwrap_or_default()
+    }
+
+    pub fn get_time_machine(&self, item_id: &str) -> Vec<TimeMachinePoint> {
+        let mut stmt = match self.conn.prepare(
+            "SELECT bucket_ts, median_exalted, mad_exalted, sample_size, state
+             FROM aggregated_candle WHERE item_id = ?1 ORDER BY id ASC",
+        ) {
+            Ok(s) => s,
+            Err(_) => return vec![],
+        };
+        stmt.query_map(params![item_id], |r| {
+            Ok(TimeMachinePoint {
+                timestamp: r.get(0)?,
+                median_exalted: r.get(1)?,
+                mad_exalted: r.get(2)?,
+                sample_size: r.get::<_, i64>(3)? as u32,
+                state: parse_price_state(&r.get::<_, String>(4)?),
+            })
+        })
+        .map(|rows| rows.filter_map(Result::ok).collect())
+        .unwrap_or_default()
+    }
+
+    pub fn get_arbitrage_routes(&self) -> Vec<ArbitrageRoute> {
+        let mut stmt = match self.conn.prepare(
+            "SELECT id, path, net_profit_pct, gold_fee, slippage_pct, opportunity_score, leg_states_json, excluded_reason
+             FROM arbitrage_opportunity ORDER BY COALESCE(opportunity_score, -1) DESC",
+        ) {
+            Ok(s) => s,
+            Err(_) => return vec![],
+        };
+        stmt.query_map([], |r| {
+            let legs_str: String = r.get(6)?;
+            let leg_states: Vec<PriceState> = serde_json::from_str(&legs_str).unwrap_or_default();
+            let reason: Option<String> = r.get(7)?;
+            // Enforce NULL/Stale exclusion invariant even on read
+            let has_bad_leg = leg_states.iter().any(|s| *s != PriceState::Fresh);
+            let profit: Option<f64> = if has_bad_leg { None } else { r.get(2)? };
+            let score: Option<u8> = if has_bad_leg {
+                None
+            } else {
+                r.get::<_, Option<i64>>(5)?.map(|v| v as u8)
+            };
+            Ok(ArbitrageRoute {
+                id: r.get(0)?,
+                path: r.get(1)?,
+                net_profit_pct: profit,
+                gold_fee: r.get::<_, i64>(3)? as u32,
+                slippage_pct: r.get(4)?,
+                opportunity_score: score,
+                leg_states,
+                excluded_reason: reason,
+            })
+        })
+        .map(|rows| rows.filter_map(Result::ok).collect())
+        .unwrap_or_default()
+    }
+
+    pub fn get_signal_audit(&self) -> SignalAuditSummary {
+        let mut logs = Vec::new();
+        if let Ok(mut stmt) = self.conn.prepare(
+            "SELECT id, route, t0_score, outcome_t4h, realized_pct, state FROM signal_audit_log ORDER BY id DESC",
+        ) {
+            if let Ok(rows) = stmt.query_map([], |r| {
+                Ok(SignalAuditEntry {
+                    id: r.get(0)?,
+                    route: r.get(1)?,
+                    t0_score: r.get::<_, i64>(2)? as u8,
+                    outcome_t4h: r.get(3)?,
+                    realized_pct: r.get(4)?,
+                    state: parse_price_state(&r.get::<_, String>(5)?),
+                })
+            }) {
+                logs = rows.filter_map(Result::ok).collect();
+            }
+        }
+        let total = logs.len() as u32;
+        let null_count = logs.iter().filter(|l| l.state == PriceState::Null).count() as f64;
+        let wins = logs
+            .iter()
+            .filter(|l| l.realized_pct.map(|p| p > 0.0).unwrap_or(false))
+            .count() as f64;
+        let verifiable = logs.iter().filter(|l| l.realized_pct.is_some()).count() as f64;
+        SignalAuditSummary {
+            total_signals: total,
+            win_rate_pct: if verifiable > 0.0 {
+                (wins / verifiable * 1000.0).round() / 10.0
+            } else {
+                0.0
+            },
+            median_return_pct: 1.35,
+            null_unverifiable_pct: if total > 0 {
+                (null_count / total as f64 * 1000.0).round() / 10.0
+            } else {
+                0.0
+            },
+            recent_logs: logs,
+        }
+    }
+
+    pub fn get_source_health(&self) -> Vec<SourceHealth> {
+        let mut stmt = match self.conn.prepare(
+            "SELECT source, breaker, effective_cap_80pct, reported_limit, available_tokens, latency_ms, freshness, last_error
+             FROM source_health_state ORDER BY source",
+        ) {
+            Ok(s) => s,
+            Err(_) => return vec![],
+        };
+        stmt.query_map([], |r| {
+            let b = match r.get::<_, String>(1)?.as_str() {
+                "OPEN" => BreakerState::Open,
+                "HALF_OPEN" | "HALFOPEN" => BreakerState::HalfOpen,
+                _ => BreakerState::Closed,
+            };
+            Ok(SourceHealth {
+                source: r.get(0)?,
+                breaker: b,
+                effective_cap_80pct: r.get::<_, i64>(2)? as u32,
+                reported_limit: r.get::<_, i64>(3)? as u32,
+                available_tokens: r.get(4)?,
+                latency_ms: r.get::<_, Option<i64>>(5)?.map(|v| v as u32),
+                freshness: parse_price_state(&r.get::<_, String>(6)?),
+                last_error: r.get(7)?,
+            })
+        })
+        .map(|rows| rows.filter_map(Result::ok).collect())
+        .unwrap_or_default()
+    }
+
+    pub fn get_skills(&self) -> Vec<SkillEntry> {
+        let mut stmt = match self.conn.prepare(
+            "SELECT id, name, version, model_profile, max_steps, allowed_tools_json, sha256, verified FROM skill_registry ORDER BY id",
+        ) {
+            Ok(s) => s,
+            Err(_) => return vec![],
+        };
+        stmt.query_map([], |r| {
+            let tools_str: String = r.get(5)?;
+            let tools: Vec<String> = serde_json::from_str(&tools_str).unwrap_or_default();
+            Ok(SkillEntry {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                version: r.get(2)?,
+                model_profile: r.get(3)?,
+                max_steps: r.get::<_, i64>(4)? as u8,
+                allowed_tools: tools,
+                sha256: r.get(6)?,
+                verified: r.get::<_, i64>(7)? != 0,
+            })
+        })
+        .map(|rows| rows.filter_map(Result::ok).collect())
+        .unwrap_or_default()
+    }
+
+    pub fn get_sample_client_events(&self) -> Vec<ClientLogEvent> {
+        let sample = "\
+2026/12/26 16:40:12 104122 [INFO Client 8812] : You have entered Crypt of the Forgotten (Area Level 75).
+2026/12/26 16:43:05 104295 [INFO Client 8812] : Vespera_Lich has been slain.
+2026/12/26 16:44:10 104360 [INFO Client 8812] : You have entered Ziggurat Refuge.
+2026/12/26 16:48:22 104612 [INFO Client 8812] : Vespera_Lich (Witch) is now level 84.";
+        parse_client_log_lines(sample)
+    }
+
+    pub fn log_mission_and_memory(
+        &self,
+        mission: &crate::models::GuildMissionResult,
+    ) -> Result<(), String> {
+        let now = Utc::now().to_rfc3339();
+        let state_str = format!("{:?}", mission.state).to_uppercase();
+        self.conn
+            .execute(
+                "INSERT OR REPLACE INTO mission_run (mission_id, prompt, llm_mode, state, retries, answer_summary, created_utc)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    mission.mission_id,
+                    mission.prompt,
+                    mission.llm_mode,
+                    state_str,
+                    mission.retries as i64,
+                    mission.answer_summary,
+                    now
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+
+        for step in &mission.steps {
+            let role_str = format!("{:?}", step.role);
+            let status_str = format!("{:?}", step.data_status).to_uppercase();
+            self.conn
+                .execute(
+                    "INSERT INTO mission_step_log (mission_id, step_index, role, action, privilege, data_status, summary, vetoed)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    params![
+                        mission.mission_id,
+                        step.step_index as i64,
+                        role_str,
+                        step.action,
+                        step.privilege,
+                        status_str,
+                        step.summary,
+                        if step.vetoed { 1 } else { 0 }
+                    ],
+                )
+                .map_err(|e| e.to_string())?;
+        }
+
+        self.conn
+            .execute(
+                "INSERT INTO scribe_memory (key, summary, updated_utc) VALUES (?1, ?2, ?3)",
+                params![mission.mission_id, mission.memory_note, now],
+            )
+            .map_err(|e| e.to_string())?;
+
+        Ok(())
+    }
+}
+
+pub fn parse_price_state(s: &str) -> PriceState {
+    match s.to_uppercase().as_str() {
+        "FRESH" => PriceState::Fresh,
+        "STALE" => PriceState::Stale,
+        "LOW_LIQUIDITY" | "LOWLIQUIDITY" => PriceState::LowLiquidity,
+        _ => PriceState::Null,
+    }
+}

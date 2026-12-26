@@ -1,0 +1,231 @@
+use crate::models::{BreakerState, ClientLogEvent, PriceState, SourceHealth, TriplePrice};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum RequestPriority {
+    P0ManualClipboard = 0,
+    P1CoworkMission = 1,
+    P2BaseCurrency = 2,
+    P3CatalogBackfill = 3,
+}
+
+#[derive(Debug, Clone)]
+pub struct TokenBucket {
+    pub source: String,
+    pub reported_limit: u32,
+    pub effective_cap: u32,
+    pub tokens: f64,
+    pub breaker: BreakerState,
+    pub consecutive_failures: u32,
+}
+
+impl TokenBucket {
+    pub fn new(source: impl Into<String>, reported_limit: u32) -> Self {
+        let cap = Self::compute_80_pct_cap(reported_limit);
+        Self {
+            source: source.into(),
+            reported_limit,
+            effective_cap: cap,
+            tokens: cap as f64,
+            breaker: BreakerState::Closed,
+            consecutive_failures: 0,
+        }
+    }
+
+    pub fn compute_80_pct_cap(reported_limit: u32) -> u32 {
+        ((reported_limit as f64) * 0.80).floor().max(1.0) as u32
+    }
+
+    /// Updates cap dynamically from GGG `X-Rate-Limit-Ip` style header (`hits:window:ban`).
+    pub fn apply_rate_limit_header(&mut self, header_value: &str) {
+        if let Some(first_rule) = header_value.split(',').next() {
+            if let Some(limit_str) = first_rule.split(':').next() {
+                if let Ok(limit) = limit_str.trim().parse::<u32>() {
+                    self.reported_limit = limit;
+                    self.effective_cap = Self::compute_80_pct_cap(limit);
+                    if self.tokens > self.effective_cap as f64 {
+                        self.tokens = self.effective_cap as f64;
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn try_acquire(&mut self, priority: RequestPriority) -> Result<(), &'static str> {
+        if self.breaker == BreakerState::Open {
+            return Err("Circuit breaker is OPEN");
+        }
+        // Under quota pressure (<= 25% of 80% cap), suspend P2/P3 background requests.
+        let reserve = (self.effective_cap as f64) * 0.25;
+        if priority >= RequestPriority::P2BaseCurrency && self.tokens <= reserve {
+            return Err("Background priority P2/P3 suspended under quota reserve");
+        }
+        if self.tokens < 1.0 {
+            return Err("Token bucket exhausted (80% ceiling reached)");
+        }
+        self.tokens -= 1.0;
+        Ok(())
+    }
+
+    pub fn record_success(&mut self) {
+        self.consecutive_failures = 0;
+        self.breaker = BreakerState::Closed;
+    }
+
+    pub fn record_failure(&mut self, status_code: u16) {
+        self.consecutive_failures += 1;
+        if status_code == 429 || self.consecutive_failures >= 3 {
+            self.breaker = BreakerState::Open;
+            self.tokens = 0.0;
+        }
+    }
+
+    pub fn probe_half_open(&mut self) {
+        if self.breaker == BreakerState::Open {
+            self.breaker = BreakerState::HalfOpen;
+            self.tokens = 1.0_f64.min(self.effective_cap as f64);
+        }
+    }
+
+    pub fn to_health(&self, latency_ms: Option<u32>, last_error: Option<String>) -> SourceHealth {
+        let freshness = match self.breaker {
+            BreakerState::Closed => PriceState::Fresh,
+            BreakerState::HalfOpen => PriceState::Stale,
+            BreakerState::Open => PriceState::Stale,
+        };
+        SourceHealth {
+            source: self.source.clone(),
+            breaker: self.breaker,
+            effective_cap_80pct: self.effective_cap,
+            reported_limit: self.reported_limit,
+            available_tokens: self.tokens,
+            latency_ms,
+            freshness,
+            last_error,
+        }
+    }
+}
+
+/// Trimmed median anti-price-fixing aggregator.
+/// Returns None if sample size < min_samples or values are non-finite/non-positive.
+pub fn trimmed_median(samples: &[f64], min_samples: usize) -> Option<f64> {
+    let mut clean: Vec<f64> = samples
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .collect();
+    if clean.len() < min_samples {
+        return None;
+    }
+    clean.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let trim = if clean.len() >= 10 {
+        (clean.len() as f64 * 0.10).floor() as usize
+    } else {
+        0
+    };
+    let slice = &clean[trim..clean.len() - trim];
+    let mid = slice.len() / 2;
+    if slice.len() % 2 == 0 {
+        Some((slice[mid - 1] + slice[mid]) / 2.0)
+    } else {
+        Some(slice[mid])
+    }
+}
+
+/// Normalizes a price in Exalted Orbs into TriplePrice, strictly preserving NULL != 0.
+pub fn normalize_triple_price(
+    samples_exalted: &[f64],
+    divine_in_exalted: Option<f64>,
+    chaos_in_exalted: Option<f64>,
+    age_minutes: Option<u32>,
+    source: &str,
+) -> TriplePrice {
+    const MIN_LIQUID_SAMPLES: usize = 5;
+    let valid_samples: Vec<f64> = samples_exalted
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .collect();
+
+    if valid_samples.is_empty() {
+        return TriplePrice::unavailable(source);
+    }
+
+    if valid_samples.len() < MIN_LIQUID_SAMPLES {
+        // Low liquidity: keep sample count transparent, never coerce missing cross-rates to 0.
+        let med = trimmed_median(&valid_samples, 1);
+        return TriplePrice {
+            exalted: med,
+            chaos: med.and_then(|ex| chaos_in_exalted.filter(|c| *c > 0.0).map(|c| ex / c)),
+            divine: med.and_then(|ex| divine_in_exalted.filter(|d| *d > 0.0).map(|d| ex / d)),
+            state: PriceState::LowLiquidity,
+            sample_size: valid_samples.len() as u32,
+            age_minutes,
+            source: source.to_string(),
+        };
+    }
+
+    let Some(med) = trimmed_median(&valid_samples, MIN_LIQUID_SAMPLES) else {
+        return TriplePrice::unavailable(source);
+    };
+    let state = match age_minutes {
+        Some(age) if age > 75 => PriceState::Stale,
+        Some(_) => PriceState::Fresh,
+        None => PriceState::Stale,
+    };
+
+    TriplePrice {
+        exalted: Some(med),
+        chaos: chaos_in_exalted
+            .filter(|c| *c > 0.0)
+            .map(|c| (med / c * 100.0).round() / 100.0),
+        divine: divine_in_exalted
+            .filter(|d| *d > 0.0)
+            .map(|d| (med / d * 1000.0).round() / 1000.0),
+        state,
+        sample_size: valid_samples.len() as u32,
+        age_minutes,
+        source: source.to_string(),
+    }
+}
+
+/// Passive read-only parser for PoE 2 `Client.txt` lines.
+pub fn parse_client_log_lines(content: &str) -> Vec<ClientLogEvent> {
+    let mut events = Vec::new();
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let ts = trimmed.split_whitespace().take(2).collect::<Vec<_>>().join(" ");
+        if let Some(idx) = trimmed.find("You have entered ") {
+            let zone = trimmed[idx + "You have entered ".len()..]
+                .trim_end_matches('.')
+                .to_string();
+            events.push(ClientLogEvent {
+                timestamp: ts,
+                kind: "zone_enter".to_string(),
+                zone: zone.clone(),
+                detail: format!("Entered {zone}"),
+            });
+        } else if trimmed.contains("has been slain") {
+            events.push(ClientLogEvent {
+                timestamp: ts,
+                kind: "death".to_string(),
+                zone: "Active Map".to_string(),
+                detail: "Character slain in encounter".to_string(),
+            });
+        } else if trimmed.contains("is now level ") {
+            events.push(ClientLogEvent {
+                timestamp: ts,
+                kind: "level_up".to_string(),
+                zone: "Campaign/Atlas".to_string(),
+                detail: trimmed
+                    .split("] ")
+                    .last()
+                    .unwrap_or(trimmed)
+                    .to_string(),
+            });
+        }
+    }
+    events
+}

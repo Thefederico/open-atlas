@@ -1,0 +1,114 @@
+pub mod commands;
+pub mod db;
+pub mod guild;
+pub mod ingest;
+pub mod knowledge;
+pub mod models;
+pub mod platform;
+
+use std::path::PathBuf;
+
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::TrayIconBuilder,
+    Manager, State,
+};
+
+use crate::commands::AppState;
+use crate::models::{FilterDiff, GuildMissionResult, WorkspaceSnapshot};
+
+#[tauri::command]
+fn get_workspace_snapshot(state: State<'_, AppState>) -> WorkspaceSnapshot {
+    state.snapshot()
+}
+
+#[tauri::command]
+fn set_llm_mode(state: State<'_, AppState>, mode: String) -> Result<WorkspaceSnapshot, String> {
+    state.set_llm_mode(&mode)
+}
+
+#[tauri::command]
+fn run_guild_mission_cmd(
+    state: State<'_, AppState>,
+    prompt: String,
+    simulate_flaw_first: Option<bool>,
+) -> Result<GuildMissionResult, String> {
+    state.execute_mission(&prompt, simulate_flaw_first.unwrap_or(false))
+}
+
+#[tauri::command]
+fn apply_filter_with_bak(state: State<'_, AppState>) -> Result<FilterDiff, String> {
+    state.apply_staged_filter()
+}
+
+#[tauri::command]
+fn toggle_window(app: tauri::AppHandle, label: String, visible: bool) -> Result<(), String> {
+    let win = app
+        .get_webview_window(&label)
+        .ok_or_else(|| format!("Window `{label}` not found"))?;
+    if visible {
+        win.show().map_err(|e| e.to_string())?;
+    } else {
+        win.hide().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+pub fn default_data_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("OPEN_ATLAS_DATA_DIR") {
+        return PathBuf::from(dir);
+    }
+    std::env::temp_dir().join("open-atlas-data")
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let state = AppState::initialize(default_data_dir()).expect("Failed to initialize Open Atlas state");
+
+    tauri::Builder::default()
+        .manage(state)
+        .setup(|app| {
+            let open_studio = MenuItem::with_id(app, "open_studio", "Abrir Cowork Studio", true, None::<&str>)?;
+            let toggle_card = MenuItem::with_id(app, "toggle_card", "Overlay Modo A (Tarjeta)", true, None::<&str>)?;
+            let toggle_hud = MenuItem::with_id(app, "toggle_hud", "Overlay Modo B (HUD)", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Salir de Open Atlas", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open_studio, &toggle_card, &toggle_hud, &quit])?;
+
+            let _tray = TrayIconBuilder::new()
+                .menu(&menu)
+                .tooltip("Open Atlas · El Gremio (PoE 2)")
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "open_studio" => {
+                        if let Some(w) = app.get_webview_window("cowork-studio") {
+                            let _ = w.show();
+                            let _ = w.set_focus();
+                        }
+                    }
+                    "toggle_card" => {
+                        if let Some(w) = app.get_webview_window("overlay-card") {
+                            let vis = w.is_visible().unwrap_or(false);
+                            if vis { let _ = w.hide(); } else { let _ = w.show(); }
+                        }
+                    }
+                    "toggle_hud" => {
+                        if let Some(w) = app.get_webview_window("overlay-hud") {
+                            let vis = w.is_visible().unwrap_or(false);
+                            if vis { let _ = w.hide(); } else { let _ = w.show(); }
+                        }
+                    }
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .build(app)?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_workspace_snapshot,
+            set_llm_mode,
+            run_guild_mission_cmd,
+            apply_filter_with_bak,
+            toggle_window
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

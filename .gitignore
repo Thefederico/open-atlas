@@ -1,0 +1,4 @@
+.100x/
+src-tauri/target/
+target/
+.DS_Store

@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Open Atlas — Modo A (overlay-card)</title>
+<style>
+  :root {
+    --bg: #090809;
+    --surface: #110d0f;
+    --line: #2a181e;
+    --line-strong: #4a1e2a;
+    --ink: #f3eff0;
+    --ink-soft: #b8afb2;
+    --ink-mute: #7c7175;
+    --ruby: #e11d48;
+    --ruby-bright: #f43f5e;
+    --warn: #fbbf24;
+    --fresh: #34d399;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+  .card {
+    width: 100%;
+    max-width: 300px;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    padding: 14px;
+  }
+  .head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 8px;
+    margin-bottom: 10px;
+  }
+  .badge {
+    font-size: 11px;
+    padding: 2px 6px;
+    border: 1px solid var(--line-strong);
+    color: var(--warn);
+  }
+  .null-cell {
+    background: repeating-linear-gradient(
+      -45deg,
+      rgba(124, 113, 117, 0.08),
+      rgba(124, 113, 117, 0.08) 5px,
+      transparent 5px,
+      transparent 10px
+    );
+    border: 1px dashed var(--line-strong);
+    padding: 8px 10px;
+    margin: 10px 0;
+  }
+  .actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  button {
+    flex: 1;
+    min-height: 40px;
+    background: transparent;
+    color: var(--ink);
+    border: 1px solid var(--line-strong);
+    font-family: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  button.primary {
+    border-color: var(--ruby);
+    color: #fff;
+    background: rgba(225, 29, 72, 0.2);
+  }
+</style>
+</head>
+<body>
+  <div class="card" id="overlayCard">
+    <div class="head">
+      <strong>Goldshaper · 1.0.1 Unique</strong>
+      <span class="badge">SIN_DATOS</span>
+    </div>
+    <div style="color:var(--ink-soft);">1 acción humana = 1 lectura · WS_EX_NOACTIVATE</div>
+    <div class="null-cell">
+      <div>EX: <strong>—</strong> &nbsp; CH: <strong>—</strong> &nbsp; DIV: <strong>—</strong></div>
+      <div style="color:var(--ink-mute); font-size:11px; margin-top:4px;">NULL != 0 · Prohibido asumir 0</div>
+    </div>
+    <div class="actions">
+      <button type="button" id="pinBtn">Pin</button>
+      <button type="button" class="primary" id="sendBtn">Enviar al Cowork</button>
+    </div>
+  </div>
+  <script type="module">
+    import { atlasBridge } from "./bridge.js";
+    document.getElementById("sendBtn").addEventListener("click", async () => {
+      await atlasBridge.runMission("Evaluar Goldshaper SIN_DATOS y protegerlo en .filter", false);
+      document.getElementById("sendBtn").textContent = "Enviado ✓";
+    });
+  </script>
+</body>
+</html>
