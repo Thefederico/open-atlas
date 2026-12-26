@@ -3,7 +3,8 @@ use std::sync::Mutex;
 
 use crate::db::AtlasDb;
 use crate::guild::{build_poe2_filter_text, run_guild_mission};
-use crate::models::{FilterDiff, GuildMissionResult, WorkspaceSnapshot};
+use crate::knowledge::poe2_verified_facts;
+use crate::models::{FilterDiff, GuildMissionResult, LibraryRuleDto, WorkspaceSnapshot};
 use crate::platform::{apply_staged_filter_atomic, detect_capabilities, stage_filter_proposal};
 
 pub struct AppState {
@@ -111,5 +112,36 @@ impl AppState {
         let applied = apply_staged_filter_atomic(&self.filter_target, &self.backup_dir, &current)?;
         *self.staged_diff.lock().expect("diff lock") = applied.clone();
         Ok(applied)
+    }
+
+    pub fn rollback_filter(&self) -> Result<FilterDiff, String> {
+        let current = self.staged_diff.lock().expect("diff lock").clone();
+        let bak_path = current
+            .backup_path
+            .as_deref()
+            .ok_or_else(|| "No .bak backup recorded yet for rollback".to_string())?;
+        let bak_content =
+            std::fs::read_to_string(bak_path).map_err(|e| format!("read backup failed: {e}"))?;
+        let restored = stage_filter_proposal(&self.filter_target, &self.staging_dir, &bak_content)?;
+        let parent = self
+            .filter_target
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."));
+        let tmp = parent.join(".open_atlas_rollback.tmp");
+        std::fs::write(&tmp, &bak_content).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, &self.filter_target).map_err(|e| e.to_string())?;
+        *self.staged_diff.lock().expect("diff lock") = restored.clone();
+        Ok(restored)
+    }
+
+    pub fn library_facts(&self) -> Vec<LibraryRuleDto> {
+        poe2_verified_facts()
+            .into_iter()
+            .map(|f| LibraryRuleDto {
+                domain: f.domain.to_string(),
+                rule: f.rule.to_string(),
+                verified: f.verified,
+            })
+            .collect()
     }
 }

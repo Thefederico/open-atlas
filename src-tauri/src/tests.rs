@@ -141,5 +141,13 @@ mod tests {
         let (errs, _, blocks) = validate_poe2_filter(&snap.filter_preview.staged_content);
         assert!(errs.is_empty());
         assert!(blocks >= 3);
+
+        // Apply then rollback restores exact baseline filter bytes
+        let before = fs::read_to_string(&state.filter_target).unwrap();
+        state.apply_staged_filter().unwrap();
+        assert_ne!(fs::read_to_string(&state.filter_target).unwrap(), before);
+        state.rollback_filter().unwrap();
+        assert_eq!(fs::read_to_string(&state.filter_target).unwrap(), before);
+        assert!(!state.library_facts().is_empty());
     }
 }

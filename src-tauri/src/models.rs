@@ -266,6 +266,13 @@ pub struct SkillEntry {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LibraryRuleDto {
+    pub domain: String,
+    pub rule: String,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkspaceSnapshot {
     pub league: String,
     pub llm_mode: String,

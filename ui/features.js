@@ -3,4 +3,6 @@ export const FEATURES = {
   instrumentThemeSwitch: true,
   timeMachineMadBand: true,
   skillRegistryInspector: true,
+  tripleCurrencyUnitSwitch: true,
+  libraryAndRollback: true,
 };

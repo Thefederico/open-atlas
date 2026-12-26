@@ -632,6 +632,11 @@
           <div class="panel-title">SkillRegistry (Playbooks SHA-256 verificados)</div>
           <div id="skillsList" style="font-size:12px;"></div>
         </div>
+
+        <div class="panel" id="libraryPanel">
+          <div class="panel-title">La Biblioteca · Reglas Verificadas PoE 2 v1.0.1 (docs/db.md)</div>
+          <div id="libraryList" style="font-size:12px;"></div>
+        </div>
       </div>
 
       <!-- View 2: Filtro -->
@@ -642,6 +647,7 @@
           <div class="diff-box" id="diffBox"></div>
           <div style="margin-top:12px; display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
             <button type="button" class="btn-primary" id="applyFilterBtn">Aplicar y guardar copia (.bak)</button>
+            <button type="button" class="btn-ghost" id="rollbackFilterBtn" style="display:none;">Revertir al último .bak</button>
             <span id="applyResultMsg" style="font-size:12px; color:var(--fresh);"></span>
           </div>
         </div>
@@ -687,6 +693,7 @@
               <button type="button" class="seg-btn" data-tm-item="essence_sanguar">Sanguar (n=2)</button>
               <button type="button" class="seg-btn" data-tm-item="goldshaper_new">Goldshaper (NULL)</button>
               <button type="button" class="seg-btn active" id="btnMadToggle">Banda MAD</button>
+              <span class="controls-row" id="tmUnitRow"></span>
             </div>
           </div>
           <svg class="chart-svg" id="timeMachineSvg" viewBox="0 0 600 180" preserveAspectRatio="none" aria-label="Gráfica Time Machine con huecos NULL"></svg>
@@ -747,9 +754,12 @@
   <script type="module">
     import { atlasBridge } from "./bridge.js";
     import { FEATURES } from "./features.js";
+    import { convertSeriesUnit, mountUnitSwitcher } from "./features/currency-unit.js";
+    import { renderLibraryPanel, wireRollbackButton } from "./features/library-rollback.js";
 
     let snapshot = null;
     let currentTmItem = "divine_orb";
+    let currentTmUnit = "EX";
     let showMadBand = true;
 
     if (!FEATURES.instrumentThemeSwitch) {
@@ -757,6 +767,17 @@
     }
     if (!FEATURES.skillRegistryInspector) {
       document.getElementById("skillsPanel").style.display = "none";
+    }
+    if (!FEATURES.libraryAndRollback) {
+      document.getElementById("libraryPanel").style.display = "none";
+      document.getElementById("rollbackFilterBtn").style.display = "none";
+    }
+    if (FEATURES.tripleCurrencyUnitSwitch) {
+      mountUnitSwitcher(document.getElementById("tmUnitRow"), async (u) => {
+        currentTmUnit = u;
+        const series = await atlasBridge.getTimeMachine(currentTmItem);
+        renderTimeMachineChart(series);
+      });
     }
 
     function fmtNum(v, decimals = 1) {
@@ -911,11 +932,14 @@
       `).join("");
     }
 
-    function renderTimeMachineChart(points) {
+    function renderTimeMachineChart(rawPoints) {
       const svg = document.getElementById("timeMachineSvg");
-      if (!points.length) return;
+      if (!rawPoints.length) return;
+      const points = FEATURES.tripleCurrencyUnitSwitch
+        ? convertSeriesUnit(rawPoints, currentTmUnit, snapshot?.rates)
+        : rawPoints.map(p => ({ ...p, display_value: p.median_exalted, display_mad: p.mad_exalted }));
       const w = 600, h = 180, pad = 24;
-      const vals = points.map(p => p.median_exalted).filter(v => v !== null);
+      const vals = points.map(p => p.display_value).filter(v => v !== null && v !== undefined);
       if (!vals.length) {
         svg.innerHTML = `
           <rect x="24" y="24" width="${w - 48}" height="${h - 48}" fill="rgba(251,191,36,0.08)" stroke="var(--warn)" stroke-dasharray="4 4"/>
@@ -923,16 +947,17 @@
         `;
         return;
       }
-      const minV = Math.min(...vals) - 5;
-      const maxV = Math.max(...vals) + 5;
+      const span = Math.max(0.05, Math.max(...vals) - Math.min(...vals));
+      const minV = Math.min(...vals) - span * 0.25;
+      const maxV = Math.max(...vals) + span * 0.25;
       const xStep = (w - pad * 2) / Math.max(1, points.length - 1);
-      const yFor = v => h - pad - ((v - minV) / Math.max(1, maxV - minV)) * (h - pad * 2);
+      const yFor = v => h - pad - ((v - minV) / Math.max(0.0001, maxV - minV)) * (h - pad * 2);
 
       let parts = [];
       let seg = [];
       points.forEach((p, idx) => {
         const x = pad + idx * xStep;
-        if (p.median_exalted === null) {
+        if (p.display_value === null || p.display_value === undefined) {
           if (seg.length > 1) {
             parts.push(`<polyline fill="none" stroke="var(--accent-bright)" stroke-width="2" points="${seg.join(" ")}" />`);
           }
@@ -940,10 +965,10 @@
           parts.push(`<rect x="${x - 16}" y="${pad}" width="32" height="${h - pad * 2}" fill="rgba(251,191,36,0.12)" stroke="var(--warn)" stroke-dasharray="3 3" />`);
           parts.push(`<text x="${x}" y="${h / 2}" text-anchor="middle" fill="var(--warn)" font-size="11">NULL</text>`);
         } else {
-          const y = yFor(p.median_exalted);
-          if (showMadBand && p.mad_exalted !== null) {
-            const yTop = yFor(p.median_exalted + p.mad_exalted);
-            const yBot = yFor(p.median_exalted - p.mad_exalted);
+          const y = yFor(p.display_value);
+          if (showMadBand && p.display_mad !== null && p.display_mad !== undefined) {
+            const yTop = yFor(p.display_value + p.display_mad);
+            const yBot = yFor(p.display_value - p.display_mad);
             parts.push(`<line x1="${x.toFixed(1)}" y1="${yTop.toFixed(1)}" x2="${x.toFixed(1)}" y2="${yBot.toFixed(1)}" stroke="var(--accent-soft)" stroke-width="5" stroke-opacity="0.25"/>`);
           }
           seg.push(`${x.toFixed(1)},${y.toFixed(1)}`);
@@ -1032,9 +1057,21 @@
     document.getElementById("applyFilterBtn").addEventListener("click", async () => {
       const applied = await atlasBridge.applyFilter();
       renderFilterDiff(applied);
+      if (FEATURES.libraryAndRollback) {
+        document.getElementById("rollbackFilterBtn").style.display = "inline-block";
+      }
       document.getElementById("applyResultMsg").textContent =
         `Aplicado atómicamente con respaldo: ${applied.backup_path || "creado"}`;
     });
+
+    if (FEATURES.libraryAndRollback) {
+      wireRollbackButton(document.getElementById("rollbackFilterBtn"), async () => {
+        const restored = await atlasBridge.rollbackFilter();
+        renderFilterDiff(restored);
+        document.getElementById("applyResultMsg").textContent =
+          "Revertido al respaldo .bak anterior sin pérdida.";
+      });
+    }
 
     // Retina DPR-aware static Bayer dither floor (zero blur, zero continuous loop)
     function drawStaticDither() {
@@ -1066,6 +1103,10 @@
     (async () => {
       const snap = await atlasBridge.getSnapshot();
       renderSnapshot(snap);
+      if (FEATURES.libraryAndRollback) {
+        const facts = await atlasBridge.getLibraryFacts();
+        renderLibraryPanel(document.getElementById("libraryList"), facts);
+      }
       await launchMission(document.getElementById("missionInput").value, false);
     })();
   </script>

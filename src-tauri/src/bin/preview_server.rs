@@ -108,6 +108,18 @@ fn main() {
                     let _ = req.respond(json_response(400, format!("{{\"error\":\"{e}\"}}")));
                 }
             },
+            (&Method::Post, "/api/filter/rollback") => match state.rollback_filter() {
+                Ok(diff) => {
+                    let _ = req.respond(json_response(200, serde_json::to_string(&diff).unwrap()));
+                }
+                Err(e) => {
+                    let _ = req.respond(json_response(400, format!("{{\"error\":\"{e}\"}}")));
+                }
+            },
+            (&Method::Get, "/api/library") => {
+                let facts = state.library_facts();
+                let _ = req.respond(json_response(200, serde_json::to_string(&facts).unwrap()));
+            }
             (&Method::Get, path) => {
                 let rel = path.trim_start_matches('/');
                 let rel = if rel.is_empty() { "index.html" } else { rel };

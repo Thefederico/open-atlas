@@ -17,7 +17,7 @@ use tauri::{
 };
 
 use crate::commands::AppState;
-use crate::models::{FilterDiff, GuildMissionResult, TimeMachinePoint, WorkspaceSnapshot};
+use crate::models::{FilterDiff, GuildMissionResult, LibraryRuleDto, TimeMachinePoint, WorkspaceSnapshot};
 
 #[tauri::command]
 fn get_workspace_snapshot(state: State<'_, AppState>) -> WorkspaceSnapshot {
@@ -47,6 +47,16 @@ fn run_guild_mission_cmd(
 #[tauri::command]
 fn apply_filter_with_bak(state: State<'_, AppState>) -> Result<FilterDiff, String> {
     state.apply_staged_filter()
+}
+
+#[tauri::command]
+fn rollback_filter_from_bak(state: State<'_, AppState>) -> Result<FilterDiff, String> {
+    state.rollback_filter()
+}
+
+#[tauri::command]
+fn get_library_facts(state: State<'_, AppState>) -> Vec<LibraryRuleDto> {
+    state.library_facts()
 }
 
 #[tauri::command]
@@ -116,6 +126,8 @@ pub fn run() {
             set_llm_mode,
             run_guild_mission_cmd,
             apply_filter_with_bak,
+            rollback_filter_from_bak,
+            get_library_facts,
             toggle_window
         ])
         .run(tauri::generate_context!())

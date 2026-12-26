@@ -47,6 +47,14 @@ export const atlasBridge = {
     if (isTauri()) return tauriInvoke("apply_filter_with_bak");
     return httpJson("/api/filter/apply", "POST", {});
   },
+  async rollbackFilter() {
+    if (isTauri()) return tauriInvoke("rollback_filter_from_bak");
+    return httpJson("/api/filter/rollback", "POST", {});
+  },
+  async getLibraryFacts() {
+    if (isTauri()) return tauriInvoke("get_library_facts");
+    return httpJson("/api/library");
+  },
   async toggleWindow(label, visible) {
     if (isTauri()) return tauriInvoke("toggle_window", { label, visible });
     return { label, visible, preview: true };
