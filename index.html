@@ -238,9 +238,13 @@ a:focus-visible {
   place-items: center;
   flex-shrink: 0;
   border-radius: var(--radius);
-  color: var(--ruby-bright);
-  font-size: 16px;
-  font-weight: 600;
+  padding: 3px;
+}
+
+.px-ico {
+  display: block;
+  flex-shrink: 0;
+  shape-rendering: crispEdges;
 }
 
 .char-name {
@@ -269,12 +273,13 @@ a:focus-visible {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 8px 6px;
-  min-height: 58px;
+  padding: 7px;
+  min-height: 62px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   align-items: flex-start;
+  gap: 4px;
   text-align: left;
   cursor: pointer;
   color: var(--ink-soft);
@@ -294,7 +299,7 @@ a:focus-visible {
 }
 
 .gear-slot.tall {
-  min-height: 76px;
+  min-height: 86px;
 }
 
 .gear-slot.empty {
@@ -306,6 +311,30 @@ a:focus-visible {
   border-color: var(--ruby);
 }
 
+.slot-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+  width: 100%;
+}
+
+.slot-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.gear-slot.tall .slot-ico {
+  align-self: center;
+  margin: 2px auto;
+}
+
+.gear-slot.empty .slot-ico {
+  opacity: 0.55;
+}
+
 .slot-k {
   font-size: 10px;
   color: var(--ink-mute);
@@ -313,7 +342,7 @@ a:focus-visible {
 }
 
 .slot-v {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--ink);
   line-height: 1.25;
   overflow-wrap: break-word;
@@ -338,10 +367,16 @@ a:focus-visible {
   color: var(--ink-soft);
 }
 
+.doll-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
 .doll-detail strong {
   color: var(--ink);
   display: block;
-  margin-bottom: 2px;
 }
 
 .doll-res {
@@ -685,6 +720,16 @@ a:focus-visible {
   color: var(--ink-mute);
 }
 
+.item-cell,
+.item-label,
+.overlay-head,
+.mode-ico {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .overlay-preview {
   padding: 20px 0 8px;
   border-top: 1px solid var(--ruby);
@@ -952,25 +997,25 @@ a:focus-visible {
         </thead>
         <tbody>
           <tr>
-            <td><strong>Anillo de zafiro</strong></td>
+            <td><span class="item-cell"><span data-icon="ring"></span><strong>Anillo de zafiro</strong></span></td>
             <td>frío +32%, caos +24%</td>
             <td class="num">16 ex</td>
             <td class="num"><button class="text-link" onclick="askPreset('¿Qué afijos priorizo en el anillo de zafiro?')">ver</button></td>
           </tr>
           <tr>
-            <td><strong>Cinturón de amatista</strong></td>
+            <td><span class="item-cell"><span data-icon="belt"></span><strong>Cinturón de amatista</strong></span></td>
             <td>caos +22%, vida +78</td>
             <td class="num">12 ex</td>
             <td class="num"><button class="text-link" onclick="askPreset('Muéstrame el cinturón de amatista ideal')">ver</button></td>
           </tr>
           <tr>
-            <td><strong>Joya elemental</strong></td>
+            <td><span class="item-cell"><span data-icon="jewel"></span><strong>Joya elemental</strong></span></td>
             <td>todas las resistencias +12%</td>
             <td class="num">4.5 ex</td>
             <td class="num"><button class="text-link" onclick="askPreset('¿Vale la pena la joya elemental de 4.5 ex?')">ver</button></td>
           </tr>
           <tr>
-            <td><span class="sq-null" style="margin-right:8px;vertical-align:middle;"></span>Oblivion Spine</td>
+            <td><span class="item-cell"><span data-icon="wand"></span>Oblivion Spine</span></td>
             <td style="color:var(--ink-mute);">sin datos suficientes</td>
             <td class="num" style="color:var(--ink-mute);">—</td>
             <td class="num" style="color:var(--ink-mute);">manual</td>
@@ -988,7 +1033,10 @@ a:focus-visible {
       <div class="item-picks" id="itemPicks"></div>
 
       <div class="overlay-preview" id="overlayPreview">
-        <div class="league-tag" id="ovType">Divisa</div>
+        <div class="overlay-head">
+          <span id="ovIcon"></span>
+          <div class="league-tag" id="ovType">Divisa</div>
+        </div>
         <div class="overlay-price" id="ovPrice">118.4 exalted</div>
         <div class="overlay-meta" id="ovMeta">24.8 chaos · 1.00 divine · actualizado hace 3 min</div>
         <div class="action-row">
@@ -1003,8 +1051,8 @@ a:focus-visible {
       <p class="user-line">Historial real de precios. Cuando no hay datos, la línea se corta — nunca baja a cero.</p>
 
       <div class="action-row" style="margin-top:0;">
-        <button class="mode-link active" id="mkDivine" onclick="setChart('divine')">Divine Orb</button>
-        <button class="mode-link" id="mkKaom" onclick="setChart('kaom')">Kaom's Heart</button>
+        <button class="mode-link active" id="mkDivine" onclick="setChart('divine')"><span class="mode-ico"><span data-icon="divine" data-size="14"></span>Divine Orb</span></button>
+        <button class="mode-link" id="mkKaom" onclick="setChart('kaom')"><span class="mode-ico"><span data-icon="chest" data-size="14"></span>Kaom's Heart</span></button>
       </div>
 
       <div class="chart-wrap">
@@ -1019,7 +1067,7 @@ a:focus-visible {
   <aside class="char-panel" aria-label="Equipo del personaje">
     <div class="char-card">
       <div class="char-head">
-        <div class="char-mini" aria-hidden="true">SV</div>
+        <div class="char-mini" id="charPortrait" aria-hidden="true"></div>
         <div>
           <div class="char-name">Svalinn</div>
           <div class="char-sub">Nivel 78 Invoker</div>
@@ -1070,13 +1118,323 @@ a:focus-visible {
 </div>
 
 <script>
+const PIXEL_PALETTE = {
+  K: 'var(--ink)',
+  S: 'var(--ink-soft)',
+  M: 'var(--ink-mute)',
+  R: 'var(--ruby-bright)',
+  D: 'var(--ruby)',
+  P: 'var(--ruby-soft)',
+  W: 'var(--warn)'
+};
+
+const SPRITES = {
+  invoker: [
+    '.....SSSSSS.....',
+    '....SSSSSSSS....',
+    '...SSMMMMMMSS...',
+    '...SMKKKKKKMS...',
+    '..SSMKMKMKMMSS..',
+    '..SSMKKKKKKMSS..',
+    '..SSMMKKKKMMSS..',
+    '...SSMMMMMMSS...',
+    '....SDDDDDDS....',
+    '...SSDRRRRDSS...',
+    '..SSSDDRRDDSSS..',
+    '..SMSSDDDDSSMS..',
+    '.SMMSSSDDSSSMMS.',
+    '.SMMMSSSSSSMMMS.',
+    '................',
+    '................'
+  ],
+  weapon: [
+    '..........PR..',
+    '.........PKRP.',
+    '.........PRKP.',
+    '........SSRSS.',
+    '........SMMS..',
+    '.......SS.....',
+    '......SS......',
+    '.....SS.......',
+    '....SS........',
+    '...SS.........',
+    '..SS..........',
+    '.SM...........',
+    'SM............',
+    '..............'
+  ],
+  helm: [
+    '..S........S..',
+    '..SS..PP..SS..',
+    '..SSSRRRRSSS..',
+    '...SSRRRRSS...',
+    '...SSKKKKSS...',
+    '..SSMKMMKMSS..',
+    '..SMMMMMMMMS..',
+    '..SMKKMMKKMS..',
+    '..SMKMMMMKMS..',
+    '..SMKMMMMKMS..',
+    '...SMMMMMMS...',
+    '...SM....MS...',
+    '..............',
+    '..............'
+  ],
+  offhand: [
+    '..............',
+    '....MMMMMM....',
+    '...MM....MM...',
+    '..MM..MM..MM..',
+    '..M..M..M..M..',
+    '..M..M..M..M..',
+    '..M...MM...M..',
+    '..MM......MM..',
+    '...MM....MM...',
+    '....MM..MM....',
+    '.....MMMM.....',
+    '......MM......',
+    '..............',
+    '..............'
+  ],
+  amulet: [
+    '...S......S...',
+    '..S........S..',
+    '..S........S..',
+    '...S......S...',
+    '....S....S....',
+    '.....SSSS.....',
+    '....SSPPSS....',
+    '...SPRRRRPS...',
+    '...SRKKKKRS...',
+    '...SPRRRRPS...',
+    '....SDRRDS....',
+    '.....SDDS.....',
+    '......SS......',
+    '..............'
+  ],
+  chest: [
+    '..SSS....SSS..',
+    '.SSKSS..SSKSS.',
+    '.SMMSSKKSSSMS.',
+    '..SMSSPPSSMS..',
+    '..SMKRRRRKMS..',
+    '..SMKRRRRKMS..',
+    '..SMSSDDSSMS..',
+    '...SMSSSSMS...',
+    '...SMKKKKMS...',
+    '...SMSSSSMS...',
+    '...SMMMMMMS...',
+    '...SS....SS...',
+    '..............',
+    '..............'
+  ],
+  ring: [
+    '..............',
+    '.....PPPP.....',
+    '....PRRRRP....',
+    '....PRKKRP....',
+    '.....SDDS.....',
+    '...SS....SS...',
+    '..SS......SS..',
+    '..SM......MS..',
+    '..SM......MS..',
+    '..SS......SS..',
+    '...SS....SS...',
+    '....SSSSSS....',
+    '..............',
+    '..............'
+  ],
+  ringEmpty: [
+    '..............',
+    '.....MMMM.....',
+    '....M....M....',
+    '.....MMMM.....',
+    '...MM....MM...',
+    '..MM......MM..',
+    '..M........M..',
+    '..M........M..',
+    '..MM......MM..',
+    '...MM....MM...',
+    '....MMMMMM....',
+    '..............',
+    '..............',
+    '..............'
+  ],
+  gloves: [
+    '..............',
+    '...SS.SS.SS...',
+    '..SSKSSKSSKS..',
+    '..SMKSMKSMKS..',
+    '..SMMMMMMMMS..',
+    '..SMMRRRRMMSS.',
+    '..SMMDDSSMMKS.',
+    '...SMMMMMMMS..',
+    '...SMKKKKMS...',
+    '...SMSSSSMS...',
+    '...SMMMMMMS...',
+    '..............',
+    '..............',
+    '..............'
+  ],
+  belt: [
+    '..............',
+    '..............',
+    '..............',
+    '.....SSSS.....',
+    '....SPRRPS....',
+    '.SSSSRKKRSSSS.',
+    'SMMMMRKKRMMMMS',
+    'SMMMMRRRRMMMMS',
+    '.SSSSSDDSSSSS.',
+    '....SSSSSS....',
+    '..............',
+    '..............',
+    '..............',
+    '..............'
+  ],
+  boots: [
+    '..............',
+    '.....SSSS.....',
+    '....SSKKSS....',
+    '....SMKKMS....',
+    '....SMRRMS....',
+    '....SMDDMS....',
+    '....SMSSMS....',
+    '...SSMMMMMS...',
+    '..SSKKKKMMMS..',
+    '..SMMMMMMMMS..',
+    '..SSSSSSSSSS..',
+    '..............',
+    '..............',
+    '..............'
+  ],
+  flaskLife: [
+    '.....KKKK.....',
+    '.....SSSS.....',
+    '......SS......',
+    '....SSSSSS....',
+    '...SM....MS...',
+    '..SM..PP..MS..',
+    '..SMRRRRRRMS..',
+    '..SMRRRRRRMS..',
+    '..SMDDDDDDMS..',
+    '..SMDDDDDDMS..',
+    '...SMMMMMMS...',
+    '....SSSSSS....',
+    '..............',
+    '..............'
+  ],
+  flaskMana: [
+    '.....KKKK.....',
+    '.....SSSS.....',
+    '......SS......',
+    '....SSSSSS....',
+    '...SM....MS...',
+    '..SM..KK..MS..',
+    '..SMKKKKKKMS..',
+    '..SMSSSSSSMS..',
+    '..SMSSSSSSMS..',
+    '..SMMMMMMMMS..',
+    '...SMMMMMMS...',
+    '....SSSSSS....',
+    '..............',
+    '..............'
+  ],
+  divine: [
+    '..............',
+    '....WWWWWW....',
+    '...WWKKKKWW...',
+    '..WWKWWWWKWW..',
+    '..WKWWKKWWKW..',
+    '..WKWKKKKWKW..',
+    '..WWKWWWWKWW..',
+    '..WWKKKKKKWW..',
+    '...WWKWWKWW...',
+    '....WWWWWW....',
+    '.....WWWW.....',
+    '..............',
+    '..............',
+    '..............'
+  ],
+  chaos: [
+    '..............',
+    '....SSSSSS....',
+    '...SSKKKKSS...',
+    '..SSKMMMMKSS..',
+    '..SKMKRRKMKSS.',
+    '..SKMRKKRMKSS.',
+    '..SSKMMMMKSS..',
+    '...SSKKKKSS...',
+    '....SSMMSS....',
+    '.....SSSS.....',
+    '..............',
+    '..............',
+    '..............',
+    '..............'
+  ],
+  wand: [
+    '...........PP.',
+    '..........PRR.',
+    '.........PRRS.',
+    '........SSMS..',
+    '.......SSMS...',
+    '......SSMS....',
+    '.....SSMS.....',
+    '....SSMS......',
+    '...SSMS.......',
+    '..SSMS........',
+    '..SMS.........',
+    '..MM..........',
+    '..............',
+    '..............'
+  ],
+  jewel: [
+    '..............',
+    '......SS......',
+    '.....SPPS.....',
+    '....SPRRPS....',
+    '...SPRKKRPS...',
+    '..SSPRKKRPSS..',
+    '..SSDRRRRDSS..',
+    '...SSDRRDSS...',
+    '....SSDDSS....',
+    '.....SSSS.....',
+    '......SS......',
+    '..............',
+    '..............',
+    '..............'
+  ]
+};
+
+function pixelIcon(name, size = 18) {
+  const rows = SPRITES[name] || SPRITES.jewel;
+  const grid = rows.length;
+  let rects = '';
+  for (let y = 0; y < grid; y++) {
+    const row = rows[y];
+    for (let x = 0; x < row.length; x++) {
+      const ch = row[x];
+      const fill = PIXEL_PALETTE[ch];
+      if (fill) rects += `<rect x="${x}" y="${y}" width="1" height="1" fill="${fill}"/>`;
+    }
+  }
+  return `<svg class="px-ico" width="${size}" height="${size}" viewBox="0 0 ${grid} ${grid}" aria-hidden="true">${rects}</svg>`;
+}
+
+function hydrateStaticIcons() {
+  document.getElementById('charPortrait').innerHTML = pixelIcon('invoker', 34);
+  document.querySelectorAll('[data-icon]').forEach(el => {
+    const size = Number(el.dataset.size || 16);
+    el.innerHTML = pixelIcon(el.dataset.icon, size);
+  });
+}
+
 const ITEMS = [
-  { id: 'divine', name: 'Divine Orb', type: 'Divisa', price: '118.4 exalted', meta: '24.8 chaos · 1.00 divine · actualizado hace 3 min', isNull: false },
-  { id: 'astramentis', name: 'Astramentis', type: 'Amuleto único', price: '20.9 divine', meta: '2,480 exalted · 19 ofertas recientes', isNull: false },
-  { id: 'kaom', name: "Kaom's Heart", type: 'Armadura única', price: 'sin datos', meta: 'cero ofertas verificables hoy — no se asume cero', isNull: true },
-  { id: 'chaos', name: 'Chaos Orb', type: 'Divisa', price: '4.78 exalted', meta: '0.04 divine · actualizado hace 3 min', isNull: false },
-  { id: 'ring', name: 'Woe Band', type: 'Anillo raro', price: '18 exalted', meta: 'precio de hace 42 min · conviene revisar', isNull: false },
-  { id: 'wand', name: 'Oblivion Spine', type: 'Varita rara', price: 'sin datos', meta: 'búsqueda manual recomendada', isNull: true }
+  { id: 'divine', icon: 'divine', name: 'Divine Orb', type: 'Divisa', price: '118.4 exalted', meta: '24.8 chaos · 1.00 divine · actualizado hace 3 min', isNull: false },
+  { id: 'astramentis', icon: 'amulet', name: 'Astramentis', type: 'Amuleto único', price: '20.9 divine', meta: '2,480 exalted · 19 ofertas recientes', isNull: false },
+  { id: 'kaom', icon: 'chest', name: "Kaom's Heart", type: 'Armadura única', price: 'sin datos', meta: 'cero ofertas verificables hoy — no se asume cero', isNull: true },
+  { id: 'chaos', icon: 'chaos', name: 'Chaos Orb', type: 'Divisa', price: '4.78 exalted', meta: '0.04 divine · actualizado hace 3 min', isNull: false },
+  { id: 'ring', icon: 'ring', name: 'Woe Band', type: 'Anillo raro', price: '18 exalted', meta: 'precio de hace 42 min · conviene revisar', isNull: false },
+  { id: 'wand', icon: 'wand', name: 'Oblivion Spine', type: 'Varita rara', price: 'sin datos', meta: 'búsqueda manual recomendada', isNull: true }
 ];
 
 const CHARTS = {
@@ -1122,10 +1480,11 @@ function applyFilter() {
 function renderItems() {
   document.getElementById('itemPicks').innerHTML = ITEMS.map(it => `
     <button class="item-pick ${it.id === selectedItem.id ? 'selected' : ''}" onclick="selectItem('${it.id}')">
-      <span>${it.name}</span>
+      <span class="item-label">${pixelIcon(it.icon, 16)}<span>${it.name}</span></span>
       <span class="price ${it.isNull ? 'is-null' : ''}">${it.isNull ? '—' : it.price}</span>
     </button>
   `).join('');
+  document.getElementById('ovIcon').innerHTML = pixelIcon(selectedItem.icon, 18);
   document.getElementById('ovType').textContent = selectedItem.type;
   const p = document.getElementById('ovPrice');
   p.textContent = selectedItem.price;
@@ -1268,33 +1627,51 @@ function drawDither() {
 }
 
 const GEAR = [
-  { id: 'weapon', label: 'arma', name: 'Bastón helado', info: '+3 gemas de hielo, 78% daño', cls: 'tall' },
-  { id: 'helm', label: 'casco', name: 'Corona astral', info: '62 vida, +28% fuego', cls: '' },
-  { id: 'offhand', label: 'mano 2', name: 'vacío', info: 'espacio libre por usar arma a dos manos', cls: 'tall empty' },
-  { id: 'amulet', label: 'amuleto', name: 'Astramentis', info: '+88 a todos los atributos (20.9 divine)', cls: '' },
-  { id: 'chest', label: 'pechera', name: 'Coraza real', info: '110 vida, +34% rayo, sin caos', cls: 'tall' },
-  { id: 'ring1', label: 'anillo', name: 'Woe Band', info: 'frío +28%, caos +31% (dato antiguo 42m)', cls: 'warn' },
-  { id: 'gloves', label: 'guantes', name: 'Puño ágil', info: 'velocidad de ataque +14%', cls: '' },
-  { id: 'belt', label: 'cinturón', name: 'Faja vieja', info: 'prioridad de mejora (falta caos)', cls: 'warn' },
-  { id: 'boots', label: 'botas', name: 'Paso ligero', info: '25% velocidad de movimiento', cls: '' },
-  { id: 'flask1', label: 'frasco', name: 'Vida III', info: 'recuperación instantánea', cls: '' },
-  { id: 'ring2', label: 'anillo 2', name: 'Sello gris', info: 'sin precio verificable hoy', cls: 'empty' },
-  { id: 'flask2', label: 'frasco', name: 'Maná II', info: 'cargas al golpear', cls: '' }
+  { id: 'weapon', icon: 'weapon', label: 'arma', name: 'Bastón helado', info: '+3 gemas de hielo, 78% daño', cls: 'tall' },
+  { id: 'helm', icon: 'helm', label: 'casco', name: 'Corona astral', info: '62 vida, +28% fuego', cls: '' },
+  { id: 'offhand', icon: 'offhand', label: 'mano 2', name: 'vacío', info: 'espacio libre por usar arma a dos manos', cls: 'tall empty' },
+  { id: 'amulet', icon: 'amulet', label: 'amuleto', name: 'Astramentis', info: '+88 a todos los atributos (20.9 divine)', cls: '' },
+  { id: 'chest', icon: 'chest', label: 'pechera', name: 'Coraza real', info: '110 vida, +34% rayo, sin caos', cls: 'tall' },
+  { id: 'ring1', icon: 'ring', label: 'anillo', name: 'Woe Band', info: 'frío +28%, caos +31% (dato antiguo 42m)', cls: 'warn' },
+  { id: 'gloves', icon: 'gloves', label: 'guantes', name: 'Puño ágil', info: 'velocidad de ataque +14%', cls: '' },
+  { id: 'belt', icon: 'belt', label: 'cinturón', name: 'Faja vieja', info: 'prioridad de mejora (falta caos)', cls: 'warn' },
+  { id: 'boots', icon: 'boots', label: 'botas', name: 'Paso ligero', info: '25% velocidad de movimiento', cls: '' },
+  { id: 'flask1', icon: 'flaskLife', label: 'frasco', name: 'Vida III', info: 'recuperación instantánea', cls: '' },
+  { id: 'ring2', icon: 'ringEmpty', label: 'anillo 2', name: 'Sello gris', info: 'sin precio verificable hoy', cls: 'empty' },
+  { id: 'flask2', icon: 'flaskMana', label: 'frasco', name: 'Maná II', info: 'cargas al golpear', cls: '' }
 ];
 
 let selectedGear = GEAR[5];
 let oauthConnected = false;
 
 function renderDoll() {
-  document.getElementById('dollGrid').innerHTML = GEAR.map(g => `
-    <button class="gear-slot ${g.cls} ${selectedGear.id === g.id ? 'selected' : ''}" onclick="selectGear('${g.id}')">
-      <span class="slot-k">${g.label}</span>
-      <span class="slot-v">${g.name}</span>
-    </button>
-  `).join('');
+  document.getElementById('dollGrid').innerHTML = GEAR.map(g => {
+    const isTall = g.cls.includes('tall');
+    const iconHtml = `<span class="slot-ico">${pixelIcon(g.icon, isTall ? 26 : 16)}</span>`;
+    return isTall
+      ? `
+        <button class="gear-slot ${g.cls} ${selectedGear.id === g.id ? 'selected' : ''}" onclick="selectGear('${g.id}')">
+          <span class="slot-k">${g.label}</span>
+          ${iconHtml}
+          <span class="slot-v">${g.name}</span>
+        </button>
+      `
+      : `
+        <button class="gear-slot ${g.cls} ${selectedGear.id === g.id ? 'selected' : ''}" onclick="selectGear('${g.id}')">
+          <span class="slot-top">
+            <span class="slot-k">${g.label}</span>
+            ${iconHtml}
+          </span>
+          <span class="slot-v">${g.name}</span>
+        </button>
+      `;
+  }).join('');
 
   document.getElementById('dollDetail').innerHTML = `
-    <strong>${selectedGear.name}</strong>
+    <div class="doll-detail-head">
+      ${pixelIcon(selectedGear.icon, 22)}
+      <strong>${selectedGear.name}</strong>
+    </div>
     ${selectedGear.info}
     <div style="margin-top:6px;">
       <button class="text-link" onclick="askGear()">preguntar al mago sobre esto</button>
@@ -1324,6 +1701,7 @@ function toggleOauth() {
 }
 
 window.addEventListener('resize', drawDither);
+hydrateStaticIcons();
 renderDoll();
 renderItems();
 drawChart('divine');
