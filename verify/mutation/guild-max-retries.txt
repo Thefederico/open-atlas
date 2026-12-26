@@ -1,4 +1,4 @@
-$ cargo test --offline --manifest-path src-tauri/Cargo.toml guardian_vetoes_flaws_and_escalates_at_max_3_retries
+$ cargo test --offline --manifest-path src-tauri/Cargo.toml guardian_vetoes_flaws_injection_and_escalates_at_max_3_retries
 mutate guild-max-retries
 files src-tauri/src/guild.rs
 planted 2 edits from the list you wrote.
@@ -14,4 +14,4 @@ The automatic edits read JavaScript and TypeScript. --edits takes a list of edit
 
 every defect
   killed    src-tauri/src/guild.rs:14  edit: Loosen Guardian retry guardrail from 3 to 9. exit 101
-  killed    src-tauri/src/guild.rs:92  edit: Bypass NULL!=0 check in Guardian audit. exit 101
+  killed    src-tauri/src/guild.rs:220  edit: Bypass NULL!=0 check in Guardian audit. exit 101

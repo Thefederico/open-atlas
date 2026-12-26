@@ -12,6 +12,7 @@ pub enum RequestPriority {
 pub struct TokenBucket {
     pub source: String,
     pub reported_limit: u32,
+    pub window_secs: u32,
     pub effective_cap: u32,
     pub tokens: f64,
     pub breaker: BreakerState,
@@ -24,6 +25,7 @@ impl TokenBucket {
         Self {
             source: source.into(),
             reported_limit,
+            window_secs: 60,
             effective_cap: cap,
             tokens: cap as f64,
             breaker: BreakerState::Closed,
@@ -35,19 +37,44 @@ impl TokenBucket {
         ((reported_limit as f64) * 0.80).floor().max(1.0) as u32
     }
 
-    /// Updates cap dynamically from GGG `X-Rate-Limit-Ip` style header (`hits:window:ban`).
+    /// Updates cap dynamically from GGG `X-Rate-Limit-Ip` rules (`hits:window:ban,...`),
+    /// selecting the tightest 80% per-second/window ceiling across all comma-separated rules.
     pub fn apply_rate_limit_header(&mut self, header_value: &str) {
-        if let Some(first_rule) = header_value.split(',').next() {
-            if let Some(limit_str) = first_rule.split(':').next() {
-                if let Ok(limit) = limit_str.trim().parse::<u32>() {
-                    self.reported_limit = limit;
-                    self.effective_cap = Self::compute_80_pct_cap(limit);
-                    if self.tokens > self.effective_cap as f64 {
-                        self.tokens = self.effective_cap as f64;
+        let mut tightest: Option<(u32, u32, f64)> = None;
+        for rule in header_value.split(',') {
+            let parts: Vec<&str> = rule.trim().split(':').collect();
+            if parts.len() >= 2 {
+                if let (Ok(limit), Ok(window)) = (parts[0].parse::<u32>(), parts[1].parse::<u32>()) {
+                    if limit > 0 && window > 0 {
+                        let rate = limit as f64 / window as f64;
+                        let replace = match tightest {
+                            None => true,
+                            Some((_, _, best_rate)) => rate < best_rate,
+                        };
+                        if replace {
+                            tightest = Some((limit, window, rate));
+                        }
                     }
                 }
             }
         }
+        if let Some((limit, window, _)) = tightest {
+            self.reported_limit = limit;
+            self.window_secs = window;
+            self.effective_cap = Self::compute_80_pct_cap(limit);
+            if self.tokens > self.effective_cap as f64 {
+                self.tokens = self.effective_cap as f64;
+            }
+        }
+    }
+
+    /// Refills tokens proportionally to elapsed seconds within the active GGG window.
+    pub fn refill_elapsed(&mut self, elapsed_secs: f64) {
+        if elapsed_secs <= 0.0 || !elapsed_secs.is_finite() || self.window_secs == 0 {
+            return;
+        }
+        let rate = self.effective_cap as f64 / self.window_secs as f64;
+        self.tokens = (self.tokens + rate * elapsed_secs).min(self.effective_cap as f64);
     }
 
     pub fn try_acquire(&mut self, priority: RequestPriority) -> Result<(), &'static str> {
@@ -155,8 +182,16 @@ pub fn normalize_triple_price(
         let med = trimmed_median(&valid_samples, 1);
         return TriplePrice {
             exalted: med,
-            chaos: med.and_then(|ex| chaos_in_exalted.filter(|c| *c > 0.0).map(|c| ex / c)),
-            divine: med.and_then(|ex| divine_in_exalted.filter(|d| *d > 0.0).map(|d| ex / d)),
+            chaos: med.and_then(|ex| {
+                chaos_in_exalted
+                    .filter(|c| c.is_finite() && *c > 0.0)
+                    .map(|c| ex / c)
+            }),
+            divine: med.and_then(|ex| {
+                divine_in_exalted
+                    .filter(|d| d.is_finite() && *d > 0.0)
+                    .map(|d| ex / d)
+            }),
             state: PriceState::LowLiquidity,
             sample_size: valid_samples.len() as u32,
             age_minutes,
@@ -176,10 +211,10 @@ pub fn normalize_triple_price(
     TriplePrice {
         exalted: Some(med),
         chaos: chaos_in_exalted
-            .filter(|c| *c > 0.0)
+            .filter(|c| c.is_finite() && *c > 0.0)
             .map(|c| (med / c * 100.0).round() / 100.0),
         divine: divine_in_exalted
-            .filter(|d| *d > 0.0)
+            .filter(|d| d.is_finite() && *d > 0.0)
             .map(|d| (med / d * 1000.0).round() / 1000.0),
         state,
         sample_size: valid_samples.len() as u32,
@@ -230,4 +265,38 @@ pub fn parse_client_log_lines(content: &str) -> Vec<ClientLogEvent> {
         }
     }
     events
+}
+
+/// Reads tail lines of a real `Client.txt` file on disk in read-only shared mode.
+pub fn read_client_log_tail(path: &std::path::Path, max_lines: usize) -> Result<Vec<ClientLogEvent>, String> {
+    let raw = std::fs::read_to_string(path).map_err(|e| format!("Client.txt read error: {e}"))?;
+    let tail: Vec<&str> = raw.lines().rev().take(max_lines).collect::<Vec<_>>().into_iter().rev().collect();
+    Ok(parse_client_log_lines(&tail.join("\n")))
+}
+
+/// TokenBucket-gated market refresh probe against GGG/poe2scout public endpoint.
+/// Trips CircuitBreaker on failure and never fabricates prices when offline.
+pub fn probe_live_currency_feed(bucket: &mut TokenBucket, url: &str) -> Result<String, String> {
+    bucket.try_acquire(RequestPriority::P2BaseCurrency).map_err(|e| e.to_string())?;
+    let resp = ureq::get(url)
+        .set("User-Agent", "OpenAtlas-PoE2/0.1 (local-companion)")
+        .timeout(std::time::Duration::from_millis(2000))
+        .call();
+    match resp {
+        Ok(r) => {
+            if let Some(hdr) = r.header("X-Rate-Limit-Ip") {
+                bucket.apply_rate_limit_header(hdr);
+            }
+            bucket.record_success();
+            r.into_string().map_err(|e| e.to_string())
+        }
+        Err(ureq::Error::Status(code, _)) => {
+            bucket.record_failure(code);
+            Err(format!("HTTP {code} from {}", bucket.source))
+        }
+        Err(e) => {
+            bucket.record_failure(503);
+            Err(format!("Network error on {}: {e}", bucket.source))
+        }
+    }
 }

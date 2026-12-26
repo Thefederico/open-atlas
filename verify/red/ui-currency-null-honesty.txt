@@ -1,9 +1,9 @@
 # made by 100x verify mutate
 # command: node verify/check-currency-unit.mjs
-# defect: ui/features/currency-unit.js:5 logic: || becomes &&
+# defect: ui/features/currency-unit.js:7 compare: === becomes !==
 # exit: 1
-# digest: 8691ba3076999b5d
-FAIL  ui-currency-null-honesty. a planted defect made the check fail at ui/features/currency-unit.js:5: logic: || becomes && (exit 1)
+# digest: 4d063899f9839794
+FAIL  ui-currency-null-honesty. a planted defect made the check fail at ui/features/currency-unit.js:7: compare: === becomes !== (exit 1)
 Model currency-unit NULL!=0 conversion. 25 states, 225 transitions, deepest path 3.
 Exhaustive. Every reachable state was visited, so a pass is a proof for this model and these bounds.
   assumes rates toggle between valid (div=100, ch=4) and missing (0) for finite state exploration

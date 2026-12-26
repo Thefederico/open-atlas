@@ -1,16 +1,24 @@
 $ node verify/check-currency-unit.mjs
 mutate ui-currency-null-honesty
-files ui/features/currency-unit.js (lines 1 to 29)
-planted 35 edits, every one this command can make here.
-killed    32. The check failed on a planted defect.
-survived  3. The check passed with the defect in place.
+files ui/features/currency-unit.js (lines 1 to 31)
+planted 51 edits, every one this command can make here.
+killed    40. The check failed on a planted defect.
+survived  11. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     32 of 35 caught of the defects that ran, 91.4%.
+score     40 of 51 caught of the defects that ran, 78.4%.
 
 survivors. Each is a defect the check did not notice.
-  ui/features/currency-unit.js:9  operand: delete || p.median_exalted === undefined
-  ui/features/currency-unit.js:22  number: 3 becomes 4
-  ui/features/currency-unit.js:24  logic: && becomes ||
+  ui/features/currency-unit.js:7  logic: && becomes ||
+  ui/features/currency-unit.js:7  logic: && becomes ||
+  ui/features/currency-unit.js:7  compare: > becomes >=
+  ui/features/currency-unit.js:7  number: 0 becomes 1
+  ui/features/currency-unit.js:8  logic: && becomes ||
+  ui/features/currency-unit.js:8  logic: && becomes ||
+  ui/features/currency-unit.js:8  compare: > becomes >=
+  ui/features/currency-unit.js:8  number: 0 becomes 1
+  ui/features/currency-unit.js:11  operand: delete || p.median_exalted === undefined
+  ui/features/currency-unit.js:24  number: 3 becomes 4
+  ui/features/currency-unit.js:26  logic: && becomes ||
 
 next. Read each survivor: is it a gap in the check, or an edit that changes nothing? For a gap, add a case that fails with that defect in, then run this again. --min <percent> makes a lower score exit 1.
 
@@ -20,38 +28,54 @@ Edits are single and come from a fixed list, so a defect that needs two is not m
 The automatic edits read JavaScript and TypeScript. --edits takes a list of edits for any other language.
 
 every defect
-  killed    ui/features/currency-unit.js:5  logic: || becomes &&. exit 1
-  killed    ui/features/currency-unit.js:6  logic: || becomes &&. exit 1
-  killed    ui/features/currency-unit.js:9  condition: p.median_exalted === null || p.median_exalted === undefined becomes true. exit 1
-  killed    ui/features/currency-unit.js:9  condition: p.median_exalted === null || p.median_exalted === undefined becomes false. exit 1
-  killed    ui/features/currency-unit.js:9  operand: delete p.median_exalted === null ||. exit 1
-  survived  ui/features/currency-unit.js:9  operand: delete || p.median_exalted === undefined
-  killed    ui/features/currency-unit.js:9  compare: === becomes !==. exit 1
-  killed    ui/features/currency-unit.js:9  logic: || becomes &&. exit 1
-  killed    ui/features/currency-unit.js:9  compare: === becomes !==. exit 1
-  killed    ui/features/currency-unit.js:12  number: 1 becomes 0. exit 1
-  killed    ui/features/currency-unit.js:13  condition: unit === "CH" becomes true. exit 1
-  killed    ui/features/currency-unit.js:13  condition: unit === "CH" becomes false. exit 1
-  killed    ui/features/currency-unit.js:13  compare: === becomes !==. exit 1
-  killed    ui/features/currency-unit.js:13  word: "CH" becomes "DIV". exit 1
-  killed    ui/features/currency-unit.js:14  condition: !chInEx becomes true. exit 1
-  killed    ui/features/currency-unit.js:14  condition: !chInEx becomes false. exit 1
-  killed    ui/features/currency-unit.js:16  condition: unit === "DIV" becomes true. exit 1
-  killed    ui/features/currency-unit.js:16  condition: unit === "DIV" becomes false. exit 1
-  killed    ui/features/currency-unit.js:16  compare: === becomes !==. exit 1
-  killed    ui/features/currency-unit.js:16  word: "DIV" becomes "CH". exit 1
-  killed    ui/features/currency-unit.js:17  condition: !divInEx becomes true. exit 1
-  killed    ui/features/currency-unit.js:17  condition: !divInEx becomes false. exit 1
-  killed    ui/features/currency-unit.js:22  arithmetic: / becomes *. exit 1
-  killed    ui/features/currency-unit.js:22  compare: === becomes !==. exit 1
-  killed    ui/features/currency-unit.js:22  word: "DIV" becomes "CH". exit 1
-  survived  ui/features/currency-unit.js:22  number: 3 becomes 4
-  killed    ui/features/currency-unit.js:22  number: 1 becomes 0. exit 1
-  killed    ui/features/currency-unit.js:24  compare: !== becomes ===. exit 1
-  survived  ui/features/currency-unit.js:24  logic: && becomes ||
-  killed    ui/features/currency-unit.js:24  compare: !== becomes ===. exit 1
-  killed    ui/features/currency-unit.js:25  arithmetic: / becomes *. exit 1
-  killed    ui/features/currency-unit.js:25  compare: === becomes !==. exit 1
-  killed    ui/features/currency-unit.js:25  word: "DIV" becomes "CH". exit 1
-  killed    ui/features/currency-unit.js:25  number: 3 becomes 4. exit 1
-  killed    ui/features/currency-unit.js:25  number: 1 becomes 0. exit 1
+  killed    ui/features/currency-unit.js:7  compare: === becomes !==. exit 1
+  killed    ui/features/currency-unit.js:7  word: "number" becomes "CH". exit 1
+  killed    ui/features/currency-unit.js:7  word: "number" becomes "DIV". exit 1
+  survived  ui/features/currency-unit.js:7  logic: && becomes ||
+  survived  ui/features/currency-unit.js:7  logic: && becomes ||
+  survived  ui/features/currency-unit.js:7  compare: > becomes >=
+  survived  ui/features/currency-unit.js:7  number: 0 becomes 1
+  killed    ui/features/currency-unit.js:8  compare: === becomes !==. exit 1
+  killed    ui/features/currency-unit.js:8  word: "number" becomes "CH". exit 1
+  killed    ui/features/currency-unit.js:8  word: "number" becomes "DIV". exit 1
+  survived  ui/features/currency-unit.js:8  logic: && becomes ||
+  survived  ui/features/currency-unit.js:8  logic: && becomes ||
+  survived  ui/features/currency-unit.js:8  compare: > becomes >=
+  survived  ui/features/currency-unit.js:8  number: 0 becomes 1
+  killed    ui/features/currency-unit.js:11  condition: p.median_exalted === null || p.median_exalted === undefined becomes true. exit 1
+  killed    ui/features/currency-unit.js:11  condition: p.median_exalted === null || p.median_exalted === undefined becomes false. exit 1
+  killed    ui/features/currency-unit.js:11  operand: delete p.median_exalted === null ||. exit 1
+  survived  ui/features/currency-unit.js:11  operand: delete || p.median_exalted === undefined
+  killed    ui/features/currency-unit.js:11  compare: === becomes !==. exit 1
+  killed    ui/features/currency-unit.js:11  logic: || becomes &&. exit 1
+  killed    ui/features/currency-unit.js:11  compare: === becomes !==. exit 1
+  killed    ui/features/currency-unit.js:14  number: 1 becomes 0. exit 1
+  killed    ui/features/currency-unit.js:15  condition: unit === "CH" becomes true. exit 1
+  killed    ui/features/currency-unit.js:15  condition: unit === "CH" becomes false. exit 1
+  killed    ui/features/currency-unit.js:15  compare: === becomes !==. exit 1
+  killed    ui/features/currency-unit.js:15  word: "CH" becomes "number". exit 1
+  killed    ui/features/currency-unit.js:15  word: "CH" becomes "DIV". exit 1
+  killed    ui/features/currency-unit.js:16  condition: !chInEx becomes true. exit 1
+  killed    ui/features/currency-unit.js:16  condition: !chInEx becomes false. exit 1
+  killed    ui/features/currency-unit.js:18  condition: unit === "DIV" becomes true. exit 1
+  killed    ui/features/currency-unit.js:18  condition: unit === "DIV" becomes false. exit 1
+  killed    ui/features/currency-unit.js:18  compare: === becomes !==. exit 1
+  killed    ui/features/currency-unit.js:18  word: "DIV" becomes "number". exit 1
+  killed    ui/features/currency-unit.js:18  word: "DIV" becomes "CH". exit 1
+  killed    ui/features/currency-unit.js:19  condition: !divInEx becomes true. exit 1
+  killed    ui/features/currency-unit.js:19  condition: !divInEx becomes false. exit 1
+  killed    ui/features/currency-unit.js:24  arithmetic: / becomes *. exit 1
+  killed    ui/features/currency-unit.js:24  compare: === becomes !==. exit 1
+  killed    ui/features/currency-unit.js:24  word: "DIV" becomes "number". exit 1
+  killed    ui/features/currency-unit.js:24  word: "DIV" becomes "CH". exit 1
+  survived  ui/features/currency-unit.js:24  number: 3 becomes 4
+  killed    ui/features/currency-unit.js:24  number: 1 becomes 0. exit 1
+  killed    ui/features/currency-unit.js:26  compare: !== becomes ===. exit 1
+  survived  ui/features/currency-unit.js:26  logic: && becomes ||
+  killed    ui/features/currency-unit.js:26  compare: !== becomes ===. exit 1
+  killed    ui/features/currency-unit.js:27  arithmetic: / becomes *. exit 1
+  killed    ui/features/currency-unit.js:27  compare: === becomes !==. exit 1
+  killed    ui/features/currency-unit.js:27  word: "DIV" becomes "number". exit 1
+  killed    ui/features/currency-unit.js:27  word: "DIV" becomes "CH". exit 1
+  killed    ui/features/currency-unit.js:27  number: 3 becomes 4. exit 1
+  killed    ui/features/currency-unit.js:27  number: 1 becomes 0. exit 1

@@ -2,13 +2,13 @@ use std::path::Path;
 
 use chrono::Utc;
 use rusqlite::{params, Connection};
-use sha2::{Digest, Sha256};
 
-use crate::ingest::{normalize_triple_price, parse_client_log_lines, TokenBucket};
+use crate::ingest::{normalize_triple_price, parse_client_log_lines, read_client_log_tail, TokenBucket};
+use crate::knowledge::validate_skill_manifest;
 use crate::models::{
     ArbitrageRoute, BreakerState, CharacterProfile, CharacterSlot, ClientLogEvent, CurrencyRates,
-    MarketItem, PriceState, SignalAuditEntry, SignalAuditSummary, SkillEntry, SourceHealth,
-    TimeMachinePoint, TriplePrice,
+    GuildMissionResult, MarketItem, PriceState, SignalAuditEntry, SignalAuditSummary, SkillEntry,
+    SourceHealth, TimeMachinePoint, TriplePrice,
 };
 
 pub struct AtlasDb {
@@ -145,6 +145,7 @@ impl AtlasDb {
                     model_profile TEXT NOT NULL,
                     max_steps INTEGER NOT NULL,
                     allowed_tools_json TEXT NOT NULL,
+                    body TEXT NOT NULL DEFAULT '',
                     sha256 TEXT NOT NULL,
                     verified INTEGER NOT NULL
                 );
@@ -155,6 +156,7 @@ impl AtlasDb {
                     state TEXT NOT NULL,
                     retries INTEGER NOT NULL,
                     answer_summary TEXT NOT NULL,
+                    result_json TEXT NOT NULL DEFAULT '',
                     created_utc TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS mission_step_log (
@@ -474,10 +476,17 @@ impl AtlasDb {
             slots: vec![
                 CharacterSlot {
                     slot: "Weapon".into(),
-                    item_name: "Siphoning Wand (+4 Chaos Spell)".into(),
+                    item_name: "Siphoning Wand (+4 Chaos)".into(),
                     rarity: "Rare".into(),
                     ilvl: 81,
                     stats_summary: "+4 Chaos Spells · 88% Spell Dmg · Cast Speed".into(),
+                },
+                CharacterSlot {
+                    slot: "Helm".into(),
+                    item_name: "Corona Astral".into(),
+                    rarity: "Rare".into(),
+                    ilvl: 76,
+                    stats_summary: "+180 ES · +32% Fire Res · +62 Life".into(),
                 },
                 CharacterSlot {
                     slot: "Offhand".into(),
@@ -485,6 +494,13 @@ impl AtlasDb {
                     rarity: "Unique".into(),
                     ilvl: 79,
                     stats_summary: "Lucky Block (~75% eff.) · +118 Armour".into(),
+                },
+                CharacterSlot {
+                    slot: "Amulet".into(),
+                    item_name: "Jade Amulet (+2 Chaos)".into(),
+                    rarity: "Rare".into(),
+                    ilvl: 78,
+                    stats_summary: "+2 Chaos Skills · +28 Spirit · +22% Chaos Res".into(),
                 },
                 CharacterSlot {
                     slot: "Body Armour".into(),
@@ -501,11 +517,18 @@ impl AtlasDb {
                     stats_summary: "+38% Cold Res · +34% Lightning Res".into(),
                 },
                 CharacterSlot {
-                    slot: "Ring 2".into(),
-                    item_name: "Gold Ring (sin Caos)".into(),
+                    slot: "Gloves".into(),
+                    item_name: "Guantes de Seda".into(),
                     rarity: "Rare".into(),
-                    ilvl: 68,
-                    stats_summary: "14% IIR · +18% Fire Res · 0% Chaos Res".into(),
+                    ilvl: 74,
+                    stats_summary: "+14% Cast Speed · +140 ES · +28% Cold Res".into(),
+                },
+                CharacterSlot {
+                    slot: "Belt".into(),
+                    item_name: "Faja Vieja (sin Caos)".into(),
+                    rarity: "Rare".into(),
+                    ilvl: 67,
+                    stats_summary: "+68 Max Life · +18% Lightning Res · 0% Chaos Res".into(),
                 },
                 CharacterSlot {
                     slot: "Boots".into(),
@@ -513,6 +536,27 @@ impl AtlasDb {
                     rarity: "Rare".into(),
                     ilvl: 71,
                     stats_summary: "25% MS · +36% Cold Res · +140 ES".into(),
+                },
+                CharacterSlot {
+                    slot: "Flask 1".into(),
+                    item_name: "Life Flask III".into(),
+                    rarity: "Magic".into(),
+                    ilvl: 70,
+                    stats_summary: "Recuperación instantánea de vida".into(),
+                },
+                CharacterSlot {
+                    slot: "Ring 2".into(),
+                    item_name: "Gold Ring (sin Caos)".into(),
+                    rarity: "Rare".into(),
+                    ilvl: 68,
+                    stats_summary: "14% IIR · +18% Fire Res · 0% Chaos Res (prioridad de mejora)".into(),
+                },
+                CharacterSlot {
+                    slot: "Flask 2".into(),
+                    item_name: "Mana Flask II".into(),
+                    rarity: "Magic".into(),
+                    ilvl: 70,
+                    stats_summary: "Cargas al golpear".into(),
                 },
             ],
         };
@@ -524,7 +568,7 @@ impl AtlasDb {
             )
             .map_err(|e| e.to_string())?;
 
-        // Seed SkillRegistry playbooks with SHA-256 verification
+        // Seed SkillRegistry playbooks with validated SHA-256 pinning
         let skills = vec![
             (
                 "filter_editor",
@@ -532,7 +576,7 @@ impl AtlasDb {
                 "1.0.1",
                 "fast",
                 6_i64,
-                vec!["market_price_bundle", "filter_stage_and_validate"],
+                vec!["market_price_bundle".to_string(), "filter_stage_and_validate".to_string()],
                 "Show high-value PoE 2 currency/Waystones & fail-safe SIN_DATOS items; stage + .bak.",
             ),
             (
@@ -541,7 +585,11 @@ impl AtlasDb {
                 "1.0.1",
                 "reasoning",
                 6,
-                vec!["character_gap_analyzer", "market_price_bundle", "trade2_link_builder"],
+                vec![
+                    "character_gap_analyzer".to_string(),
+                    "market_price_bundle".to_string(),
+                    "trade2_link_builder".to_string(),
+                ],
                 "Close Chaos/Ele caps in T11 maps within Exalted budget; exclude NULL from sums.",
             ),
             (
@@ -550,20 +598,18 @@ impl AtlasDb {
                 "1.0.1",
                 "fast",
                 5,
-                vec!["clientlog_session_summary", "character_gap_analyzer"],
+                vec!["clientlog_session_summary".to_string(), "character_gap_analyzer".to_string()],
                 "Tail Client.txt deaths & zone levels against PoE 2 Act/Atlas thresholds.",
             ),
         ];
         for (id, name, ver, profile_m, max_s, tools, body) in skills {
-            let mut hasher = Sha256::new();
-            hasher.update(body.as_bytes());
-            let digest = format!("{:x}", hasher.finalize());
+            let digest = validate_skill_manifest(id, name, &tools, body)?;
             let tools_json = serde_json::to_string(&tools).unwrap_or_else(|_| "[]".into());
             self.conn
                 .execute(
-                    "INSERT INTO skill_registry (id, name, version, model_profile, max_steps, allowed_tools_json, sha256, verified)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1)",
-                    params![id, name, ver, profile_m, max_s, tools_json, digest],
+                    "INSERT INTO skill_registry (id, name, version, model_profile, max_steps, allowed_tools_json, body, sha256, verified)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1)",
+                    params![id, name, ver, profile_m, max_s, tools_json, body, digest],
                 )
                 .map_err(|e| e.to_string())?;
         }
@@ -811,6 +857,18 @@ impl AtlasDb {
             .filter(|l| l.realized_pct.map(|p| p > 0.0).unwrap_or(false))
             .count() as f64;
         let verifiable = logs.iter().filter(|l| l.realized_pct.is_some()).count() as f64;
+        let mut realized: Vec<f64> = logs.iter().filter_map(|l| l.realized_pct).collect();
+        realized.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let median_return_pct = if realized.is_empty() {
+            0.0
+        } else {
+            let mid = realized.len() / 2;
+            if realized.len() % 2 == 0 {
+                ((realized[mid - 1] + realized[mid]) / 2.0 * 100.0).round() / 100.0
+            } else {
+                (realized[mid] * 100.0).round() / 100.0
+            }
+        };
         SignalAuditSummary {
             total_signals: total,
             win_rate_pct: if verifiable > 0.0 {
@@ -818,7 +876,7 @@ impl AtlasDb {
             } else {
                 0.0
             },
-            median_return_pct: 1.35,
+            median_return_pct,
             null_unverifiable_pct: if total > 0 {
                 (null_count / total as f64 * 1000.0).round() / 10.0
             } else {
@@ -859,30 +917,46 @@ impl AtlasDb {
 
     pub fn get_skills(&self) -> Vec<SkillEntry> {
         let mut stmt = match self.conn.prepare(
-            "SELECT id, name, version, model_profile, max_steps, allowed_tools_json, sha256, verified FROM skill_registry ORDER BY id",
+            "SELECT id, name, version, model_profile, max_steps, allowed_tools_json, body, sha256 FROM skill_registry ORDER BY id",
         ) {
             Ok(s) => s,
             Err(_) => return vec![],
         };
         stmt.query_map([], |r| {
+            let id: String = r.get(0)?;
+            let name: String = r.get(1)?;
             let tools_str: String = r.get(5)?;
+            let body: String = r.get(6)?;
+            let stored_sha: String = r.get(7)?;
             let tools: Vec<String> = serde_json::from_str(&tools_str).unwrap_or_default();
+            // Re-verify SHA-256 and tool/shell constraints on every load
+            let verified = validate_skill_manifest(&id, &name, &tools, &body)
+                .map(|computed| computed == stored_sha)
+                .unwrap_or(false);
             Ok(SkillEntry {
-                id: r.get(0)?,
-                name: r.get(1)?,
+                id,
+                name,
                 version: r.get(2)?,
                 model_profile: r.get(3)?,
                 max_steps: r.get::<_, i64>(4)? as u8,
                 allowed_tools: tools,
-                sha256: r.get(6)?,
-                verified: r.get::<_, i64>(7)? != 0,
+                sha256: stored_sha,
+                verified,
             })
         })
         .map(|rows| rows.filter_map(Result::ok).collect())
         .unwrap_or_default()
     }
 
-    pub fn get_sample_client_events(&self) -> Vec<ClientLogEvent> {
+    pub fn get_client_events(&self) -> Vec<ClientLogEvent> {
+        let custom_path = self.get_config("client_txt_path", "");
+        if !custom_path.is_empty() {
+            if let Ok(events) = read_client_log_tail(Path::new(&custom_path), 100) {
+                if !events.is_empty() {
+                    return events;
+                }
+            }
+        }
         let sample = "\
 2026/12/26 16:40:12 104122 [INFO Client 8812] : You have entered Crypt of the Forgotten (Area Level 75).
 2026/12/26 16:43:05 104295 [INFO Client 8812] : Vespera_Lich has been slain.
@@ -891,16 +965,42 @@ impl AtlasDb {
         parse_client_log_lines(sample)
     }
 
+    pub fn get_recent_scribe_memory(&self, limit: usize) -> Vec<String> {
+        let mut stmt = match self
+            .conn
+            .prepare("SELECT summary FROM scribe_memory ORDER BY id DESC LIMIT ?1")
+        {
+            Ok(s) => s,
+            Err(_) => return vec![],
+        };
+        stmt.query_map(params![limit as i64], |r| r.get(0))
+            .map(|rows| rows.filter_map(Result::ok).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn get_last_mission(&self) -> Option<GuildMissionResult> {
+        let json: String = self
+            .conn
+            .query_row(
+                "SELECT result_json FROM mission_run WHERE result_json != '' ORDER BY created_utc DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .ok()?;
+        serde_json::from_str(&json).ok()
+    }
+
     pub fn log_mission_and_memory(
         &self,
-        mission: &crate::models::GuildMissionResult,
+        mission: &GuildMissionResult,
     ) -> Result<(), String> {
         let now = Utc::now().to_rfc3339();
         let state_str = format!("{:?}", mission.state).to_uppercase();
+        let result_json = serde_json::to_string(mission).unwrap_or_default();
         self.conn
             .execute(
-                "INSERT OR REPLACE INTO mission_run (mission_id, prompt, llm_mode, state, retries, answer_summary, created_utc)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT OR REPLACE INTO mission_run (mission_id, prompt, llm_mode, state, retries, answer_summary, result_json, created_utc)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     mission.mission_id,
                     mission.prompt,
@@ -908,6 +1008,7 @@ impl AtlasDb {
                     state_str,
                     mission.retries as i64,
                     mission.answer_summary,
+                    result_json,
                     now
                 ],
             )
@@ -930,6 +1031,17 @@ impl AtlasDb {
                         step.summary,
                         if step.vetoed { 1 } else { 0 }
                     ],
+                )
+                .map_err(|e| e.to_string())?;
+        }
+
+        if let Some(diff) = &mission.filter_diff {
+            let payload = serde_json::to_string(diff).unwrap_or_default();
+            let status = format!("{:?}", diff.stage_state);
+            self.conn
+                .execute(
+                    "INSERT INTO mission_artifact (mission_id, kind, status, payload_json) VALUES (?1, 'FilterDiffArtifact', ?2, ?3)",
+                    params![mission.mission_id, status, payload],
                 )
                 .map_err(|e| e.to_string())?;
         }

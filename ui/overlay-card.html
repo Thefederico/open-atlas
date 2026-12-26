@@ -12,11 +12,10 @@
     --line-strong: #4a1e2a;
     --ink: #f3eff0;
     --ink-soft: #b8afb2;
-    --ink-mute: #7c7175;
-    --ruby: #e11d48;
+    --ink-mute: #8b7f83;
+    --ruby: #be123c;
     --ruby-bright: #f43f5e;
     --warn: #fbbf24;
-    --fresh: #34d399;
   }
   * { box-sizing: border-box; }
   html, body {
@@ -27,6 +26,7 @@
     font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     font-size: 13px;
     font-variant-numeric: tabular-nums;
+    color-scheme: dark;
   }
   .card {
     width: 100%;
@@ -46,7 +46,7 @@
     margin-bottom: 10px;
   }
   .badge {
-    font-size: 11px;
+    font-size: 12px;
     padding: 2px 6px;
     border: 1px solid var(--line-strong);
     color: var(--warn);
@@ -70,7 +70,7 @@
   }
   button {
     flex: 1;
-    min-height: 40px;
+    min-height: 44px;
     background: transparent;
     color: var(--ink);
     border: 1px solid var(--line-strong);
@@ -79,46 +79,29 @@
     cursor: pointer;
   }
   button.primary {
-    border-color: var(--ruby);
-    color: #fff;
-    background: rgba(225, 29, 72, 0.2);
+    border-color: var(--ruby-bright);
+    background: var(--ruby);
+    color: var(--ink);
+    font-weight: 600;
   }
 </style>
 </head>
 <body>
   <div class="card" id="overlayCard">
     <div class="head">
-      <strong>Goldshaper · 1.0.1 Unique</strong>
-      <span class="badge">SIN_DATOS</span>
+      <strong id="cardTitle">Cargando...</strong>
+      <span class="badge" id="cardBadge">...</span>
     </div>
-    <div style="color:var(--ink-soft);">1 acción humana = 1 lectura · WS_EX_NOACTIVATE</div>
+    <div id="cardRule" style="color:var(--ink-soft); font-size:12px;">1 acción humana = 1 lectura</div>
     <div class="null-cell">
-      <div>EX: <strong>—</strong> &nbsp; CH: <strong>—</strong> &nbsp; DIV: <strong>—</strong></div>
-      <div style="color:var(--ink-mute); font-size:11px; margin-top:4px;">NULL != 0 · Prohibido asumir 0</div>
+      <div id="cardPrices">EX: — &nbsp; CH: — &nbsp; DIV: —</div>
+      <div id="cardNote" style="color:var(--ink-mute); font-size:12px; margin-top:4px;">consultando núcleo Rust...</div>
     </div>
     <div class="actions">
       <button type="button" id="pinBtn">Pin</button>
       <button type="button" class="primary" id="sendBtn">Enviar al Cowork</button>
     </div>
   </div>
-  <script type="module">
-    import { atlasBridge } from "./bridge.js";
-    document.getElementById("pinBtn").addEventListener("click", () => {
-      const btn = document.getElementById("pinBtn");
-      btn.textContent = btn.textContent === "Pin" ? "Fijado ✓" : "Pin";
-    });
-    document.getElementById("sendBtn").addEventListener("click", async () => {
-      const btn = document.getElementById("sendBtn");
-      btn.textContent = "Enviando...";
-      const res = await atlasBridge.runMission(
-        "Evaluar Goldshaper SIN_DATOS desde Modo A y protegerlo con Show en .filter",
-        false
-      );
-      btn.textContent = "Enviado ✓";
-      if (window.parent && window.parent !== window) {
-        window.parent.postMessage({ type: "open-atlas:mission", mission: res }, "*");
-      }
-    });
-  </script>
+  <script type="module" src="./overlay-card.js"></script>
 </body>
 </html>

@@ -30,7 +30,6 @@
     background: #090809;
     border: 1px solid #34d399;
     color: #f3eff0;
-    margin: 4px;
   }
   .pill.null {
     border-style: dashed;
@@ -41,9 +40,9 @@
 </head>
 <body>
   <div class="hud-strip">
-    <span>Modo B · Click-Through (WS_EX_TRANSPARENT)</span>
-    <span class="pill">Divine: 112 Ex</span>
-    <span class="pill null">Goldshaper: — NULL</span>
+    <span>Modo B Click-Through (stub hasta probar en Windows)</span>
+    <span id="hudPills" style="display:inline-flex; flex-wrap:wrap; gap:6px;"></span>
   </div>
+  <script type="module" src="./overlay-hud.js"></script>
 </body>
 </html>

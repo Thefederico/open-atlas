@@ -1,6 +1,4 @@
 // Dual IPC / Rust Preview Bridge — zero TypeScript backend.
-// Inside Tauri v2 desktop, invokes native Rust #[tauri::command] handlers.
-// Inside headless Chromium / browser preview, talks to the Rust preview-server on the same origin.
 
 export const isTauri = () =>
   typeof window !== "undefined" && Boolean(window.__TAURI__?.core?.invoke);
@@ -54,6 +52,10 @@ export const atlasBridge = {
   async getLibraryFacts() {
     if (isTauri()) return tauriInvoke("get_library_facts");
     return httpJson("/api/library");
+  },
+  async refreshMarket() {
+    if (isTauri()) return tauriInvoke("refresh_market_sources_cmd");
+    return httpJson("/api/refresh-market", "POST", {});
   },
   async toggleWindow(label, visible) {
     if (isTauri()) return tauriInvoke("toggle_window", { label, visible });

@@ -1,5 +1,15 @@
+use sha2::{Digest, Sha256};
+
 /// La Biblioteca — Verified Path of Exile 2 (v1.0.1 Conquerors of Wraeclast) Knowledge Base
 /// Derived strictly from docs/db.md with NULL != 0 and PoE 1 vs PoE 2 guardrails.
+
+pub const LA_FRAGUA_TOOLS: &[&str] = &[
+    "market_price_bundle",
+    "character_gap_analyzer",
+    "clientlog_session_summary",
+    "filter_stage_and_validate",
+    "trade2_link_builder",
+];
 
 #[derive(Debug, Clone)]
 pub struct LibraryFact {
@@ -73,4 +83,44 @@ pub fn audit_poe2_traps(text: &str) -> Vec<String> {
         }
     }
     violations
+}
+
+/// Validates a `SKILL.md` playbook: rejects shell/exec directives, unknown tools outside
+/// `LA_FRAGUA_TOOLS`, and returns canonical SHA-256 digest.
+pub fn validate_skill_manifest(
+    id: &str,
+    name: &str,
+    allowed_tools: &[String],
+    body: &str,
+) -> Result<String, String> {
+    if id.trim().is_empty() || name.trim().is_empty() {
+        return Err("Skill id and name must be non-empty".to_string());
+    }
+    let lower = body.to_lowercase();
+    let forbidden_exec = ["bash ", "sh -c", "powershell", "cmd.exe", "curl ", "wget ", "eval(", "exec("];
+    for pat in forbidden_exec {
+        if lower.contains(pat) {
+            return Err(format!(
+                "SKILL.md security veto: shell/exec directive `{}` is forbidden",
+                pat.trim()
+            ));
+        }
+    }
+    if allowed_tools.is_empty() {
+        return Err("SKILL.md must declare at least one tool from La Fragua".to_string());
+    }
+    for tool in allowed_tools {
+        if !LA_FRAGUA_TOOLS.contains(&tool.as_str()) {
+            return Err(format!(
+                "SKILL.md security veto: unauthorized tool `{tool}` outside La Fragua catalog"
+            ));
+        }
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(id.as_bytes());
+    hasher.update(b":");
+    hasher.update(allowed_tools.join(",").as_bytes());
+    hasher.update(b":");
+    hasher.update(body.as_bytes());
+    Ok(format!("{:x}", hasher.finalize()))
 }

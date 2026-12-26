@@ -1,0 +1,1116 @@
+import { atlasBridge } from "./bridge.js";
+import { FEATURES } from "./features.js";
+import { convertSeriesUnit, mountUnitSwitcher } from "./features/currency-unit.js";
+import { renderLibraryPanel, wireRollbackButton } from "./features/library-rollback.js";
+
+const PIXEL_PALETTE = {
+  K: "var(--ink)",
+  S: "var(--ink-soft)",
+  M: "var(--ink-mute)",
+  R: "var(--ruby-bright)",
+  D: "var(--ruby)",
+  P: "var(--ruby-soft)",
+  W: "var(--warn)",
+};
+
+const SPRITES = {
+  invoker: [
+    "...SSMMMMMMSS...",
+    "...SMKKKKKKMS...",
+    "..SSMKMKMKMMSS..",
+    "..SSMKKKKKKMSS..",
+    "..SSMMKKKKMMSS..",
+    "...SSMMMMMMSS...",
+    "....SDDDDDDS....",
+    "...SSDRRRRDSS...",
+    "..SSSDDRRDDSSS..",
+    "..SMSSDDDDSSMS..",
+    ".SMMSSSDDSSSMMS.",
+    ".SMMMSSSSSSMMMS.",
+    "................",
+    "................",
+  ],
+  weapon: [
+    "...........PP.",
+    "..........PRR.",
+    ".........PRRS.",
+    "........SSMS..",
+    ".......SSMS...",
+    "......SSMS....",
+    ".....SSMS.....",
+    "....SSMS......",
+    "...SSMS.......",
+    "..SSMS........",
+    "..SMS.........",
+    "..MM..........",
+    "..............",
+    "..............",
+  ],
+  helm: [
+    "..S........S..",
+    "..SS..PP..SS..",
+    "..SSSRRRRSSS..",
+    "...SSRRRRSS...",
+    "...SSKKKKSS...",
+    "..SSMKMMKMSS..",
+    "..SMMMMMMMMS..",
+    "..SMKKMMKKMS..",
+    "..SMKMMMMKMS..",
+    "..SMKMMMMKMS..",
+    "...SMMMMMMS...",
+    "...SM....MS...",
+    "..............",
+    "..............",
+  ],
+  offhand: [
+    "..............",
+    "....PPPPPP....",
+    "...PRRRRRRP...",
+    "..PRRKKKKRRP..",
+    "..PRKWWWWKRP..",
+    "..PRKWWWWKRP..",
+    "..PRRKKKKRRP..",
+    "...PRRRRRRP...",
+    "...SDDDDDDS...",
+    "....SDDDDS....",
+    ".....SDDS.....",
+    "......SS......",
+    "..............",
+    "..............",
+  ],
+  amulet: [
+    "...S......S...",
+    "..S........S..",
+    "..S........S..",
+    "...S......S...",
+    "....S....S....",
+    ".....SSSS.....",
+    "....SSPPSS....",
+    "...SPRRRRPS...",
+    "...SRKKKKRS...",
+    "...SPRRRRPS...",
+    "....SDRRDS....",
+    ".....SDDS.....",
+    "......SS......",
+    "..............",
+  ],
+  chest: [
+    "..SSS....SSS..",
+    ".SSKSS..SSKSS.",
+    ".SMMSSKKSSSMS.",
+    "..SMSSPPSSMS..",
+    "..SMKRRRRKMS..",
+    "..SMKRRRRKMS..",
+    "..SMSSDDSSMS..",
+    "...SMSSSSMS...",
+    "...SMKKKKMS...",
+    "...SMSSSSMS...",
+    "...SMMMMMMS...",
+    "...SS....SS...",
+    "..............",
+    "..............",
+  ],
+  ring: [
+    "..............",
+    ".....PPPP.....",
+    "....PRRRRP....",
+    "....PRKKRP....",
+    ".....SDDS.....",
+    "...SS....SS...",
+    "..SS......SS..",
+    "..SM......MS..",
+    "..SM......MS..",
+    "..SS......SS..",
+    "...SS....SS...",
+    "....SSSSSS....",
+    "..............",
+    "..............",
+  ],
+  ringEmpty: [
+    "..............",
+    ".....MMMM.....",
+    "....M....M....",
+    ".....MMMM.....",
+    "...MM....MM...",
+    "..MM......MM..",
+    "..M........M..",
+    "..M........M..",
+    "..MM......MM..",
+    "...MM....MM...",
+    "....MMMMMM....",
+    "..............",
+    "..............",
+    "..............",
+  ],
+  gloves: [
+    "..............",
+    "...SS.SS.SS...",
+    "..SSKSSKSSKS..",
+    "..SMKSMKSMKS..",
+    "..SMMMMMMMMS..",
+    "..SMMRRRRMMSS.",
+    "..SMMDDSSMMKS.",
+    "...SMMMMMMMS..",
+    "...SMKKKKMS...",
+    "...SMSSSSMS...",
+    "...SMMMMMMS...",
+    "..............",
+    "..............",
+    "..............",
+  ],
+  belt: [
+    "..............",
+    "..............",
+    "..............",
+    ".....SSSS.....",
+    "....SPRRPS....",
+    ".SSSSRKKRSSSS.",
+    "SMMMMRKKRMMMMS",
+    "SMMMMRRRRMMMMS",
+    ".SSSSSDDSSSSS.",
+    "....SSSSSS....",
+    "..............",
+    "..............",
+    "..............",
+    "..............",
+  ],
+  boots: [
+    "..............",
+    ".....SSSS.....",
+    "....SSKKSS....",
+    "....SMKKMS....",
+    "....SMRRMS....",
+    "....SMDDMS....",
+    "....SMSSMS....",
+    "...SSMMMMMS...",
+    "..SSKKKKMMMS..",
+    "..SMMMMMMMMS..",
+    "..SSSSSSSSSS..",
+    "..............",
+    "..............",
+    "..............",
+  ],
+  flaskLife: [
+    ".....KKKK.....",
+    ".....SSSS.....",
+    "......SS......",
+    "....SSSSSS....",
+    "...SM....MS...",
+    "..SM..PP..MS..",
+    "..SMRRRRRRMS..",
+    "..SMRRRRRRMS..",
+    "..SMDDDDDDMS..",
+    "..SMDDDDDDMS..",
+    "...SMMMMMMS...",
+    "....SSSSSS....",
+    "..............",
+    "..............",
+  ],
+  flaskMana: [
+    ".....KKKK.....",
+    ".....SSSS.....",
+    "......SS......",
+    "....SSSSSS....",
+    "...SM....MS...",
+    "..SM..KK..MS..",
+    "..SMKKKKKKMS..",
+    "..SMSSSSSSMS..",
+    "..SMSSSSSSMS..",
+    "..SMMMMMMMMS..",
+    "...SMMMMMMS...",
+    "....SSSSSS....",
+    "..............",
+    "..............",
+  ],
+  divine: [
+    "..............",
+    "....WWWWWW....",
+    "...WWKKKKWW...",
+    "..WWKWWWWKWW..",
+    "..WKWWKKWWKW..",
+    "..WKWKKKKWKW..",
+    "..WWKWWWWKWW..",
+    "..WWKKKKKKWW..",
+    "...WWKWWKWW...",
+    "....WWWWWW....",
+    ".....WWWW.....",
+    "..............",
+    "..............",
+    "..............",
+  ],
+  chaos: [
+    "..............",
+    "....SSSSSS....",
+    "...SSKKKKSS...",
+    "..SSKMMMMKSS..",
+    "..SKMKRRKMKSS.",
+    "..SKMRKKRMKSS.",
+    "..SSKMMMMKSS..",
+    "...SSKKKKSS...",
+    "....SSMMSS....",
+    ".....SSSS.....",
+    "..............",
+    "..............",
+    "..............",
+    "..............",
+  ],
+  jewel: [
+    "..............",
+    "......SS......",
+    ".....SPPS.....",
+    "....SPRRPS....",
+    "...SPRKKRPS...",
+    "..SSPRKKRPSS..",
+    "..SSDRRRRDSS..",
+    "...SSDRRDSS...",
+    "....SSDDSS....",
+    ".....SSSS.....",
+    "......SS......",
+    "..............",
+    "..............",
+    "..............",
+  ],
+};
+
+function escapeHtml(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function safeHttpsUrl(url) {
+  if (typeof url === "string" && url.startsWith("https://")) return url;
+  return "https://www.pathofexile.com/trade2";
+}
+
+function shortWorkspacePath(p) {
+  if (!p) return "";
+  const parts = String(p).split(/[\\/]/).filter(Boolean);
+  return parts.slice(-2).join("/");
+}
+
+function pixelIcon(name, size = 18) {
+  const rows = SPRITES[name] || SPRITES.jewel;
+  const grid = rows.length;
+  let rects = "";
+  for (let y = 0; y < grid; y++) {
+    const row = rows[y];
+    for (let x = 0; x < row.length; x++) {
+      const fill = PIXEL_PALETTE[row[x]];
+      if (fill) rects += `<rect x="${x}" y="${y}" width="1" height="1" fill="${fill}"/>`;
+    }
+  }
+  return `<svg class="px-ico" width="${size}" height="${size}" viewBox="0 0 ${grid} ${grid}" aria-hidden="true">${rects}</svg>`;
+}
+
+function slotIconKey(slotName) {
+  const map = {
+    Weapon: "weapon",
+    Helm: "helm",
+    Offhand: "offhand",
+    Amulet: "amulet",
+    "Body Armour": "chest",
+    "Ring 1": "ring",
+    Gloves: "gloves",
+    Belt: "belt",
+    Boots: "boots",
+    "Flask 1": "flaskLife",
+    "Ring 2": "ringEmpty",
+    "Flask 2": "flaskMana",
+  };
+  return map[slotName] || "jewel";
+}
+
+function itemIconKey(item) {
+  if (!item) return "jewel";
+  if (item.id === "divine_orb") return "divine";
+  if (item.id === "essence_sanguar") return "chaos";
+  if (item.category === "Shield") return "offhand";
+  if (item.category === "Ring") return "ring";
+  if (item.category === "Belt") return "belt";
+  if (item.category === "Boots") return "boots";
+  return "jewel";
+}
+
+let snapshot = null;
+let selectedSlotIdx = 10; // Ring 2 (priority chaos gap)
+let selectedItemId = "divine_orb";
+let currentTmItem = "divine_orb";
+let currentTmUnit = "EX";
+let showMadBand = FEATURES.timeMachineMadBand;
+
+function switchView(name) {
+  document.querySelectorAll(".nav-btn").forEach((b) => {
+    const active = b.dataset.view === name;
+    b.classList.toggle("active", active);
+    b.setAttribute("aria-current", active ? "page" : "false");
+  });
+  document.querySelectorAll(".view").forEach((v) => {
+    v.classList.toggle("active", v.id === `view-${name}`);
+  });
+  if (name === "mercado" && snapshot) {
+    loadAndDrawTimeMachine(currentTmItem);
+  }
+}
+
+function renderSnapshot(data) {
+  snapshot = data;
+
+  const modeHint = document.getElementById("modeHint");
+  const ggg = data.source_health.find((s) => s.source.includes("GGG Currency"));
+  const capText = ggg
+    ? `GGG 80%: ${ggg.available_tokens.toFixed(0)}/${ggg.effective_cap_80pct}`
+    : "";
+  modeHint.textContent =
+    data.llm_mode === "cloud"
+      ? `${data.character.name}, nube $${data.llm_credits_usd.toFixed(2)} (0 VRAM) ${capText}`
+      : `${data.character.name}, nivel ${data.character.level} en tu PC ${capText}`;
+
+  document.getElementById("modeLocal").classList.toggle("active", data.llm_mode === "local");
+  document.getElementById("modeCloud").classList.toggle("active", data.llm_mode === "cloud");
+
+  renderDoll(data.character);
+  renderFilterDiff(data.filter_preview);
+  renderOverlayItems(data.market_items);
+  renderMarket(data);
+  renderSkills(data.skills || []);
+  renderClientEvents(data.client_events || []);
+  document.getElementById("platformNote").textContent =
+    `Sistema: ${data.platform.os}. ${data.platform.mode_a_rule}. ${data.platform.ggg_tos_note}.`;
+
+  if (data.last_mission) {
+    renderMission(data.last_mission);
+  }
+}
+
+function renderDoll(c) {
+  document.getElementById("charPortrait").innerHTML = pixelIcon("invoker", 34);
+  document.getElementById("charName").textContent = c.name;
+  document.getElementById("charSub").textContent = `Nivel ${c.level} ${c.ascendancy}`;
+  document.getElementById("charLeague").textContent = `${c.area_tier} (${c.budget_exalted} Ex)`;
+
+  const slots = c.slots || [];
+  if (selectedSlotIdx >= slots.length) selectedSlotIdx = 0;
+
+  document.getElementById("dollGrid").innerHTML = slots
+    .map((s, idx) => {
+      const icoKey = slotIconKey(s.slot);
+      const isTall = s.slot === "Weapon" || s.slot === "Offhand" || s.slot === "Body Armour";
+      const isWarn = s.stats_summary.includes("0% Chaos") || s.stats_summary.includes("sin Caos");
+      const isEmpty = s.rarity === "Empty";
+      const cls = [
+        "gear-slot",
+        isTall ? "tall" : "",
+        isWarn ? "warn" : "",
+        isEmpty ? "empty" : "",
+        idx === selectedSlotIdx ? "selected" : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      const iconHtml = `<span class="slot-ico">${pixelIcon(icoKey, isTall ? 24 : 16)}</span>`;
+      return isTall
+        ? `<button type="button" class="${cls}" data-slot-idx="${idx}">
+             <span class="slot-k">${escapeHtml(s.slot)}</span>
+             ${iconHtml}
+             <span class="slot-v">${escapeHtml(s.item_name)}</span>
+           </button>`
+        : `<button type="button" class="${cls}" data-slot-idx="${idx}">
+             <span class="slot-top"><span class="slot-k">${escapeHtml(s.slot)}</span>${iconHtml}</span>
+             <span class="slot-v">${escapeHtml(s.item_name)}</span>
+           </button>`;
+    })
+    .join("");
+
+  document.querySelectorAll("[data-slot-idx]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      selectedSlotIdx = Number(btn.dataset.slotIdx);
+      renderDoll(snapshot.character);
+    });
+  });
+
+  document.getElementById("dollRes").innerHTML = `
+    <div class="res-item ${c.res_fire < 75 ? "low" : ""}">fuego<b>${c.res_fire}%</b></div>
+    <div class="res-item ${c.res_cold < 75 ? "low" : ""}">frío<b>${c.res_cold}%</b></div>
+    <div class="res-item ${c.res_lightning < 75 ? "low" : ""}">rayo<b>${c.res_lightning}%</b></div>
+    <div class="res-item ${c.res_chaos < 75 ? "low" : ""}">caos<b>${c.res_chaos}%</b></div>
+  `;
+
+  const sel = slots[selectedSlotIdx];
+  if (sel) {
+    document.getElementById("dollDetail").innerHTML = `
+      <div class="doll-detail-head">
+        ${pixelIcon(slotIconKey(sel.slot), 20)}
+        <strong>${escapeHtml(sel.item_name)}</strong>
+      </div>
+      <div>${escapeHtml(sel.stats_summary)}</div>
+      <div style="margin-top:4px;">
+        <button type="button" class="text-link" id="askSlotBtn">preguntar al mago sobre esto</button>
+      </div>
+    `;
+    document.getElementById("askSlotBtn").addEventListener("click", () => {
+      launchMission(`Revisa mi ${sel.slot}: ${sel.item_name} (${sel.stats_summary})`, false);
+    });
+  }
+}
+
+function renderMission(m) {
+  document.getElementById("userPrompt").textContent = m.prompt;
+  document.getElementById("toolSteps").innerHTML = m.steps
+    .map((st) => {
+      const sqCls = st.data_status === "NULL" || st.vetoed ? "sq-null" : "sq-solid";
+      return `
+        <li class="tool-step ${st.vetoed ? "vetoed" : ""}">
+          <span class="${sqCls}"></span>
+          <span>${escapeHtml(st.role)} / ${escapeHtml(st.action)}</span>
+          <span class="note">${escapeHtml(st.summary)}</span>
+        </li>`;
+    })
+    .join("");
+
+  document.getElementById("replyText").textContent = m.answer_summary;
+  document.getElementById("cursorStatus").textContent =
+    `estado ${m.state} (${m.retries}/${m.max_retries} vetos del guardián, modo ${m.llm_mode})`;
+
+  if (m.filter_diff) {
+    renderFilterDiff(m.filter_diff);
+  }
+  renderUpgrades(m.upgrades || []);
+}
+
+function renderFilterDiff(diff) {
+  if (!diff) return;
+  const isReady = diff.stage_state === "STAGED_VALID";
+  const hasBak = Boolean(diff.backup_path);
+
+  const applyBtn = document.getElementById("btnApply");
+  applyBtn.disabled = !isReady;
+  applyBtn.textContent =
+    diff.stage_state === "APPLIED_WITH_BAK"
+      ? "Aplicado con copia"
+      : "Aplicar y guardar copia";
+
+  const rbBtn = document.getElementById("rollbackFilterBtn");
+  if (FEATURES.libraryAndRollback && hasBak) {
+    rbBtn.style.display = "inline-flex";
+    rbBtn.disabled = false;
+  } else {
+    rbBtn.style.display = "none";
+  }
+
+  document.getElementById("applyNote").textContent = hasBak
+    ? `estado ${diff.stage_state} (respaldo ${shortWorkspacePath(diff.backup_path)})`
+    : `estado ${diff.stage_state} en ${shortWorkspacePath(diff.staged_path)}`;
+
+  document.getElementById("diffList").innerHTML = diff.diff_lines
+    .map((l) => {
+      const cls =
+        l.kind === "add"
+          ? "diff-add"
+          : l.kind === "del"
+          ? "diff-del"
+          : l.kind === "null"
+          ? "diff-null"
+          : "";
+      return `<div class="diff-row ${cls}">${escapeHtml(l.text)}</div>`;
+    })
+    .join("");
+}
+
+function renderUpgrades(upgrades) {
+  const tbody = document.getElementById("upgradesBody");
+  if (!upgrades.length) {
+    tbody.innerHTML = `<tr><td colspan="4" style="color:var(--ink-mute);">Ejecuta al mago para generar recomendaciones dentro del presupuesto.</td></tr>`;
+    return;
+  }
+  let knownSum = 0;
+  tbody.innerHTML = upgrades
+    .map((u, idx) => {
+      const isNull = u.price_state === "NULL" || u.est_exalted == null;
+      if (!isNull) knownSum += u.est_exalted;
+      const safeUrl = safeHttpsUrl(u.trade2_url);
+      return `
+        <tr class="${isNull ? "is-null" : ""}">
+          <td><strong>${escapeHtml(u.target_item)}</strong><div style="color:var(--ink-mute); font-size:12px;">${escapeHtml(u.slot)}</div></td>
+          <td style="color:var(--ink-soft);">${escapeHtml(u.reason)}</td>
+          <td class="num">${isNull ? "—" : `${u.est_exalted.toFixed(1)} ex`}</td>
+          <td class="num">
+            <a class="text-link" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">abrir trade2</a>
+          </td>
+        </tr>`;
+    })
+    .join("");
+
+  document.getElementById("upgradesTotal").textContent =
+    `Total verificable: ${knownSum.toFixed(1)} exalted (objetos sin datos excluidos de la suma).`;
+}
+
+function renderClientEvents(events) {
+  document.getElementById("clientLogList").innerHTML = events
+    .map(
+      (e) =>
+        `<div class="quiet-row"><strong>${escapeHtml(e.kind)}</strong> ${escapeHtml(e.timestamp)} — ${escapeHtml(e.detail)}</div>`
+    )
+    .join("");
+}
+
+function renderSkills(skills) {
+  document.getElementById("skillsList").innerHTML = skills
+    .map(
+      (sk) =>
+        `<div class="quiet-row"><strong>${escapeHtml(sk.name)}</strong> v${escapeHtml(sk.version)} (${sk.verified ? "SHA-256 verificado" : "sin verificar"}) — herramientas: ${escapeHtml(sk.allowed_tools.join(", "))}</div>`
+    )
+    .join("");
+}
+
+function renderOverlayItems(items) {
+  if (!items.length) return;
+  const sel = items.find((m) => m.id === selectedItemId) || items[0];
+  selectedItemId = sel.id;
+
+  document.getElementById("itemPicks").innerHTML = items
+    .map((it) => {
+      const isNull = it.price.state === "NULL" || it.price.exalted == null;
+      return `
+        <button type="button" class="item-pick ${it.id === sel.id ? "selected" : ""}" data-pick-id="${escapeHtml(it.id)}">
+          <span class="item-label">${pixelIcon(itemIconKey(it), 16)}<span>${escapeHtml(it.name)}</span></span>
+          <span class="price ${isNull ? "is-null" : ""}">${isNull ? "—" : `${it.price.exalted.toFixed(1)} ex`}</span>
+        </button>`;
+    })
+    .join("");
+
+  document.querySelectorAll("[data-pick-id]").forEach((b) => {
+    b.addEventListener("click", () => {
+      selectedItemId = b.dataset.pickId;
+      renderOverlayItems(snapshot.market_items);
+    });
+  });
+
+  const isNull = sel.price.state === "NULL" || sel.price.exalted == null;
+  document.getElementById("ovIcon").innerHTML = pixelIcon(itemIconKey(sel), 18);
+  document.getElementById("ovName").textContent = sel.name;
+  document.getElementById("ovType").textContent = `${sel.category} (${sel.price.state})`;
+  const priceEl = document.getElementById("ovPrice");
+  priceEl.textContent = isNull ? "sin datos" : `${sel.price.exalted.toFixed(1)} exalted`;
+  priceEl.classList.toggle("is-null", isNull);
+  document.getElementById("ovMeta").textContent = isNull
+    ? "cero ofertas verificables — prohibido asumir 0"
+    : `${sel.price.chaos ?? "—"} chaos, ${sel.price.divine ?? "—"} divine (muestra n=${sel.price.sample_size})`;
+}
+
+function renderMarket(data) {
+  document.getElementById("marketBody").innerHTML = data.market_items
+    .map((it) => {
+      const isNull = it.price.state === "NULL";
+      return `
+        <tr class="${isNull ? "is-null" : ""}">
+          <td>${escapeHtml(it.name)}</td>
+          <td class="num">${it.price.exalted != null ? it.price.exalted.toFixed(1) : "—"}</td>
+          <td class="num hide-sm">${it.price.chaos != null ? it.price.chaos.toFixed(1) : "—"}</td>
+          <td class="num hide-sm">${it.price.divine != null ? it.price.divine.toFixed(2) : "—"}</td>
+          <td class="num">${it.price.sample_size}</td>
+          <td class="num">${escapeHtml(it.price.state)}</td>
+        </tr>`;
+    })
+    .join("");
+
+  renderTimeMachineChart(data.time_machine);
+
+  document.getElementById("arbitrageBody").innerHTML = data.arbitrage_routes
+    .map(
+      (r) => `
+      <div class="quiet-row">
+        <strong>${escapeHtml(r.path)}</strong> (oro ${r.gold_fee}) — ${
+        r.excluded_reason
+          ? `<span style="color:var(--warn)">${escapeHtml(r.excluded_reason)}</span>`
+          : `+${r.net_profit_pct}% neto (score ${r.opportunity_score})`
+      }
+      </div>`
+    )
+    .join("");
+
+  const a = data.signal_audit;
+  document.getElementById("auditSummary").textContent =
+    `Auditoría de señales: ${a.total_signals} emitidas, acierto ${a.win_rate_pct}%, retorno mediano ${a.median_return_pct}%, sin verificar ${a.null_unverifiable_pct}%.`;
+
+  document.getElementById("sourceHealthBody").innerHTML = data.source_health
+    .map(
+      (s) => `
+      <tr>
+        <td>${escapeHtml(s.source)}</td>
+        <td>${escapeHtml(s.breaker)}</td>
+        <td class="num">${s.available_tokens.toFixed(0)}/${s.effective_cap_80pct}</td>
+        <td class="num hide-sm">${s.reported_limit}</td>
+        <td class="num">${escapeHtml(s.freshness)}</td>
+      </tr>`
+    )
+    .join("");
+}
+
+function renderTimeMachineChart(rawPoints) {
+  const svg = document.getElementById("timeMachineSvg");
+  if (!rawPoints || !rawPoints.length) {
+    svg.innerHTML = `
+      <rect x="24" y="24" width="632" height="172" fill="rgba(225,29,72,0.05)" stroke="var(--line-strong)" stroke-dasharray="4 4"/>
+      <text x="340" y="114" text-anchor="middle" fill="var(--ink-mute)" font-size="13">sin datos históricos para este ítem</text>`;
+    return;
+  }
+
+  const points = FEATURES.tripleCurrencyUnitSwitch
+    ? convertSeriesUnit(rawPoints, currentTmUnit, snapshot?.rates)
+    : rawPoints.map((p) => ({
+        ...p,
+        display_value: p.median_exalted,
+        display_mad: p.mad_exalted,
+      }));
+
+  const W = 680, H = 220, padL = 56, padR = 20, padT = 22, padB = 30;
+  const vals = points.map((p) => p.display_value).filter((v) => v !== null && v !== undefined);
+  if (!vals.length) {
+    svg.innerHTML = `
+      <rect x="24" y="24" width="${W - 48}" height="${H - 48}" fill="rgba(251,191,36,0.07)" stroke="var(--warn)" stroke-dasharray="4 4"/>
+      <text x="${W / 2}" y="${H / 2 + 4}" text-anchor="middle" fill="var(--warn)" font-size="13">sin datos verificables (prohibido bajar a 0)</text>`;
+    return;
+  }
+
+  const span = Math.max(0.05, Math.max(...vals) - Math.min(...vals));
+  const minV = Math.min(...vals) - span * 0.25;
+  const maxV = Math.max(...vals) + span * 0.25;
+  const midV = (minV + maxV) / 2;
+  const dec = currentTmUnit === "DIV" ? 2 : 1;
+  const xStep = (W - padL - padR) / Math.max(1, points.length - 1);
+  const yFor = (v) => H - padB - ((v - minV) / Math.max(0.0001, maxV - minV)) * (H - padT - padB);
+
+  let out = [];
+  [maxV, midV, minV].forEach((val) => {
+    const y = yFor(val);
+    out.push(`<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--line)" stroke-width="1"/>`);
+    out.push(`<text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="var(--ink-mute)" font-size="12">${val.toFixed(dec)}</text>`);
+  });
+  out.push(`<text x="${padL - 8}" y="14" text-anchor="end" fill="var(--ink-soft)" font-size="12">${escapeHtml(currentTmUnit)}</text>`);
+
+  let seg = [];
+  const flush = () => {
+    if (seg.length > 1) {
+      out.push(`<polyline fill="none" stroke="var(--ruby-bright)" stroke-width="2.2" points="${seg.join(" ")}" />`);
+    }
+    seg = [];
+  };
+
+  points.forEach((p, idx) => {
+    const x = padL + idx * xStep;
+    if (p.display_value === null || p.display_value === undefined) {
+      flush();
+      out.push(`<rect x="${(x - 22).toFixed(1)}" y="${padT}" width="44" height="${H - padT - padB}" fill="rgba(225,29,72,0.06)" stroke="var(--warn)" stroke-dasharray="4 4" />`);
+      out.push(`<text x="${x.toFixed(1)}" y="${((padT + H - padB) / 2 + 4).toFixed(1)}" text-anchor="middle" fill="var(--warn)" font-size="12">sin datos</text>`);
+    } else {
+      const y = yFor(p.display_value);
+      if (showMadBand && FEATURES.timeMachineMadBand && p.display_mad != null) {
+        const yTop = yFor(p.display_value + p.display_mad);
+        const yBot = yFor(p.display_value - p.display_mad);
+        out.push(`<line x1="${x.toFixed(1)}" y1="${yTop.toFixed(1)}" x2="${x.toFixed(1)}" y2="${yBot.toFixed(1)}" stroke="var(--ruby-soft)" stroke-width="5" stroke-opacity="0.24"/>`);
+      }
+      seg.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+      out.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.2" fill="var(--bg)" stroke="var(--ruby-soft)" stroke-width="1.6"/>`);
+    }
+    out.push(`<text x="${x.toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="var(--ink-mute)" font-size="12">${escapeHtml(p.timestamp)}</text>`);
+  });
+  flush();
+  svg.innerHTML = out.join("");
+}
+
+async function loadAndDrawTimeMachine(itemId) {
+  try {
+    const series = await atlasBridge.getTimeMachine(itemId);
+    renderTimeMachineChart(series);
+  } catch (err) {
+    document.getElementById("chartNote").textContent = err.message;
+  }
+}
+
+async function launchMission(prompt, simulateFlaw) {
+  setThinking(true);
+  try {
+    const res = await atlasBridge.runMission(prompt, simulateFlaw);
+    renderMission(res);
+    switchView("mago");
+  } catch (err) {
+    document.getElementById("replyText").textContent = `Error ejecutando El Gremio: ${err.message}`;
+  } finally {
+    setThinking(false);
+  }
+}
+
+/* Signature bottom boiling pixel lava floor */
+const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+const LAVA_RAMP_RUBY = [
+  "#1b070c", "#380a14", "#630d1e", "#9f1239", "#be123c",
+  "#e11d48", "#f43f5e", "#ea580c", "#f97316", "#fbbf24",
+];
+const LAVA_RAMP_INSTRUMENT = [
+  "#070C16", "#0B1220", "#101C2F", "#192A44", "#243754",
+  "#7A5F16", "#A4801E", "#D4A72C", "#E3B63D", "#F2D27A",
+];
+
+const lavaState = {
+  heat: 0,
+  targetHeat: 0,
+  phase: 0,
+  lastTime: 0,
+  bubbles: [],
+  sparks: [],
+  w: 0,
+  h: 0,
+  dpr: 1,
+};
+
+function setThinking(active) {
+  document.body.classList.toggle("is-thinking", active);
+  lavaState.targetHeat = active ? 1 : 0;
+  if (reducedMotionQuery.matches) renderLavaFrame(performance.now());
+}
+
+function resizeLava() {
+  const canvas = document.getElementById("ditherCanvas");
+  if (!canvas) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const rect = canvas.getBoundingClientRect();
+  const w = Math.round(rect.width) || window.innerWidth;
+  const h = Math.round(rect.height) || 150;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  lavaState.w = w;
+  lavaState.h = h;
+  lavaState.dpr = dpr;
+  if (reducedMotionQuery.matches) renderLavaFrame(performance.now());
+}
+
+function stepLavaParticles(dt, cell) {
+  const { w, h, heat } = lavaState;
+  const surfaceBase = h * (0.58 - heat * 0.24);
+  const spawnRate = heat > 0.2 ? 0.55 + heat * 0.9 : 0.08;
+
+  if (Math.random() < spawnRate && lavaState.bubbles.length < 36) {
+    const bx = Math.floor((Math.random() * w) / cell) * cell;
+    const by = h - cell * (1 + Math.floor(Math.random() * 4));
+    lavaState.bubbles.push({
+      x: bx,
+      y: by,
+      vy: (26 + Math.random() * 52) * (0.5 + heat * 1.35),
+      targetY: Math.max(8, surfaceBase - cell * (1 + Math.random() * (2 + heat * 5))),
+      size: Math.random() < 0.35 + heat * 0.35 ? 2 : 1,
+    });
+  }
+
+  for (let i = lavaState.bubbles.length - 1; i >= 0; i--) {
+    const b = lavaState.bubbles[i];
+    b.y -= b.vy * dt;
+    if (b.y <= b.targetY) {
+      const burstCount = heat > 0.2 ? 3 : 1;
+      for (let k = 0; k < burstCount; k++) {
+        lavaState.sparks.push({
+          x: b.x + (Math.random() - 0.5) * 14,
+          y: b.y,
+          vx: (Math.random() - 0.5) * (35 + heat * 50),
+          vy: -(30 + Math.random() * (45 + heat * 65)),
+          life: 0.35 + Math.random() * 0.35,
+        });
+      }
+      lavaState.bubbles.splice(i, 1);
+    }
+  }
+
+  for (let i = lavaState.sparks.length - 1; i >= 0; i--) {
+    const s = lavaState.sparks[i];
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    s.vy += 170 * dt;
+    s.life -= dt;
+    if (s.life <= 0 || s.y > h) lavaState.sparks.splice(i, 1);
+  }
+}
+
+function renderLavaFrame(now) {
+  const canvas = document.getElementById("ditherCanvas");
+  if (!canvas || !lavaState.w || !lavaState.h) return;
+  const ctx = canvas.getContext("2d");
+  const { w, h, dpr } = lavaState;
+  const dt = lavaState.lastTime ? Math.min(0.08, (now - lavaState.lastTime) / 1000) : 0.03;
+  lavaState.lastTime = now;
+
+  if (reducedMotionQuery.matches) {
+    lavaState.heat = lavaState.targetHeat;
+  } else {
+    lavaState.heat += (lavaState.targetHeat - lavaState.heat) * Math.min(1, dt * 4.5);
+    lavaState.phase += dt * (0.9 + lavaState.heat * 3.8);
+    stepLavaParticles(dt, 6);
+  }
+
+  const isInst = document.body.classList.contains("theme-instrument");
+  const ramp = isInst ? LAVA_RAMP_INSTRUMENT : LAVA_RAMP_RUBY;
+  const heat = lavaState.heat;
+  const phase = lavaState.phase;
+  const cell = 6;
+  const bayer4 = [
+    [0, 8, 2, 10],
+    [12, 4, 14, 6],
+    [3, 11, 1, 9],
+    [15, 7, 13, 5],
+  ];
+
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  const cols = Math.ceil(w / cell);
+  const rows = Math.ceil(h / cell);
+  const crestRatio = 0.56 - heat * 0.22;
+
+  for (let x = 0; x < cols; x++) {
+    const wave =
+      Math.sin(x * 0.14 + phase * 1.4) * (0.06 + heat * 0.09) +
+      Math.cos(x * 0.07 - phase * 0.9) * (0.04 + heat * 0.06) +
+      Math.sin(x * 0.31 + phase * 2.6) * (heat * 0.05);
+    const colCrest = crestRatio + wave;
+
+    for (let y = 0; y < rows; y++) {
+      const ny = y / Math.max(1, rows - 1);
+      if (ny < colCrest - 0.18) continue;
+      const depth = (ny - colCrest) / Math.max(0.15, 1 - colCrest);
+      const threshold = (bayer4[y % 4][x % 4] + 0.5) / 16;
+
+      if (depth < 0) {
+        const edgeProb = 1 + depth * 5.2;
+        if (edgeProb > threshold) {
+          ctx.fillStyle = ramp[heat > 0.45 && (x + y) % 3 === 0 ? 3 : 1];
+          ctx.fillRect(x * cell, y * cell, cell - 1, cell - 1);
+        }
+        continue;
+      }
+
+      const plasma =
+        0.5 +
+        0.28 * Math.sin(x * 0.19 + y * 0.27 - phase * 1.7) +
+        0.22 * Math.cos(x * 0.11 - y * 0.34 + phase * 1.2);
+      const energy = Math.min(0.99, Math.max(0, depth * 0.62 + plasma * (0.32 + heat * 0.45) + heat * 0.24));
+
+      if (energy < 0.22 && threshold > energy * 3) continue;
+
+      const idx = Math.min(ramp.length - 1, Math.floor(energy * ramp.length));
+      ctx.fillStyle = ramp[idx];
+      const pad = depth > 0.55 ? 0 : 1;
+      ctx.fillRect(x * cell, y * cell, cell - pad, cell - pad);
+    }
+  }
+
+  for (const b of lavaState.bubbles) {
+    const px = Math.round(b.x / cell) * cell;
+    const py = Math.round(b.y / cell) * cell;
+    const span = b.size * cell;
+    ctx.fillStyle = heat > 0.3 ? ramp[9] : ramp[6];
+    ctx.fillRect(px, py, span - 1, span - 1);
+  }
+
+  for (const s of lavaState.sparks) {
+    const px = Math.round(s.x / 3) * 3;
+    const py = Math.round(s.y / 3) * 3;
+    ctx.fillStyle = s.life > 0.25 ? ramp[9] : ramp[8];
+    ctx.fillRect(px, py, 3, 3);
+  }
+
+  ctx.restore();
+}
+
+function startLavaLoop() {
+  resizeLava();
+  if (reducedMotionQuery.matches) {
+    renderLavaFrame(performance.now());
+    return;
+  }
+  let lastTick = 0;
+  function tick(now) {
+    const interval = lavaState.heat > 0.05 || lavaState.targetHeat > 0 ? 40 : 85;
+    if (!document.hidden && now - lastTick >= interval) {
+      lastTick = now;
+      renderLavaFrame(now);
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+
+/* Wire event listeners cleanly (zero inline onclick) */
+function wireControls() {
+  document.getElementById("brandLink").addEventListener("click", (e) => {
+    e.preventDefault();
+    switchView("mago");
+  });
+
+  document.querySelectorAll(".nav-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchView(btn.dataset.view));
+  });
+
+  document.getElementById("modeLocal").addEventListener("click", async () => {
+    try {
+      renderSnapshot(await atlasBridge.setLlmMode("local"));
+    } catch (err) {
+      document.getElementById("cursorStatus").textContent = err.message;
+    }
+  });
+
+  document.getElementById("modeCloud").addEventListener("click", async () => {
+    try {
+      renderSnapshot(await atlasBridge.setLlmMode("cloud"));
+    } catch (err) {
+      document.getElementById("cursorStatus").textContent = err.message;
+    }
+  });
+
+  const themeBtn = document.getElementById("modeTheme");
+  if (!FEATURES.instrumentThemeSwitch) {
+    themeBtn.style.display = "none";
+  } else {
+    themeBtn.addEventListener("click", () => {
+      const inst = document.body.classList.toggle("theme-instrument");
+      themeBtn.classList.toggle("active", inst);
+      themeBtn.textContent = inst ? "panel" : "ruby";
+      if (reducedMotionQuery.matches) renderLavaFrame(performance.now());
+    });
+  }
+
+  document.getElementById("btnGoFiltro").addEventListener("click", () => switchView("filtro"));
+  document.getElementById("btnGoMejoras").addEventListener("click", () => switchView("mejoras"));
+  document.getElementById("btnRunVeto").addEventListener("click", () =>
+    launchMission("Probar veto del guardián ante conversión NULL a 0", true)
+  );
+
+  document.getElementById("btnApply").addEventListener("click", async () => {
+    const btn = document.getElementById("btnApply");
+    btn.disabled = true;
+    try {
+      const applied = await atlasBridge.applyFilter();
+      renderFilterDiff(applied);
+    } catch (err) {
+      document.getElementById("applyNote").textContent = err.message;
+      btn.disabled = false;
+    }
+  });
+
+  if (FEATURES.libraryAndRollback) {
+    wireRollbackButton(document.getElementById("rollbackFilterBtn"), async () => {
+      const rb = document.getElementById("rollbackFilterBtn");
+      rb.disabled = true;
+      try {
+        const restored = await atlasBridge.rollbackFilter();
+        renderFilterDiff(restored);
+      } catch (err) {
+        document.getElementById("applyNote").textContent = err.message;
+        rb.disabled = false;
+      }
+    });
+  } else {
+    document.getElementById("libraryDetails").style.display = "none";
+  }
+
+  if (!FEATURES.skillRegistryInspector) {
+    document.getElementById("skillsDetails").style.display = "none";
+  }
+
+  document.getElementById("ovAskMago").addEventListener("click", () => {
+    const sel = snapshot?.market_items?.find((m) => m.id === selectedItemId);
+    if (!sel) return;
+    launchMission(`Evalúa ${sel.name} y ajusta mi filtro respetando sin datos`, false);
+  });
+  document.getElementById("ovGoMarket").addEventListener("click", () => switchView("mercado"));
+
+  document.getElementById("btnOpenModeA").addEventListener("click", async () => {
+    const res = await atlasBridge.toggleWindow("overlay-card", true);
+    document.getElementById("platformNote").textContent = res.preview
+      ? "Modo A activo en vista previa (en Tauri abre la ventana flotante overlay-card)."
+      : "Ventana overlay-card mostrada.";
+  });
+  document.getElementById("btnOpenModeB").addEventListener("click", async () => {
+    const res = await atlasBridge.toggleWindow("overlay-hud", true);
+    document.getElementById("platformNote").textContent = res.preview
+      ? "Modo B activo en vista previa (en Tauri abre la ventana overlay-hud)."
+      : "Ventana overlay-hud mostrada.";
+  });
+
+  document.querySelectorAll("[data-tm-item]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      currentTmItem = btn.dataset.tmItem;
+      document.querySelectorAll("[data-tm-item]").forEach((b) => b.classList.toggle("active", b === btn));
+      await loadAndDrawTimeMachine(currentTmItem);
+    });
+  });
+
+  const madBtn = document.getElementById("btnMadToggle");
+  if (!FEATURES.timeMachineMadBand) {
+    madBtn.style.display = "none";
+  } else {
+    madBtn.addEventListener("click", async () => {
+      showMadBand = !showMadBand;
+      madBtn.classList.toggle("active", showMadBand);
+      await loadAndDrawTimeMachine(currentTmItem);
+    });
+  }
+
+  if (FEATURES.tripleCurrencyUnitSwitch) {
+    mountUnitSwitcher(document.getElementById("tmUnitRow"), async (u) => {
+      currentTmUnit = u;
+      await loadAndDrawTimeMachine(currentTmItem);
+    });
+  }
+
+  document.getElementById("btnRefreshMarket").addEventListener("click", async () => {
+    const btn = document.getElementById("btnRefreshMarket");
+    btn.disabled = true;
+    btn.textContent = "Consultando...";
+    try {
+      const updated = await atlasBridge.refreshMarket();
+      renderSnapshot(updated);
+    } catch (err) {
+      document.getElementById("auditSummary").textContent = err.message;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Probar cuota 80%";
+    }
+  });
+
+  document.getElementById("promptForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = document.getElementById("promptInput");
+    const q = input.value.trim();
+    if (!q) return;
+    input.value = "";
+    await launchMission(q, false);
+  });
+
+  window.addEventListener("message", (ev) => {
+    if (ev.origin !== window.location.origin) return;
+    if (ev.data?.type === "open-atlas:mission" && ev.data.mission) {
+      renderMission(ev.data.mission);
+      switchView("mago");
+    }
+  });
+
+  window.addEventListener("resize", resizeLava);
+}
+
+wireControls();
+startLavaLoop();
+
+(async () => {
+  try {
+    const snap = await atlasBridge.getSnapshot();
+    renderSnapshot(snap);
+    if (FEATURES.libraryAndRollback) {
+      const facts = await atlasBridge.getLibraryFacts();
+      renderLibraryPanel(document.getElementById("libraryList"), facts);
+    }
+  } catch (err) {
+    document.getElementById("replyText").textContent = `No se pudo iniciar el núcleo Rust: ${err.message}`;
+  }
+})();

@@ -33,3 +33,20 @@ ts	id	event	commit	hash	note	result
 2026-12-26T22:45:05Z	filter-atomic-bak	mutate	3e2b21f	dc66f63dcb570857	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/filter-atomic-bak.txt	killed 2 of 2
 2026-12-26T22:45:37Z	null-not-zero-arbitrage	mutate	3e2b21f	887bf43d72f26d7e	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/null-not-zero-arbitrage.txt	killed 1 of 1
 2026-12-26T22:45:40Z	ui-currency-null-honesty	mutate	3e2b21f	0fc524e43a2717f0	killed 32, survived 3, invalid 0. 35 planted. Report in verify/mutation/ui-currency-null-honesty.txt	killed 32 of 35
+2026-12-26T23:06:25Z	guild-max-retries	amend	2105a2d	51293e7df61fd0f8	was {"property":"El Guardian vetoes NULL-as-0 and PoE 1 traps and El Estratega escalates cleanly after MAX_GUARDIAN_RETRIES (3).","covers":"src-tauri/src/guild.rs,src-tauri/src/knowledge.rs","command":"cargo test --offline --manifest-path src-tauri/Cargo.toml guardian_vetoes_flaws_and_escalates_at_max_3_retries","level":"sampled"} evidence: Round 1 F2/F4: include injection veto and Escriba memory in Guardian test	unchecked
+2026-12-26T23:06:25Z	token-bucket-80pct	amend	2105a2d	8108dbf4dd379671	was {"property":"TokenBucket caps quota at 80% of reported GGG limit, suspends P2/P3 below 25% reserve, opens on 429, and preserves NULL!=0.","covers":"src-tauri/src/ingest.rs","command":"cargo test --offline --manifest-path src-tauri/Cargo.toml token_bucket_enforces_80pct_cap_and_circuit_breaker","level":"sampled"} evidence: Round 1 F11/F13: test both 80% token bucket/circuit breaker and trimmed median cross-rate INFINITY guard	unchecked
+2026-12-26T23:06:29Z	guild-max-retries	run	2105a2d	51293e7df61fd0f8	exit 0, 3.7 s	holds
+2026-12-26T23:06:32Z	token-bucket-80pct	run	2105a2d	8108dbf4dd379671	exit 0, 0.3 s	holds
+2026-12-26T23:06:33Z	filter-atomic-bak	run	2105a2d	1b9fe0d74b881022	exit 0, 0.2 s	holds
+2026-12-26T23:06:33Z	null-not-zero-arbitrage	run	2105a2d	d3e121edd87038d3	exit 0, 0.2 s	holds
+2026-12-26T23:06:33Z	ui-currency-null-honesty	run	2105a2d	54174b120fadba2c	exit 0, 0 s	holds
+2026-12-26T23:07:20Z	guild-max-retries	mutate	2105a2d	51293e7df61fd0f8	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/guild-max-retries.txt	killed 2 of 2
+2026-12-26T23:07:56Z	token-bucket-80pct	mutate	2105a2d	8108dbf4dd379671	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/token-bucket-80pct.txt	killed 2 of 2
+2026-12-26T23:08:31Z	filter-atomic-bak	mutate	2105a2d	1b9fe0d74b881022	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/filter-atomic-bak.txt	killed 2 of 2
+2026-12-26T23:09:04Z	null-not-zero-arbitrage	mutate	2105a2d	d3e121edd87038d3	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/null-not-zero-arbitrage.txt	killed 1 of 1
+2026-12-26T23:09:07Z	ui-currency-null-honesty	mutate	2105a2d	54174b120fadba2c	killed 40, survived 11, invalid 0. 51 planted. Report in verify/mutation/ui-currency-null-honesty.txt	killed 40 of 51
+2026-12-26T23:09:14Z	guild-max-retries	sync	2105a2d	51293e7df61fd0f8	Round 1 F2/F4 fixes verified: injection veto + Escriba memory + MAX_GUARDIAN_RETRIES=3	holds
+2026-12-26T23:09:14Z	token-bucket-80pct	sync	2105a2d	8108dbf4dd379671	Round 1 F5/F11/F13 fixes verified: multi-rule bucket, refill, INFINITY guard, NULL!=0	holds
+2026-12-26T23:09:14Z	filter-atomic-bak	sync	2105a2d	1b9fe0d74b881022	Round 1 F11/F15 fixes verified: ms bak timestamps + strict PoE 2 operand/quote validation	holds
+2026-12-26T23:09:14Z	null-not-zero-arbitrage	sync	2105a2d	d3e121edd87038d3	Round 1 F4/F5/F8 fixes verified: 12 slots, SHA-256 verification, SQLite NULL!=0	holds
+2026-12-26T23:09:14Z	ui-currency-null-honesty	sync	2105a2d	54174b120fadba2c	Round 1 negative/non-finite rate guard in currency-unit.js verified	holds

@@ -60,6 +60,11 @@ fn get_library_facts(state: State<'_, AppState>) -> Vec<LibraryRuleDto> {
 }
 
 #[tauri::command]
+fn refresh_market_sources_cmd(state: State<'_, AppState>) -> WorkspaceSnapshot {
+    state.refresh_market_sources()
+}
+
+#[tauri::command]
 fn toggle_window(app: tauri::AppHandle, label: String, visible: bool) -> Result<(), String> {
     let win = app
         .get_webview_window(&label)
@@ -75,6 +80,23 @@ fn toggle_window(app: tauri::AppHandle, label: String, visible: bool) -> Result<
 pub fn default_data_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("OPEN_ATLAS_DATA_DIR") {
         return PathBuf::from(dir);
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(home) = std::env::var_os("HOME") {
+        return PathBuf::from(home)
+            .join("Library")
+            .join("Application Support")
+            .join("open-atlas");
+    }
+    #[cfg(target_os = "windows")]
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        return PathBuf::from(local).join("open-atlas");
+    }
+    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
+        return PathBuf::from(xdg).join("open-atlas");
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        return PathBuf::from(home).join(".local").join("share").join("open-atlas");
     }
     std::env::temp_dir().join("open-atlas-data")
 }
@@ -128,6 +150,7 @@ pub fn run() {
             apply_filter_with_bak,
             rollback_filter_from_bak,
             get_library_facts,
+            refresh_market_sources_cmd,
             toggle_window
         ])
         .run(tauri::generate_context!())

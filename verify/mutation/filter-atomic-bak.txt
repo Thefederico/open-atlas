@@ -13,5 +13,5 @@ Edits are single and come from a fixed list, so a defect that needs two is not m
 The automatic edits read JavaScript and TypeScript. --edits takes a list of edits for any other language.
 
 every defect
-  killed    src-tauri/src/platform.rs:188  edit: Allow applying unvalidated .filter without StagedValid precondition. exit 101
-  killed    src-tauri/src/platform.rs:203  edit: Skip .bak backup before overwriting .filter. exit 101
+  killed    src-tauri/src/platform.rs:217  edit: Allow applying unvalidated .filter without StagedValid precondition. exit 101
+  killed    src-tauri/src/platform.rs:232  edit: Skip .bak backup before overwriting .filter. exit 101

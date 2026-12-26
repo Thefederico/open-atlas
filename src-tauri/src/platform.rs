@@ -6,39 +6,27 @@ use chrono::Utc;
 use crate::models::{DiffLine, FilterDiff, FilterStageState, PlatformCapabilities};
 
 pub fn detect_capabilities() -> PlatformCapabilities {
-    #[cfg(target_os = "windows")]
-    {
-        PlatformCapabilities {
-            os: "windows".to_string(),
-            win32_noactivate_supported: true,
-            wgc_ocr_supported: true,
-            mode_a_rule: "1 manual keypress = 1 clipboard read (WS_EX_NOACTIVATE)".to_string(),
-            ggg_tos_note: "Compliant: passive Client.txt tail + opt-in WGC + atomic .filter/.bak".to_string(),
-        }
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        PlatformCapabilities {
-            os: std::env::consts::OS.to_string(),
-            win32_noactivate_supported: false,
-            wgc_ocr_supported: false,
-            mode_a_rule: "1 manual keypress = 1 read (Win32 WS_EX_NOACTIVATE active on Windows targets)".to_string(),
-            ggg_tos_note: "Compliant: passive Client.txt tail + staging .filter/.bak active; Win32/WGC gated by #[cfg(target_os = \"windows\")]".to_string(),
-        }
+    // Win32 WS_EX_NOACTIVATE / WS_EX_TRANSPARENT and WGC+OCR are staged as Windows-target
+    // stubs until verified on Windows hardware (next ask: Windows CI + hardware verification).
+    PlatformCapabilities {
+        os: std::env::consts::OS.to_string(),
+        win32_noactivate_supported: false,
+        wgc_ocr_supported: false,
+        mode_a_rule: "1 manual keypress = 1 read (preview/desktop window; Win32 NOACTIVATE pending Windows test)".to_string(),
+        ggg_tos_note: "Compliant: passive Client.txt reader + staging .filter/.bak active; WGC/OCR not yet implemented".to_string(),
     }
 }
 
 #[cfg(target_os = "windows")]
 pub mod win32_overlay {
-    /// Win32 constants documented in open_atlas_arquitectura_t_cnica_v3.md:
-    /// WS_EX_NOACTIVATE = 0x08000000, WS_EX_TOOLWINDOW = 0x00000080, WS_EX_TRANSPARENT = 0x00000020
+    /// Win32 extended window style constants documented in open_atlas_arquitectura_t_cnica_v3.md.
     pub const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
     pub const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
     pub const WS_EX_TRANSPARENT: u32 = 0x0000_0020;
     pub const SW_SHOWNOACTIVATE: i32 = 4;
 }
 
-/// Deterministic PoE 2 `.filter` syntax + shadowed-rule + NULL-safety validator.
+/// Deterministic PoE 2 `.filter` syntax + shadowed-rule + quote + operand validator.
 pub fn validate_poe2_filter(content: &str) -> (Vec<String>, Vec<String>, u32) {
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
@@ -51,6 +39,11 @@ pub fn validate_poe2_filter(content: &str) -> (Vec<String>, Vec<String>, u32) {
         let line_no = idx + 1;
         let line = raw_line.split('#').next().unwrap_or("").trim();
         if line.is_empty() {
+            continue;
+        }
+        // Reject unbalanced quotes
+        if line.matches('"').count() % 2 != 0 {
+            errors.push(format!("Line {line_no}: unbalanced quotes in `{line}`."));
             continue;
         }
         if line == "Show" || line == "Hide" {
@@ -95,10 +88,46 @@ pub fn validate_poe2_filter(content: &str) -> (Vec<String>, Vec<String>, u32) {
             "MinimapIcon",
             "CustomAlertSound",
         ];
-        let keyword = line.split_whitespace().next().unwrap_or("");
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        let keyword = parts[0];
         if !valid_prefixes.contains(&keyword) {
             errors.push(format!("Line {line_no}: unknown or unverified filter directive `{keyword}`."));
-        } else if !keyword.starts_with("Set")
+            continue;
+        }
+        if parts.len() < 2 {
+            errors.push(format!("Line {line_no}: `{keyword}` is missing an operand."));
+            continue;
+        }
+
+        // Validate numeric/operator directives so `WaystoneTier banana` fails cleanly
+        match keyword {
+            "ItemLevel" | "AreaLevel" | "WaystoneTier" | "UnidentifiedItemTier" | "Quality" | "StackSize" => {
+                let last = parts.last().copied().unwrap_or("");
+                if last.parse::<i64>().is_err() {
+                    errors.push(format!("Line {line_no}: `{keyword}` requires an integer value, got `{last}`."));
+                }
+            }
+            "SetFontSize" => {
+                if parts.len() != 2 || parts[1].parse::<u8>().map(|n| !(18..=45).contains(&n)).unwrap_or(true) {
+                    errors.push(format!("Line {line_no}: `SetFontSize` requires integer 18..=45."));
+                }
+            }
+            "SetBorderColor" | "SetTextColor" | "SetBackgroundColor" => {
+                if !(4..=5).contains(&parts.len()) || !parts[1..].iter().all(|p| p.parse::<u8>().is_ok()) {
+                    errors.push(format!("Line {line_no}: `{keyword}` requires 3 or 4 byte RGBA values (0..=255)."));
+                }
+            }
+            "Rarity" => {
+                let valid_rarities = ["Normal", "Magic", "Rare", "Unique"];
+                let last = parts.last().copied().unwrap_or("");
+                if !valid_rarities.contains(&last) {
+                    errors.push(format!("Line {line_no}: `Rarity` requires Normal/Magic/Rare/Unique, got `{last}`."));
+                }
+            }
+            _ => {}
+        }
+
+        if !keyword.starts_with("Set")
             && !keyword.starts_with("Play")
             && !keyword.starts_with("Minimap")
             && !keyword.starts_with("Custom")
@@ -198,7 +227,7 @@ pub fn apply_staged_filter_atomic(
     fs::create_dir_all(backup_dir).map_err(|e| format!("backup mkdir failed: {e}"))?;
 
     let backup_path: Option<PathBuf> = if target_path.exists() {
-        let stamp = Utc::now().format("%Y%m%dT%H%M%SZ");
+        let stamp = Utc::now().format("%Y%m%dT%H%M%S%.3fZ");
         let bak = backup_dir.join(format!("open_atlas.{stamp}.filter.bak"));
         fs::copy(target_path, &bak).map_err(|e| format!("backup copy failed: {e}"))?;
         Some(bak)

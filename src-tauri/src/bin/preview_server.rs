@@ -1,8 +1,12 @@
-use std::path::PathBuf;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 
 use open_atlas_lib::commands::AppState;
+use open_atlas_lib::default_data_dir;
 use serde::Deserialize;
 use tiny_http::{Header, Method, Response, Server};
+
+const MAX_BODY_BYTES: u64 = 64 * 1024;
 
 #[derive(Deserialize)]
 struct MissionPayload {
@@ -16,7 +20,7 @@ struct ModePayload {
     mode: String,
 }
 
-fn content_type(path: &std::path::Path) -> &'static str {
+fn content_type(path: &Path) -> &'static str {
     match path.extension().and_then(|e| e.to_str()).unwrap_or("") {
         "html" => "text/html; charset=utf-8",
         "css" => "text/css; charset=utf-8",
@@ -35,6 +39,39 @@ fn json_response(status: u16, body: String) -> Response<std::io::Cursor<Vec<u8>>
         .with_header(Header::from_bytes("Content-Type", "application/json; charset=utf-8").unwrap())
 }
 
+fn json_error(status: u16, msg: &str) -> Response<std::io::Cursor<Vec<u8>>> {
+    let payload = serde_json::json!({ "error": msg }).to_string();
+    json_response(status, payload)
+}
+
+fn read_bounded_body(req: &mut tiny_http::Request) -> Result<String, &'static str> {
+    let mut buf = String::new();
+    let mut reader = req.as_reader().take(MAX_BODY_BYTES + 1);
+    reader
+        .read_to_string(&mut buf)
+        .map_err(|_| "invalid UTF-8 body")?;
+    if buf.len() as u64 > MAX_BODY_BYTES {
+        return Err("request body exceeds 64 KiB limit");
+    }
+    Ok(buf)
+}
+
+pub fn resolve_safe_ui_asset(canon_root: &Path, request_path: &str) -> Option<PathBuf> {
+    let lower = request_path.to_lowercase();
+    if lower.contains("..") || lower.contains('\\') || lower.contains("%2e") || lower.contains('\0') {
+        return None;
+    }
+    let rel = request_path.trim_start_matches('/');
+    let rel = if rel.is_empty() { "index.html" } else { rel };
+    let candidate = canon_root.join(rel);
+    let canon_candidate = std::fs::canonicalize(&candidate).ok()?;
+    if canon_candidate.starts_with(canon_root) && canon_candidate.is_file() {
+        Some(canon_candidate)
+    } else {
+        None
+    }
+}
+
 fn main() {
     let port = std::env::var("PORT").unwrap_or_else(|_| "4173".to_string());
     let addr = format!("127.0.0.1:{port}");
@@ -42,7 +79,11 @@ fn main() {
         .parent()
         .expect("repo root")
         .join("ui");
-    let data_dir = std::env::temp_dir().join(format!("open-atlas-preview-{port}"));
+    let canon_root = std::fs::canonicalize(&ui_root).expect("canonical ui root");
+
+    let data_dir = std::env::var_os("OPEN_ATLAS_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| default_data_dir().join(format!("preview-{port}")));
     let state = AppState::initialize(data_dir).expect("init AppState");
 
     let server = Server::http(&addr).expect("bind preview server");
@@ -69,35 +110,45 @@ fn main() {
                 let _ = req.respond(json_response(200, serde_json::to_string(&series).unwrap()));
             }
             (&Method::Post, "/api/llm-mode") => {
-                let mut buf = String::new();
-                let _ = req.as_reader().read_to_string(&mut buf);
+                let buf = match read_bounded_body(&mut req) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, e));
+                        continue;
+                    }
+                };
                 if let Ok(p) = serde_json::from_str::<ModePayload>(&buf) {
                     match state.set_llm_mode(&p.mode) {
                         Ok(snap) => {
                             let _ = req.respond(json_response(200, serde_json::to_string(&snap).unwrap()));
                         }
                         Err(e) => {
-                            let _ = req.respond(json_response(400, format!("{{\"error\":\"{e}\"}}")));
+                            let _ = req.respond(json_error(400, &e));
                         }
                     }
                 } else {
-                    let _ = req.respond(json_response(400, "{\"error\":\"invalid payload\"}".into()));
+                    let _ = req.respond(json_error(400, "invalid payload"));
                 }
             }
             (&Method::Post, "/api/mission") => {
-                let mut buf = String::new();
-                let _ = req.as_reader().read_to_string(&mut buf);
+                let buf = match read_bounded_body(&mut req) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, e));
+                        continue;
+                    }
+                };
                 if let Ok(p) = serde_json::from_str::<MissionPayload>(&buf) {
                     match state.execute_mission(&p.prompt, p.simulate_flaw_first) {
                         Ok(res) => {
                             let _ = req.respond(json_response(200, serde_json::to_string(&res).unwrap()));
                         }
                         Err(e) => {
-                            let _ = req.respond(json_response(400, format!("{{\"error\":\"{e}\"}}")));
+                            let _ = req.respond(json_error(400, &e));
                         }
                     }
                 } else {
-                    let _ = req.respond(json_response(400, "{\"error\":\"invalid payload\"}".into()));
+                    let _ = req.respond(json_error(400, "invalid payload"));
                 }
             }
             (&Method::Post, "/api/filter/apply") => match state.apply_staged_filter() {
@@ -105,7 +156,7 @@ fn main() {
                     let _ = req.respond(json_response(200, serde_json::to_string(&diff).unwrap()));
                 }
                 Err(e) => {
-                    let _ = req.respond(json_response(400, format!("{{\"error\":\"{e}\"}}")));
+                    let _ = req.respond(json_error(400, &e));
                 }
             },
             (&Method::Post, "/api/filter/rollback") => match state.rollback_filter() {
@@ -113,22 +164,23 @@ fn main() {
                     let _ = req.respond(json_response(200, serde_json::to_string(&diff).unwrap()));
                 }
                 Err(e) => {
-                    let _ = req.respond(json_response(400, format!("{{\"error\":\"{e}\"}}")));
+                    let _ = req.respond(json_error(400, &e));
                 }
             },
             (&Method::Get, "/api/library") => {
                 let facts = state.library_facts();
                 let _ = req.respond(json_response(200, serde_json::to_string(&facts).unwrap()));
             }
+            (&Method::Post, "/api/refresh-market") => {
+                let snap = state.refresh_market_sources();
+                let _ = req.respond(json_response(200, serde_json::to_string(&snap).unwrap()));
+            }
             (&Method::Get, path) => {
-                let rel = path.trim_start_matches('/');
-                let rel = if rel.is_empty() { "index.html" } else { rel };
-                let candidate = ui_root.join(rel);
-                if candidate.starts_with(&ui_root) && candidate.is_file() {
-                    if let Ok(bytes) = std::fs::read(&candidate) {
+                if let Some(asset) = resolve_safe_ui_asset(&canon_root, path) {
+                    if let Ok(bytes) = std::fs::read(&asset) {
                         let resp = Response::from_data(bytes)
                             .with_status_code(200)
-                            .with_header(Header::from_bytes("Content-Type", content_type(&candidate)).unwrap());
+                            .with_header(Header::from_bytes("Content-Type", content_type(&asset)).unwrap());
                         let _ = req.respond(resp);
                         continue;
                     }
