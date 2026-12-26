@@ -16,9 +16,15 @@ mod tests {
     fn null_never_coerces_to_zero_and_trimmed_median_filters_outliers() {
         let empty = normalize_triple_price(&[], Some(112.0), Some(3.2), None, "poe2scout");
         assert_eq!(empty.state, PriceState::Null);
+        assert_eq!(empty.sample_size, 0);
         assert!(empty.exalted.is_none());
         assert!(empty.chaos.is_none());
         assert!(empty.divine.is_none());
+        // Low liquidity differs from Null even when samples is empty vs 1..4
+        assert_ne!(
+            normalize_triple_price(&[], Some(112.0), Some(3.2), None, "x").state,
+            normalize_triple_price(&[10.0], Some(112.0), Some(3.2), None, "x").state
+        );
 
         // Low liquidity (<5) preserves sample_size and marks LowLiquidity
         let low = normalize_triple_price(&[40.0, 44.0], Some(112.0), Some(3.2), Some(5), "poe2scout");
@@ -79,6 +85,16 @@ mod tests {
         assert_eq!(esc_res.state, GuildRunState::Escalated);
         assert_eq!(esc_res.retries, MAX_GUARDIAN_RETRIES);
         assert!(esc_res.filter_diff.is_none());
+
+        // Direct guardian_audit check: valid syntax + claims_null_as_zero MUST still be vetoed
+        let sneaky = crate::guild::ForgeOutput {
+            summary: "Clean summary".into(),
+            filter_diff: None,
+            upgrades: vec![],
+            data_status: PriceState::Null,
+            claims_null_as_zero: true,
+        };
+        assert!(crate::guild::guardian_audit(&sneaky, 3, 0).is_err());
     }
 
     #[test]
@@ -97,6 +113,12 @@ mod tests {
         assert!(apply_staged_filter_atomic(&target, &backup, &invalid).is_err());
         assert_eq!(fs::read_to_string(&target).unwrap(), original_bytes);
 
+        // Invalid stage state even with empty syntax_errors must still be refused
+        let mut forged_state = stage_filter_proposal(&target, &staging, "Show\n  Class \"Currency\"\n").unwrap();
+        forged_state.stage_state = FilterStageState::StagedInvalid;
+        forged_state.syntax_errors.clear();
+        assert!(apply_staged_filter_atomic(&target, &backup, &forged_state).is_err());
+
         // Valid PoE 2 filter writes .bak matching prior content and updates target atomically
         let valid_text = "Show\n  Class \"Waystones\"\n  WaystoneTier >= 11\n  SetFontSize 38\n";
         let valid = stage_filter_proposal(&target, &staging, valid_text).unwrap();
@@ -111,8 +133,20 @@ mod tests {
     #[test]
     fn arbitrage_excludes_null_and_low_liquidity_routes() {
         let db = AtlasDb::open_in_memory().unwrap();
+        // Plant a tainted row with a STALE leg and fake profit/score; read-time invariant must strip it.
+        db.conn
+            .execute(
+                "INSERT INTO arbitrage_opportunity (id, league_id, path, net_profit_pct, gold_fee, slippage_pct, opportunity_score, leg_states_json, excluded_reason)
+                 VALUES ('arb_tainted', 'conquerors_1_0', 'EX -> STALE -> DIV', 12.5, 500, 0.5, 99, '[\"FRESH\",\"STALE\",\"FRESH\"]', NULL)",
+                [],
+            )
+            .unwrap();
         let routes = db.get_arbitrage_routes();
-        assert_eq!(routes.len(), 3);
+        assert_eq!(routes.len(), 4);
+        let tainted = routes.iter().find(|r| r.id == "arb_tainted").unwrap();
+        assert!(tainted.net_profit_pct.is_none());
+        assert!(tainted.opportunity_score.is_none());
+
         let valid_count = routes.iter().filter(|r| r.opportunity_score.is_some()).count();
         let excl_count = routes.iter().filter(|r| r.excluded_reason.is_some()).count();
         assert_eq!(valid_count, 1);

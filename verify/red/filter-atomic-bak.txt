@@ -1,0 +1,28 @@
+# made by 100x verify mutate
+# command: cargo test --offline --manifest-path src-tauri/Cargo.toml filter_staging_validation_and_atomic_bak_apply
+# defect: src-tauri/src/platform.rs:188 edit: Allow applying unvalidated .filter without StagedValid precondition
+# exit: 101
+# digest: 64740c59ee1a98e9
+FAIL  filter-atomic-bak. a planted defect made the check fail at src-tauri/src/platform.rs:188: edit: Allow applying unvalidated .filter without StagedValid precondition (exit 101)
+Compiling open-atlas v0.1.0 (<project>/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.88s
+     Running unittests src/lib.rs (src-tauri/target/debug/deps/open_atlas_lib-831ded3653d37410)
+
+running 1 test
+test tests::tests::filter_staging_validation_and_atomic_bak_apply ... FAILED
+
+failures:
+
+---- tests::tests::filter_staging_validation_and_atomic_bak_apply stdout ----
+
+thread 'tests::tests::filter_staging_validation_and_atomic_bak_apply' (6268669) panicked at src/tests.rs:120:9:
+assertion failed: apply_staged_filter_atomic(&target, &backup, &forged_state).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::tests::filter_staging_validation_and_atomic_bak_apply
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

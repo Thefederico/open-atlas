@@ -1,0 +1,30 @@
+# made by 100x verify mutate
+# command: cargo test --offline --manifest-path src-tauri/Cargo.toml token_bucket_enforces_80pct_cap_and_circuit_breaker
+# defect: src-tauri/src/ingest.rs:35 edit: Drop 80% GGG quota cap to 100%
+# exit: 101
+# digest: 4a0ee480ec2e0c80
+FAIL  token-bucket-80pct. a planted defect made the check fail at src-tauri/src/ingest.rs:35: edit: Drop 80% GGG quota cap to 100% (exit 101)
+Compiling open-atlas v0.1.0 (<project>/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.15s
+     Running unittests src/lib.rs (src-tauri/target/debug/deps/open_atlas_lib-831ded3653d37410)
+
+running 1 test
+test tests::tests::token_bucket_enforces_80pct_cap_and_circuit_breaker ... FAILED
+
+failures:
+
+---- tests::tests::token_bucket_enforces_80pct_cap_and_circuit_breaker stdout ----
+
+thread 'tests::tests::token_bucket_enforces_80pct_cap_and_circuit_breaker' (6258221) panicked at src/tests.rs:48:9:
+assertion `left == right` failed
+  left: 30
+ right: 24
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::tests::token_bucket_enforces_80pct_cap_and_circuit_breaker
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

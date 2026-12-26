@@ -1,0 +1,14 @@
+[
+  {
+    "file": "src-tauri/src/ingest.rs",
+    "find": "((reported_limit as f64) * 0.80).floor().max(1.0) as u32",
+    "replace": "reported_limit.max(1)",
+    "why": "Drop 80% GGG quota cap to 100%"
+  },
+  {
+    "file": "src-tauri/src/ingest.rs",
+    "find": "if valid_samples.is_empty() {",
+    "replace": "if false && valid_samples.is_empty() {",
+    "why": "Allow empty samples to fall through instead of returning NULL"
+  }
+]

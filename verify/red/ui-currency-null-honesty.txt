@@ -1,0 +1,29 @@
+# made by 100x verify mutate
+# command: node verify/check-currency-unit.mjs
+# defect: ui/features/currency-unit.js:5 logic: || becomes &&
+# exit: 1
+# digest: 8691ba3076999b5d
+FAIL  ui-currency-null-honesty. a planted defect made the check fail at ui/features/currency-unit.js:5: logic: || becomes && (exit 1)
+Model currency-unit NULL!=0 conversion. 25 states, 225 transitions, deepest path 3.
+Exhaustive. Every reachable state was visited, so a pass is a proof for this model and these bounds.
+  assumes rates toggle between valid (div=100, ch=4) and missing (0) for finite state exploration
+  assumes series contains one active point (sampleA) and one permanent NULL outage point (outNull)
+  assumes every step that stays possible is eventually taken (strong fairness)
+pass  inv:null-never-becomes-zero. 25 states checked, exhaustive
+FAIL  inv:positive-values-stay-positive. positive sample dropped to <= 0 (and 2 more). Steps: switchUnit("DIV").
+pass  guard:switchUnit. 100 enabled and refused cases agree with the implementation, every refusal an error, exhaustive
+FAIL  post:switchUnit. converted price must equal sampleA / divisor (and 9 more). Steps: switchUnit("DIV").
+pass  pinned:switchUnit. outMad, unit, outA pinned. Each was asked against up to 11 other values, a sample and not a proof
+pass  values:switchUnit. tried ["EX","CH","DIV","BAD"]. They are not all numbers, so zero, a negative and a fraction are not asked for
+pass  guard:setSample. 150 enabled and refused cases agree with the implementation, every refusal an error, exhaustive
+FAIL  post:setSample. outA must match converted sampleA (and 11 more). Steps: switchUnit("DIV"), setSample(0.5).
+pass  pinned:setSample. sampleA, outA, outMad pinned. Each was asked against up to 11 other values, a sample and not a proof
+pass  values:setSample. tried [-10,0,0.5,40,123.4,null]. They are not all numbers, so zero, a negative and a fraction are not asked for
+pass  guard:toggleRates. 75 enabled and refused cases agree with the implementation, every refusal an error, exhaustive
+FAIL  post:toggleRates. outA must scale by rate (and 5 more). Steps: switchUnit("DIV"), toggleRates(true).
+pass  pinned:toggleRates. outMad, hasRates, outA pinned. Each was asked against up to 11 other values, a sample and not a proof
+pass  values:toggleRates. tried [true,false,"bad"]. They are not all numbers, so zero, a negative and a fraction are not asked for
+pass  pure. no apply changed its input
+pass  deadlock. every state has a step or is a stopping point, exhaustive
+pass  coverage. every step was possible somewhere, 3 of 3
+pass  live:can-reach-div-null. holds from 2 states under strong fairness, exhaustive

@@ -1,0 +1,35 @@
+ts	id	event	commit	hash	note	result
+2026-12-26T22:39:25Z	guild-max-retries	add	3e2b21f	ee62c86ac333d101	El Guardian vetoes NULL-as-0 and PoE 1 traps and El Estratega escalates cleanly after MAX_GUARDIAN_RETRIES (3).	unchecked
+2026-12-26T22:39:25Z	token-bucket-80pct	add	3e2b21f	704627062778b050	TokenBucket caps quota at 80% of reported GGG limit, suspends P2/P3 below 25% reserve, opens on 429, and preserves NULL!=0.	unchecked
+2026-12-26T22:39:25Z	filter-atomic-bak	add	3e2b21f	dc66f63dcb570857	apply_staged_filter_atomic refuses StagedInvalid filters without mutating target bytes and writes a matching .bak before atomic rename.	unchecked
+2026-12-26T22:39:25Z	null-not-zero-arbitrage	add	3e2b21f	887bf43d72f26d7e	MarketPriceSnapshot and ArbitrageOpportunity preserve PriceState::Null as None and exclude any Null, Stale, or LowLiquidity leg.	unchecked
+2026-12-26T22:39:25Z	ui-currency-null-honesty	add	3e2b21f	0fc524e43a2717f0	convertSeriesUnit preserves null median and mad across EX, CH, and DIV and scales positive values strictly by rate divisor.	unchecked
+2026-12-26T22:39:25Z	waived-src-tauri-build-rs	waive	3e2b21f		Tauri build script, IPC/HTTP wiring, DTO structs, test suite, and UI glue with no domain state rules	waived
+2026-12-26T22:39:25Z	waived-src-tauri-src-main-rs	waive	3e2b21f		Tauri build script, IPC/HTTP wiring, DTO structs, test suite, and UI glue with no domain state rules	waived
+2026-12-26T22:39:25Z	waived-src-tauri-src-lib-rs	waive	3e2b21f		Tauri build script, IPC/HTTP wiring, DTO structs, test suite, and UI glue with no domain state rules	waived
+2026-12-26T22:39:25Z	waived-src-tauri-src-models-rs	waive	3e2b21f		Tauri build script, IPC/HTTP wiring, DTO structs, test suite, and UI glue with no domain state rules	waived
+2026-12-26T22:39:25Z	waived-src-tauri-src-bin-preview-server-rs	waive	3e2b21f		Tauri build script, IPC/HTTP wiring, DTO structs, test suite, and UI glue with no domain state rules	waived
+2026-12-26T22:39:25Z	waived-src-tauri-src-tests-rs	waive	3e2b21f		Tauri build script, IPC/HTTP wiring, DTO structs, test suite, and UI glue with no domain state rules	waived
+2026-12-26T22:39:25Z	waived-ui-bridge-js	waive	3e2b21f		Tauri build script, IPC/HTTP wiring, DTO structs, test suite, and UI glue with no domain state rules	waived
+2026-12-26T22:39:25Z	waived-ui-features-js	waive	3e2b21f		Tauri build script, IPC/HTTP wiring, DTO structs, test suite, and UI glue with no domain state rules	waived
+2026-12-26T22:39:25Z	waived-ui-features-library-rollback-js	waive	3e2b21f		Tauri build script, IPC/HTTP wiring, DTO structs, test suite, and UI glue with no domain state rules	waived
+2026-12-26T22:39:26Z	guild-max-retries	run	3e2b21f	ee62c86ac333d101	exit 0, 3.4 s	holds
+2026-12-26T22:39:29Z	token-bucket-80pct	run	3e2b21f	704627062778b050	exit 0, 2.2 s	holds
+2026-12-26T22:39:31Z	filter-atomic-bak	run	3e2b21f	dc66f63dcb570857	exit 0, 2.2 s	holds
+2026-12-26T22:39:34Z	null-not-zero-arbitrage	run	3e2b21f	887bf43d72f26d7e	exit 0, 2.2 s	holds
+2026-12-26T22:39:36Z	ui-currency-null-honesty	run	3e2b21f	0fc524e43a2717f0	exit 0, 0.1 s	holds
+2026-12-26T22:40:26Z	guild-max-retries	mutate	3e2b21f	ee62c86ac333d101	killed 1, survived 1, invalid 0. 2 planted. Report in verify/mutation/guild-max-retries.txt	killed 1 of 2
+2026-12-26T22:41:01Z	token-bucket-80pct	mutate	3e2b21f	704627062778b050	killed 1, survived 1, invalid 0. 2 planted. Report in verify/mutation/token-bucket-80pct.txt	killed 1 of 2
+2026-12-26T22:41:36Z	filter-atomic-bak	mutate	3e2b21f	dc66f63dcb570857	killed 1, survived 1, invalid 0. 2 planted. Report in verify/mutation/filter-atomic-bak.txt	killed 1 of 2
+2026-12-26T22:42:09Z	null-not-zero-arbitrage	mutate	3e2b21f	887bf43d72f26d7e	killed 0, survived 1, invalid 0. 1 planted. Report in verify/mutation/null-not-zero-arbitrage.txt	killed 0 of 1
+2026-12-26T22:42:13Z	ui-currency-null-honesty	mutate	3e2b21f	0fc524e43a2717f0	killed 40, survived 30, invalid 0. 70 planted. Report in verify/mutation/ui-currency-null-honesty.txt	killed 40 of 70
+2026-12-26T22:42:53Z	guild-max-retries	run	3e2b21f	ee62c86ac333d101	exit 0, 3.1 s	holds
+2026-12-26T22:42:56Z	token-bucket-80pct	run	3e2b21f	704627062778b050	exit 0, 2.3 s	holds
+2026-12-26T22:42:58Z	filter-atomic-bak	run	3e2b21f	dc66f63dcb570857	exit 0, 2.2 s	holds
+2026-12-26T22:43:00Z	null-not-zero-arbitrage	run	3e2b21f	887bf43d72f26d7e	exit 0, 2.2 s	holds
+2026-12-26T22:43:02Z	ui-currency-null-honesty	run	3e2b21f	0fc524e43a2717f0	exit 0, 0.1 s	holds
+2026-12-26T22:43:55Z	guild-max-retries	mutate	3e2b21f	ee62c86ac333d101	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/guild-max-retries.txt	killed 2 of 2
+2026-12-26T22:44:30Z	token-bucket-80pct	mutate	3e2b21f	704627062778b050	killed 1, survived 1, invalid 0. 2 planted. Report in verify/mutation/token-bucket-80pct.txt	killed 1 of 2
+2026-12-26T22:45:05Z	filter-atomic-bak	mutate	3e2b21f	dc66f63dcb570857	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/filter-atomic-bak.txt	killed 2 of 2
+2026-12-26T22:45:37Z	null-not-zero-arbitrage	mutate	3e2b21f	887bf43d72f26d7e	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/null-not-zero-arbitrage.txt	killed 1 of 1
+2026-12-26T22:45:40Z	ui-currency-null-honesty	mutate	3e2b21f	0fc524e43a2717f0	killed 32, survived 3, invalid 0. 35 planted. Report in verify/mutation/ui-currency-null-honesty.txt	killed 32 of 35

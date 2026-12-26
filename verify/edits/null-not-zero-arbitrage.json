@@ -1,0 +1,8 @@
+[
+  {
+    "file": "src-tauri/src/db.rs",
+    "find": "let has_bad_leg = leg_states.iter().any(|s| *s != PriceState::Fresh);",
+    "replace": "let has_bad_leg = false;",
+    "why": "Stop excluding Null/Stale/LowLiquidity legs from Arbitrage"
+  }
+]

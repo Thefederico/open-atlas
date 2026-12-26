@@ -1,0 +1,30 @@
+# made by 100x verify mutate
+# command: cargo test --offline --manifest-path src-tauri/Cargo.toml guardian_vetoes_flaws_and_escalates_at_max_3_retries
+# defect: src-tauri/src/guild.rs:14 edit: Loosen Guardian retry guardrail from 3 to 9
+# exit: 101
+# digest: 159956424f429a64
+FAIL  guild-max-retries. a planted defect made the check fail at src-tauri/src/guild.rs:14: edit: Loosen Guardian retry guardrail from 3 to 9 (exit 101)
+Compiling open-atlas v0.1.0 (<project>/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.82s
+     Running unittests src/lib.rs (src-tauri/target/debug/deps/open_atlas_lib-831ded3653d37410)
+
+running 1 test
+test tests::tests::guardian_vetoes_flaws_and_escalates_at_max_3_retries ... FAILED
+
+failures:
+
+---- tests::tests::guardian_vetoes_flaws_and_escalates_at_max_3_retries stdout ----
+
+thread 'tests::tests::guardian_vetoes_flaws_and_escalates_at_max_3_retries' (6247432) panicked at src/tests.rs:85:9:
+assertion `left == right` failed
+  left: Approved
+ right: Escalated
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::tests::guardian_vetoes_flaws_and_escalates_at_max_3_retries
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `--lib`

@@ -1,0 +1,14 @@
+[
+  {
+    "file": "src-tauri/src/platform.rs",
+    "find": "if staged_diff.stage_state != FilterStageState::StagedValid {",
+    "replace": "if false && staged_diff.stage_state != FilterStageState::StagedValid {",
+    "why": "Allow applying unvalidated .filter without StagedValid precondition"
+  },
+  {
+    "file": "src-tauri/src/platform.rs",
+    "find": "fs::copy(target_path, &bak).map_err(|e| format!(\"backup copy failed: {e}\"))?;",
+    "replace": "// skipped .bak copy",
+    "why": "Skip .bak backup before overwriting .filter"
+  }
+]

@@ -293,7 +293,7 @@
     color: var(--ink);
     cursor: pointer;
     border-radius: var(--radius);
-    white-space: nowrap;
+    max-width: 100%;
   }
 
   body.theme-instrument .btn-primary {
@@ -350,6 +350,8 @@
     font-family: var(--font-sans);
     font-size: 13px;
     color: var(--ink-soft);
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .status-pill {
