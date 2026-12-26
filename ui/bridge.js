@@ -23,6 +23,10 @@ export const atlasBridge = {
     if (isTauri()) return tauriInvoke("get_workspace_snapshot");
     return httpJson("/api/snapshot");
   },
+  async getTimeMachine(itemId) {
+    if (isTauri()) return tauriInvoke("get_time_machine_cmd", { itemId });
+    return httpJson(`/api/time-machine?item=${encodeURIComponent(itemId)}`);
+  },
   async setLlmMode(mode) {
     if (isTauri()) return tauriInvoke("set_llm_mode", { mode });
     return httpJson("/api/llm-mode", "POST", { mode });

@@ -1,4 +1,3 @@
-use std::io::Read;
 use std::path::PathBuf;
 
 use open_atlas_lib::commands::AppState;
@@ -50,11 +49,24 @@ fn main() {
     println!("Open Atlas Rust preview server listening on http://{addr}");
 
     for mut req in server.incoming_requests() {
-        let url = req.url().split('?').next().unwrap_or("/").to_string();
+        let raw_url = req.url().to_string();
+        let (url, query) = match raw_url.split_once('?') {
+            Some((u, q)) => (u.to_string(), q.to_string()),
+            None => (raw_url, String::new()),
+        };
         match (req.method(), url.as_str()) {
             (&Method::Get, "/api/snapshot") => {
                 let json = serde_json::to_string(&state.snapshot()).unwrap_or_else(|_| "{}".into());
                 let _ = req.respond(json_response(200, json));
+            }
+            (&Method::Get, "/api/time-machine") => {
+                let item_id = query
+                    .split('&')
+                    .find_map(|p| p.strip_prefix("item="))
+                    .unwrap_or("divine_orb");
+                let db = state.db.lock().expect("db lock");
+                let series = db.get_time_machine(item_id);
+                let _ = req.respond(json_response(200, serde_json::to_string(&series).unwrap()));
             }
             (&Method::Post, "/api/llm-mode") => {
                 let mut buf = String::new();

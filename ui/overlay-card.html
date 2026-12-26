@@ -101,9 +101,21 @@
   </div>
   <script type="module">
     import { atlasBridge } from "./bridge.js";
+    document.getElementById("pinBtn").addEventListener("click", () => {
+      const btn = document.getElementById("pinBtn");
+      btn.textContent = btn.textContent === "Pin" ? "Fijado ✓" : "Pin";
+    });
     document.getElementById("sendBtn").addEventListener("click", async () => {
-      await atlasBridge.runMission("Evaluar Goldshaper SIN_DATOS y protegerlo en .filter", false);
-      document.getElementById("sendBtn").textContent = "Enviado ✓";
+      const btn = document.getElementById("sendBtn");
+      btn.textContent = "Enviando...";
+      const res = await atlasBridge.runMission(
+        "Evaluar Goldshaper SIN_DATOS desde Modo A y protegerlo con Show en .filter",
+        false
+      );
+      btn.textContent = "Enviado ✓";
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: "open-atlas:mission", mission: res }, "*");
+      }
     });
   </script>
 </body>

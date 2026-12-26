@@ -5,6 +5,8 @@ pub mod ingest;
 pub mod knowledge;
 pub mod models;
 pub mod platform;
+#[cfg(test)]
+mod tests;
 
 use std::path::PathBuf;
 
@@ -15,11 +17,17 @@ use tauri::{
 };
 
 use crate::commands::AppState;
-use crate::models::{FilterDiff, GuildMissionResult, WorkspaceSnapshot};
+use crate::models::{FilterDiff, GuildMissionResult, TimeMachinePoint, WorkspaceSnapshot};
 
 #[tauri::command]
 fn get_workspace_snapshot(state: State<'_, AppState>) -> WorkspaceSnapshot {
     state.snapshot()
+}
+
+#[tauri::command]
+fn get_time_machine_cmd(state: State<'_, AppState>, item_id: String) -> Vec<TimeMachinePoint> {
+    let db = state.db.lock().expect("db lock");
+    db.get_time_machine(&item_id)
 }
 
 #[tauri::command]
@@ -104,6 +112,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_workspace_snapshot,
+            get_time_machine_cmd,
             set_llm_mode,
             run_guild_mission_cmd,
             apply_filter_with_bak,

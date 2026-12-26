@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Open Atlas — El Gremio (Tauri v2 + Rust)</title>
 <style>
   :root {
@@ -13,7 +13,7 @@
     --line-strong: #4a1e2a;
     --ink: #f3eff0;
     --ink-soft: #b8afb2;
-    --ink-mute: #7c7175;
+    --ink-mute: #8c8084;
     --accent: #e11d48;
     --accent-bright: #f43f5e;
     --accent-soft: #fda4af;
@@ -95,7 +95,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 14px;
+    gap: 12px;
   }
 
   .brand {
@@ -107,18 +107,11 @@
     letter-spacing: 0.04em;
   }
 
-  .brand-dot {
-    width: 8px;
-    height: 8px;
-    background: var(--accent);
-    display: inline-block;
-  }
-
   .league-pill {
     font-size: 12px;
     color: var(--ink-soft);
     border: 1px solid var(--line);
-    padding: 2px 8px;
+    padding: 3px 8px;
     border-radius: var(--radius);
   }
 
@@ -130,14 +123,15 @@
   }
 
   .seg-btn {
-    min-height: 36px;
-    padding: 6px 10px;
+    min-height: 44px;
+    padding: 8px 12px;
     background: var(--surface);
     color: var(--ink-soft);
     border: 1px solid var(--line);
     cursor: pointer;
     font-size: 12px;
     border-radius: var(--radius);
+    transition: border-color 180ms ease, background 180ms ease, color 180ms ease;
   }
 
   .seg-btn.active {
@@ -153,7 +147,7 @@
     margin: 0 auto;
     padding: 20px 24px 140px;
     display: grid;
-    grid-template-columns: 184px minmax(0, 1fr) 310px;
+    grid-template-columns: 200px minmax(0, 1fr) 316px;
     gap: 24px;
     position: relative;
     z-index: 3;
@@ -178,7 +172,9 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 10px;
     border-radius: var(--radius);
+    transition: background 180ms ease, border-color 180ms ease, color 180ms ease;
   }
 
   .nav-btn:hover {
@@ -193,8 +189,14 @@
     border-left-color: var(--accent);
   }
 
+  .nav-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
   .nav-tag {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--ink-mute);
   }
 
@@ -203,12 +205,8 @@
     min-width: 0;
   }
 
-  .view {
-    display: none;
-  }
-  .view.active {
-    display: block;
-  }
+  .view { display: none; }
+  .view.active { display: block; }
 
   .mago-hero {
     display: flex;
@@ -228,6 +226,7 @@
     overflow: hidden;
     border-radius: var(--radius);
     background: var(--surface);
+    transition: border-color 220ms ease, box-shadow 220ms ease;
   }
 
   .avatar-frame img {
@@ -239,7 +238,7 @@
 
   body.is-thinking .avatar-frame {
     border-color: #fb923c;
-    box-shadow: 0 0 16px rgba(249, 115, 22, 0.32);
+    box-shadow: 0 0 16px rgba(249, 115, 22, 0.35);
   }
 
   .hero-title {
@@ -250,7 +249,7 @@
 
   .hero-sub {
     margin: 0;
-    font-size: 12px;
+    font-size: 13px;
     color: var(--ink-soft);
     font-family: var(--font-sans);
   }
@@ -269,7 +268,7 @@
   .prompt-form input {
     flex: 1;
     min-width: 0;
-    min-height: 36px;
+    min-height: 44px;
     background: transparent;
     border: 0;
     color: var(--ink);
@@ -278,7 +277,7 @@
   .btn-primary {
     min-height: 44px;
     padding: 8px 14px;
-    background: rgba(225, 29, 72, 0.16);
+    background: rgba(225, 29, 72, 0.18);
     border: 1px solid var(--accent);
     color: var(--ink);
     cursor: pointer;
@@ -287,7 +286,7 @@
   }
 
   body.theme-instrument .btn-primary {
-    background: rgba(212, 167, 44, 0.18);
+    background: rgba(212, 167, 44, 0.2);
   }
 
   .btn-ghost {
@@ -319,7 +318,7 @@
     padding: 10px 8px;
     border-bottom: 1px solid var(--line);
     display: grid;
-    grid-template-columns: 112px 1fr auto;
+    grid-template-columns: 118px 1fr auto;
     gap: 10px;
     align-items: start;
   }
@@ -343,8 +342,8 @@
   }
 
   .status-pill {
-    font-size: 11px;
-    padding: 2px 6px;
+    font-size: 12px;
+    padding: 2px 7px;
     border: 1px solid var(--line-strong);
     border-radius: var(--radius);
     white-space: nowrap;
@@ -358,8 +357,8 @@
   .null-hatch {
     background: repeating-linear-gradient(
       -45deg,
-      rgba(124, 113, 117, 0.1),
-      rgba(124, 113, 117, 0.1) 5px,
+      rgba(124, 113, 117, 0.12),
+      rgba(124, 113, 117, 0.12) 5px,
       transparent 5px,
       transparent 10px
     );
@@ -375,17 +374,32 @@
     border-radius: var(--radius);
   }
 
+  .panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
   .panel-title {
-    margin: 0 0 10px;
+    margin: 0 0 8px;
     font-size: 12px;
     text-transform: uppercase;
     letter-spacing: 0.06em;
     color: var(--ink-mute);
   }
 
-  .table-wrap {
-    overflow-x: auto;
+  .panel-head .panel-title { margin-bottom: 0; }
+
+  .controls-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
   }
+
+  .table-wrap { overflow-x: auto; }
 
   table {
     width: 100%;
@@ -414,7 +428,7 @@
   }
 
   .diff-line {
-    padding: 3px 10px;
+    padding: 4px 10px;
     white-space: pre-wrap;
     border-bottom: 1px solid rgba(255, 255, 255, 0.03);
   }
@@ -450,7 +464,7 @@
   }
 
   .slot-row {
-    padding: 6px 0;
+    padding: 8px 0;
     border-bottom: 1px solid var(--line);
     font-size: 12px;
   }
@@ -458,7 +472,7 @@
   /* SVG Chart */
   .chart-svg {
     width: 100%;
-    height: 170px;
+    height: 180px;
     display: block;
     background: var(--bg);
     border: 1px solid var(--line);
@@ -471,10 +485,10 @@
     right: 0;
     bottom: 0;
     z-index: 4;
-    background: rgba(9, 8, 9, 0.92);
+    background: rgba(9, 8, 9, 0.94);
     border-top: 1px solid var(--line);
-    padding: 8px 20px;
-    font-size: 11px;
+    padding: 8px 20px calc(8px + env(safe-area-inset-bottom));
+    font-size: 12px;
     color: var(--ink-mute);
     display: flex;
     flex-wrap: wrap;
@@ -486,7 +500,7 @@
     position: fixed;
     left: 0;
     right: 0;
-    bottom: 0;
+    bottom: env(safe-area-inset-bottom);
     height: 120px;
     pointer-events: none;
     z-index: 1;
@@ -501,7 +515,7 @@
   @media (max-width: 980px) {
     .workspace {
       grid-template-columns: 1fr;
-      padding: 14px 14px 120px;
+      padding: 14px 14px 136px;
       gap: 16px;
     }
     .nav-col {
@@ -527,7 +541,13 @@
 <body>
   <header class="topbar">
     <div class="topbar-left">
-      <span class="brand"><span class="brand-dot"></span>OPEN ATLAS · EL GREMIO</span>
+      <span class="brand">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M8 1L10.2 5.8L15 8L10.2 10.2L8 15L5.8 10.2L1 8L5.8 5.8Z" stroke="var(--accent-bright)" stroke-width="1.3"/>
+          <circle cx="8" cy="8" r="1.5" fill="var(--accent-bright)"/>
+        </svg>
+        OPEN ATLAS · EL GREMIO
+      </span>
       <span class="league-pill" id="leagueBadge">Conquerors of Wraeclast (1.0.1)</span>
       <span class="league-pill" id="rateBadge">GGG 80% Cap: —</span>
     </div>
@@ -540,11 +560,41 @@
 
   <main class="workspace">
     <nav class="nav-col" aria-label="Vistas de Open Atlas">
-      <button type="button" class="nav-btn active" data-view="mago"><span>Mago / Gremio</span><span class="nav-tag">6 roles</span></button>
-      <button type="button" class="nav-btn" data-view="filtro"><span>Filtro (.filter)</span><span class="nav-tag">.bak</span></button>
-      <button type="button" class="nav-btn" data-view="mejoras"><span>Mejoras</span><span class="nav-tag">trade2</span></button>
-      <button type="button" class="nav-btn" data-view="overlay"><span>Overlays A/B</span><span class="nav-tag">ToS</span></button>
-      <button type="button" class="nav-btn" data-view="mercado"><span>Mercado</span><span class="nav-tag">NULL!=0</span></button>
+      <button type="button" class="nav-btn active" data-view="mago">
+        <span class="nav-label">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2L13 13H3L8 2Z" stroke="currentColor" stroke-width="1.4"/></svg>
+          Mago / Gremio
+        </span>
+        <span class="nav-tag">6 roles</span>
+      </button>
+      <button type="button" class="nav-btn" data-view="filtro">
+        <span class="nav-label">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 3H14L9.5 8.5V13L6.5 14V8.5L2 3Z" stroke="currentColor" stroke-width="1.4"/></svg>
+          Filtro (.filter)
+        </span>
+        <span class="nav-tag">.bak</span>
+      </button>
+      <button type="button" class="nav-btn" data-view="mejoras">
+        <span class="nav-label">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2V14M3 7L8 2L13 7" stroke="currentColor" stroke-width="1.4"/></svg>
+          Mejoras
+        </span>
+        <span class="nav-tag">trade2</span>
+      </button>
+      <button type="button" class="nav-btn" data-view="overlay">
+        <span class="nav-label">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2" y="3" width="12" height="10" stroke="currentColor" stroke-width="1.4"/><path d="M6 7H10" stroke="currentColor" stroke-width="1.4"/></svg>
+          Overlays A/B
+        </span>
+        <span class="nav-tag">ToS</span>
+      </button>
+      <button type="button" class="nav-btn" data-view="mercado">
+        <span class="nav-label">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 12L6 8L9 10L14 4" stroke="currentColor" stroke-width="1.4"/></svg>
+          Mercado
+        </span>
+        <span class="nav-tag">NULL!=0</span>
+      </button>
     </nav>
 
     <section class="main-col">
@@ -576,6 +626,11 @@
             Cargando estado desde SQLite WAL en Rust...
           </p>
           <ul class="guild-steps" id="guildSteps"></ul>
+        </div>
+
+        <div class="panel" id="skillsPanel">
+          <div class="panel-title">SkillRegistry (Playbooks SHA-256 verificados)</div>
+          <div id="skillsList" style="font-size:12px;"></div>
         </div>
       </div>
 
@@ -612,21 +667,29 @@
           <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px;">
             <div class="panel" style="margin:0;">
               <div class="panel-title">Modo A · overlay-card (1 tecla = 1 lectura)</div>
-              <iframe src="overlay-card.html" title="Vista previa Modo A" style="width:100%; height:210px; border:1px solid var(--line);"></iframe>
+              <iframe src="overlay-card.html" title="Vista previa Modo A" style="width:100%; height:220px; border:1px solid var(--line);"></iframe>
             </div>
             <div class="panel" style="margin:0;">
               <div class="panel-title">Modo B · overlay-hud (Click-Through Opt-In)</div>
-              <iframe src="overlay-hud.html" title="Vista previa Modo B" style="width:100%; height:210px; border:1px solid var(--line);"></iframe>
+              <iframe src="overlay-hud.html" title="Vista previa Modo B" style="width:100%; height:220px; border:1px solid var(--line);"></iframe>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- View 5: Mercado (Time Machine + Arbitrage + Signal Audit) -->
+      <!-- View 5: Mercado (Time Machine + Arbitrage + Signal Audit + Source Health) -->
       <div class="view" id="view-mercado">
         <div class="panel">
-          <div class="panel-title">Time Machine · Divine Orb (Exalted) — Cortes Reales NULL != 0</div>
-          <svg class="chart-svg" id="timeMachineSvg" viewBox="0 0 600 170" preserveAspectRatio="none" aria-label="Gráfica Time Machine con huecos NULL"></svg>
+          <div class="panel-head">
+            <div class="panel-title" id="tmTitle">Time Machine · Divine Orb (Exalted) — Cortes Reales NULL != 0</div>
+            <div class="controls-row">
+              <button type="button" class="seg-btn active" data-tm-item="divine_orb">Divine Orb</button>
+              <button type="button" class="seg-btn" data-tm-item="essence_sanguar">Sanguar (n=2)</button>
+              <button type="button" class="seg-btn" data-tm-item="goldshaper_new">Goldshaper (NULL)</button>
+              <button type="button" class="seg-btn active" id="btnMadToggle">Banda MAD</button>
+            </div>
+          </div>
+          <svg class="chart-svg" id="timeMachineSvg" viewBox="0 0 600 180" preserveAspectRatio="none" aria-label="Gráfica Time Machine con huecos NULL"></svg>
         </div>
 
         <div class="panel">
@@ -645,6 +708,18 @@
           <div class="panel-title">Arbitrage Engine (Gold Fee) & Signal Audit</div>
           <div id="arbitrageBody" style="font-size:12px;"></div>
           <div id="auditSummary" style="margin-top:10px; font-size:12px; color:var(--ink-soft);"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title">Salud de Fuentes (Token Bucket 80% & Circuit Breaker)</div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Fuente</th><th>Breaker</th><th>Tokens / Cap 80%</th><th>Límite GGG</th><th>Latencia</th><th>Estado</th></tr>
+              </thead>
+              <tbody id="sourceHealthBody"></tbody>
+            </table>
+          </div>
         </div>
       </div>
     </section>
@@ -665,14 +740,24 @@
   </div>
 
   <footer class="disclaimer">
-    <span>Open Atlas · Single Tauri v2 + Rust binary (no TS backend) · NULL != 0</span>
+    <span>Open Atlas · Tauri v2 + Rust (sin sidecar TS) · NULL != 0</span>
     <span>This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</span>
   </footer>
 
   <script type="module">
     import { atlasBridge } from "./bridge.js";
+    import { FEATURES } from "./features.js";
 
     let snapshot = null;
+    let currentTmItem = "divine_orb";
+    let showMadBand = true;
+
+    if (!FEATURES.instrumentThemeSwitch) {
+      document.getElementById("btnTheme").style.display = "none";
+    }
+    if (!FEATURES.skillRegistryInspector) {
+      document.getElementById("skillsPanel").style.display = "none";
+    }
 
     function fmtNum(v, decimals = 1) {
       return v === null || v === undefined ? "—" : Number(v).toFixed(decimals);
@@ -695,6 +780,7 @@
       renderCharacter(data.character);
       renderFilterDiff(data.filter_preview);
       renderMarket(data);
+      renderSkills(data.skills || []);
       renderClientEvents(data.client_events);
       document.getElementById("platformNote").textContent =
         `OS: ${data.platform.os} · ${data.platform.mode_a_rule} · ${data.platform.ggg_tos_note}`;
@@ -702,6 +788,15 @@
       if (data.last_mission) {
         renderMission(data.last_mission);
       }
+    }
+
+    function renderSkills(skills) {
+      document.getElementById("skillsList").innerHTML = skills.map(sk => `
+        <div class="slot-row">
+          <div><strong>${sk.name}</strong> · v${sk.version} · perfil <code>${sk.model_profile}</code> · max ${sk.max_steps} pasos</div>
+          <div style="color:var(--ink-soft);">Tools: ${sk.allowed_tools.join(", ")} · sha256: ${sk.sha256.slice(0, 12)}…</div>
+        </div>
+      `).join("");
     }
 
     function renderCharacter(c) {
@@ -717,7 +812,7 @@
       document.getElementById("slotsList").innerHTML = c.slots.map(s => `
         <div class="slot-row">
           <div><strong>${s.slot}:</strong> ${s.item_name} <span style="color:var(--ink-mute)">ilvl ${s.ilvl}</span></div>
-          <div style="color:var(--ink-soft); font-size:11px;">${s.stats_summary}</div>
+          <div style="color:var(--ink-soft);">${s.stats_summary}</div>
         </div>
       `).join("");
     }
@@ -763,7 +858,7 @@
         <div class="slot-row ${u.price_state === "NULL" ? "null-hatch" : ""}" style="padding:8px;">
           <div><strong>${u.slot}</strong> · ${u.target_item} · <strong>${u.est_exalted ? u.est_exalted + " Ex" : "— NULL (SIN_DATOS)"}</strong></div>
           <div style="color:var(--ink-soft);">${u.reason}</div>
-          <div style="color:var(--ink-mute); font-size:11px; margin-top:4px;">${u.trade2_url}</div>
+          <div style="color:var(--ink-mute); font-size:12px; margin-top:4px;">${u.trade2_url}</div>
         </div>
       `).join("");
     }
@@ -803,20 +898,37 @@
       const a = data.signal_audit;
       document.getElementById("auditSummary").textContent =
         `Signal Audit: ${a.total_signals} señales · Win Rate: ${a.win_rate_pct}% · Sin verificar (NULL): ${a.null_unverifiable_pct}%`;
+
+      document.getElementById("sourceHealthBody").innerHTML = data.source_health.map(s => `
+        <tr>
+          <td>${s.source}</td>
+          <td>${s.breaker}</td>
+          <td>${s.available_tokens.toFixed(0)} / ${s.effective_cap_80pct}</td>
+          <td>${s.reported_limit}</td>
+          <td>${s.latency_ms ? s.latency_ms + " ms" : "—"}</td>
+          <td><span class="status-pill ${s.freshness}">${s.freshness}</span></td>
+        </tr>
+      `).join("");
     }
 
     function renderTimeMachineChart(points) {
       const svg = document.getElementById("timeMachineSvg");
       if (!points.length) return;
-      const w = 600, h = 170, pad = 22;
+      const w = 600, h = 180, pad = 24;
       const vals = points.map(p => p.median_exalted).filter(v => v !== null);
-      const minV = Math.min(...vals) - 3;
-      const maxV = Math.max(...vals) + 3;
+      if (!vals.length) {
+        svg.innerHTML = `
+          <rect x="24" y="24" width="${w - 48}" height="${h - 48}" fill="rgba(251,191,36,0.08)" stroke="var(--warn)" stroke-dasharray="4 4"/>
+          <text x="${w / 2}" y="${h / 2}" text-anchor="middle" fill="var(--warn)" font-size="13">SIN_DATOS (100% NULL — prohibido graficar 0)</text>
+        `;
+        return;
+      }
+      const minV = Math.min(...vals) - 5;
+      const maxV = Math.max(...vals) + 5;
       const xStep = (w - pad * 2) / Math.max(1, points.length - 1);
       const yFor = v => h - pad - ((v - minV) / Math.max(1, maxV - minV)) * (h - pad * 2);
 
       let parts = [];
-      // Render hatched NULL outage bands & split polylines (never interpolate across NULL!)
       let seg = [];
       points.forEach((p, idx) => {
         const x = pad + idx * xStep;
@@ -826,13 +938,18 @@
           }
           seg = [];
           parts.push(`<rect x="${x - 16}" y="${pad}" width="32" height="${h - pad * 2}" fill="rgba(251,191,36,0.12)" stroke="var(--warn)" stroke-dasharray="3 3" />`);
-          parts.push(`<text x="${x}" y="${h / 2}" text-anchor="middle" fill="var(--warn)" font-size="10">NULL</text>`);
+          parts.push(`<text x="${x}" y="${h / 2}" text-anchor="middle" fill="var(--warn)" font-size="11">NULL</text>`);
         } else {
           const y = yFor(p.median_exalted);
+          if (showMadBand && p.mad_exalted !== null) {
+            const yTop = yFor(p.median_exalted + p.mad_exalted);
+            const yBot = yFor(p.median_exalted - p.mad_exalted);
+            parts.push(`<line x1="${x.toFixed(1)}" y1="${yTop.toFixed(1)}" x2="${x.toFixed(1)}" y2="${yBot.toFixed(1)}" stroke="var(--accent-soft)" stroke-width="5" stroke-opacity="0.25"/>`);
+          }
           seg.push(`${x.toFixed(1)},${y.toFixed(1)}`);
           parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="var(--accent-bright)" />`);
         }
-        parts.push(`<text x="${x.toFixed(1)}" y="${h - 6}" text-anchor="middle" fill="var(--ink-mute)" font-size="10">${p.timestamp}</text>`);
+        parts.push(`<text x="${x.toFixed(1)}" y="${h - 6}" text-anchor="middle" fill="var(--ink-mute)" font-size="11">${p.timestamp}</text>`);
       });
       if (seg.length > 1) {
         parts.push(`<polyline fill="none" stroke="var(--accent-bright)" stroke-width="2" points="${seg.join(" ")}" />`);
@@ -865,6 +982,23 @@
       renderSnapshot(await atlasBridge.setLlmMode("cloud"));
     });
 
+    document.querySelectorAll("[data-tm-item]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        currentTmItem = btn.dataset.tmItem;
+        document.querySelectorAll("[data-tm-item]").forEach(b => b.classList.toggle("active", b === btn));
+        const series = await atlasBridge.getTimeMachine(currentTmItem);
+        document.getElementById("tmTitle").textContent = `Time Machine · ${btn.textContent} — Cortes Reales NULL != 0`;
+        renderTimeMachineChart(series);
+      });
+    });
+
+    document.getElementById("btnMadToggle").addEventListener("click", async () => {
+      showMadBand = !showMadBand;
+      document.getElementById("btnMadToggle").classList.toggle("active", showMadBand);
+      const series = await atlasBridge.getTimeMachine(currentTmItem);
+      renderTimeMachineChart(series);
+    });
+
     async function launchMission(prompt, simulateFlaw) {
       document.body.classList.add("is-thinking");
       try {
@@ -874,6 +1008,13 @@
         document.body.classList.remove("is-thinking");
       }
     }
+
+    window.addEventListener("message", (ev) => {
+      if (ev.data?.type === "open-atlas:mission" && ev.data.mission) {
+        renderMission(ev.data.mission);
+        switchView("mago");
+      }
+    });
 
     document.getElementById("missionForm").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -895,17 +1036,21 @@
         `Aplicado atómicamente con respaldo: ${applied.backup_path || "creado"}`;
     });
 
-    // Static Bayer dither floor (zero continuous animation loop to save VRAM)
+    // Retina DPR-aware static Bayer dither floor (zero blur, zero continuous loop)
     function drawStaticDither() {
       const canvas = document.getElementById("ditherCanvas");
-      const w = canvas.width = window.innerWidth;
-      const h = canvas.height = 120;
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const cssW = window.innerWidth;
+      const cssH = 120;
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
       const ctx = canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const bayer = [[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]];
-      ctx.clearRect(0, 0, w, h);
-      for (let y = 0; y < h; y += 3) {
-        const t = y / h;
-        for (let x = 0; x < w; x += 3) {
+      ctx.clearRect(0, 0, cssW, cssH);
+      for (let y = 0; y < cssH; y += 3) {
+        const t = y / cssH;
+        for (let x = 0; x < cssW; x += 3) {
           const threshold = bayer[(y / 3) & 3][(x / 3) & 3] / 16;
           if (t * 0.68 > threshold) {
             ctx.fillStyle = t > 0.8 ? "rgba(225, 29, 72, 0.24)" : "rgba(159, 18, 57, 0.14)";
@@ -916,8 +1061,8 @@
     }
 
     drawStaticDither();
+    window.addEventListener("resize", drawStaticDither);
 
-    // Boot from Rust backend + run initial El Gremio mission automatically
     (async () => {
       const snap = await atlasBridge.getSnapshot();
       renderSnapshot(snap);

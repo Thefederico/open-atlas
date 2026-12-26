@@ -346,22 +346,30 @@ impl AtlasDb {
         }
 
         // Seed Time Machine series with explicit NULL outage gaps (never 0!)
-        let tm_points: Vec<(&str, Option<f64>, Option<f64>, u32, &str)> = vec![
-            ("08:00", Some(106.0), Some(2.4), 48, "FRESH"),
-            ("09:00", Some(107.5), Some(2.1), 52, "FRESH"),
-            ("10:00", None, None, 0, "NULL"), // real gap
-            ("11:00", None, None, 0, "NULL"), // real gap
-            ("12:00", Some(109.2), Some(3.0), 41, "FRESH"),
-            ("13:00", Some(110.8), Some(2.8), 63, "FRESH"),
-            ("14:00", Some(111.4), Some(2.5), 59, "FRESH"),
-            ("15:00", Some(112.0), Some(2.2), 71, "FRESH"),
+        let tm_points: Vec<(&str, &str, Option<f64>, Option<f64>, u32, &str)> = vec![
+            ("divine_orb", "08:00", Some(106.0), Some(2.4), 48, "FRESH"),
+            ("divine_orb", "09:00", Some(107.5), Some(2.1), 52, "FRESH"),
+            ("divine_orb", "10:00", None, None, 0, "NULL"), // real gap
+            ("divine_orb", "11:00", None, None, 0, "NULL"), // real gap
+            ("divine_orb", "12:00", Some(109.2), Some(3.0), 41, "FRESH"),
+            ("divine_orb", "13:00", Some(110.8), Some(2.8), 63, "FRESH"),
+            ("divine_orb", "14:00", Some(111.4), Some(2.5), 59, "FRESH"),
+            ("divine_orb", "15:00", Some(112.0), Some(2.2), 71, "FRESH"),
+            ("goldshaper_new", "08:00", None, None, 0, "NULL"),
+            ("goldshaper_new", "10:00", None, None, 0, "NULL"),
+            ("goldshaper_new", "12:00", None, None, 0, "NULL"),
+            ("goldshaper_new", "14:00", None, None, 0, "NULL"),
+            ("essence_sanguar", "08:00", Some(42.0), Some(4.5), 2, "LOW_LIQUIDITY"),
+            ("essence_sanguar", "10:00", None, None, 0, "NULL"),
+            ("essence_sanguar", "12:00", Some(46.0), Some(3.8), 2, "LOW_LIQUIDITY"),
+            ("essence_sanguar", "14:00", Some(45.5), Some(3.2), 3, "LOW_LIQUIDITY"),
         ];
-        for (ts, med, mad, n, st) in tm_points {
+        for (item_id, ts, med, mad, n, st) in tm_points {
             self.conn
                 .execute(
                     "INSERT INTO aggregated_candle (league_id, item_id, granularity, bucket_ts, median_exalted, mad_exalted, sample_size, state)
-                     VALUES ('conquerors_1_0', 'divine_orb', '1h', ?1, ?2, ?3, ?4, ?5)",
-                    params![ts, med, mad, n as i64, st],
+                     VALUES ('conquerors_1_0', ?1, '1h', ?2, ?3, ?4, ?5, ?6)",
+                    params![item_id, ts, med, mad, n as i64, st],
                 )
                 .map_err(|e| e.to_string())?;
         }
