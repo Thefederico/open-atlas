@@ -220,12 +220,92 @@ pub struct UpgradeSuggestion {
     pub trade2_url: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProviderLocality {
+    Local,
+    Cloud,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProviderApiFormat {
+    OpenAi,
+    Anthropic,
+}
+
+fn default_api_format() -> ProviderApiFormat {
+    ProviderApiFormat::OpenAi
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiProviderRecord {
+    pub id: String,
+    pub name: String,
+    pub locality: ProviderLocality,
+    #[serde(default = "default_api_format")]
+    pub api_format: ProviderApiFormat,
+    pub base_url: String,
+    #[serde(default)]
+    pub api_key: String,
+    pub models: Vec<String>,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiProviderView {
+    pub id: String,
+    pub name: String,
+    pub locality: ProviderLocality,
+    pub api_format: ProviderApiFormat,
+    pub base_url: String,
+    pub has_api_key: bool,
+    pub api_key_hint: String,
+    pub models: Vec<String>,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiProviderUpsert {
+    pub id: Option<String>,
+    pub name: String,
+    pub locality: ProviderLocality,
+    #[serde(default = "default_api_format")]
+    pub api_format: ProviderApiFormat,
+    pub base_url: String,
+    pub api_key: Option<String>,
+    #[serde(default)]
+    pub clear_api_key: bool,
+    pub models: Vec<String>,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProviderProbeRequest {
+    pub provider_id: Option<String>,
+    pub locality: Option<ProviderLocality>,
+    pub api_format: Option<ProviderApiFormat>,
+    pub base_url: Option<String>,
+    pub api_key: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProviderProbeResult {
+    pub ok: bool,
+    pub message: String,
+    pub discovered_models: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GuildMissionResult {
     pub mission_id: String,
     pub prompt: String,
     pub llm_mode: String,
     pub llm_endpoint: String,
+    #[serde(default)]
+    pub llm_provider_name: String,
+    #[serde(default)]
+    pub llm_model: String,
     pub state: GuildRunState,
     pub retries: u8,
     pub max_retries: u8,
@@ -276,7 +356,9 @@ pub struct LibraryRuleDto {
 pub struct WorkspaceSnapshot {
     pub league: String,
     pub llm_mode: String,
-    pub llm_credits_usd: f64,
+    pub active_provider_id: String,
+    pub active_model: String,
+    pub providers: Vec<AiProviderView>,
     pub rates: CurrencyRates,
     pub character: CharacterProfile,
     pub market_items: Vec<MarketItem>,

@@ -67,12 +67,12 @@ body {
   position: relative;
 }
 
-button, input, a {
+button, input, select, a {
   font-family: inherit;
   font-size: inherit;
 }
 
-button:focus-visible, input:focus-visible, a:focus-visible {
+button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
   outline: 2px solid var(--ruby-bright);
   outline-offset: 2px;
 }
@@ -150,7 +150,7 @@ button:focus-visible, input:focus-visible, a:focus-visible {
   width: 100%;
   max-width: var(--measure);
   margin: 0 auto;
-  padding: 20px 28px 156px;
+  padding: 20px 28px 24px;
   display: grid;
   grid-template-columns: 168px minmax(0, 1fr) 304px;
   gap: 40px;
@@ -691,33 +691,283 @@ body.theme-instrument .diff-add { color: var(--fresh); background: rgba(74, 222,
   color: var(--ink-mute);
 }
 
-/* Floating minimal bottom prompt */
+/* Clean inline character editor row */
+.inline-edit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px;
+  margin: 0 0 18px;
+}
+
+.inline-field {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink-mute);
+}
+
+.inline-field input {
+  width: 96px;
+  min-height: 44px;
+  padding: 6px 8px;
+  background: var(--surface);
+  border: 0;
+  border-bottom: 1px solid var(--line-strong);
+  color: var(--ink);
+  font-size: 14px;
+}
+
+/* Bottom workspace dock: non-overlapping flow below .shell, boiling lava floor */
+.workspace-dock {
+  margin-top: auto;
+  position: relative;
+  z-index: 2;
+  background: var(--bg);
+}
+
 .prompt-wrap {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 46px;
-  z-index: 5;
+  position: relative;
+  z-index: 4;
   display: flex;
   justify-content: center;
-  padding: 0 24px;
-  pointer-events: none;
+  padding: 10px 24px 6px;
 }
 
 .prompt-form {
-  pointer-events: auto;
   width: 100%;
-  max-width: 580px;
+  max-width: 680px;
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  background: rgba(9, 8, 9, 0.92);
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 14px 6px;
+  background: var(--surface);
   border-bottom: 1px solid var(--line-strong);
   transition: border-color 220ms ease;
 }
 
-body.theme-instrument .prompt-form { background: rgba(11, 18, 32, 0.94); }
+.prompt-main-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.model-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.model-bar-label {
+  color: var(--ink-mute);
+}
+
+.model-select {
+  flex: 1 1 220px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 8px;
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--ink);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.model-bar-link {
+  min-height: 44px;
+  font-size: 12.5px;
+  margin-left: auto;
+}
+
+.locality-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  font-size: 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line-strong);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.locality-badge.local {
+  color: var(--fresh);
+  border-color: rgba(52, 211, 153, 0.45);
+}
+
+.locality-badge.cloud {
+  color: var(--warn);
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+/* Config view & AI Providers */
+.config-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 12px;
+}
+
+.provider-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 28px;
+  border-top: 1px solid var(--line);
+}
+
+.provider-row {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.provider-row.is-disabled {
+  opacity: 0.72;
+}
+
+.provider-row-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+
+.provider-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 12.5px;
+  color: var(--ink-mute);
+  overflow-wrap: anywhere;
+}
+
+.provider-models {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.model-chip {
+  appearance: none;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--ink-soft);
+  padding: 6px 12px;
+  min-height: 44px;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+}
+
+.model-chip:hover:not(:disabled) {
+  border-color: var(--ruby-bright);
+  color: var(--ink);
+}
+
+.model-chip.active {
+  border-color: var(--ruby-bright);
+  background: var(--ruby-dim);
+  color: var(--ink);
+}
+
+.model-chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.provider-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.provider-actions .text-link {
+  min-height: 44px;
+  font-size: 12.5px;
+}
+
+#provApiKeyHint {
+  font-size: 12px;
+}
+
+.provider-form {
+  padding-top: 8px;
+}
+
+.preset-row {
+  margin: 0 0 14px;
+  gap: 4px 8px;
+}
+
+.preset-label {
+  color: var(--ink-mute);
+  font-size: 12.5px;
+  margin-right: 4px;
+}
+
+.config-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 14px;
+  margin-bottom: 14px;
+}
+
+.config-field {
+  width: 100%;
+}
+
+.config-field-wide {
+  grid-column: 1 / -1;
+}
+
+.config-field input,
+.config-field select {
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  background: var(--surface);
+  border: 0;
+  border-bottom: 1px solid var(--line-strong);
+  color: var(--ink);
+  font-size: 13.5px;
+}
+
+.config-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.config-check input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--ruby-bright);
+}
+
+@media (max-width: 780px) {
+  .config-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+body.theme-instrument .prompt-form { background: var(--surface); }
 .prompt-form:focus-within { border-bottom-color: var(--ruby-bright); }
 body.is-thinking .prompt-form { border-bottom-color: #fb923c; }
 
@@ -741,21 +991,16 @@ body.is-thinking .prompt-form { border-bottom-color: #fb923c; }
   text-align: center;
   font-size: 12px;
   color: var(--ink-mute);
-  padding: 10px 20px calc(10px + env(safe-area-inset-bottom));
-  background: rgba(9, 8, 9, 0.88);
+  padding: 6px 20px 8px;
 }
-
-body.theme-instrument .ggg-disclaimer { background: rgba(11, 18, 32, 0.88); }
 
 /* Signature boiling pixel lava floor */
 .dither-floor {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: env(safe-area-inset-bottom);
-  height: 150px;
+  position: relative;
+  height: 112px;
   pointer-events: none;
   z-index: 1;
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
 .dither-floor canvas {

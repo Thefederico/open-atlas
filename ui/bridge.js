@@ -25,9 +25,26 @@ export const atlasBridge = {
     if (isTauri()) return tauriInvoke("get_time_machine_cmd", { itemId });
     return httpJson(`/api/time-machine?item=${encodeURIComponent(itemId)}`);
   },
-  async setLlmMode(mode) {
-    if (isTauri()) return tauriInvoke("set_llm_mode", { mode });
-    return httpJson("/api/llm-mode", "POST", { mode });
+  async selectActiveModel(providerId, model) {
+    if (isTauri()) return tauriInvoke("select_active_model_cmd", { providerId, model });
+    return httpJson("/api/ai/select-model", "POST", {
+      provider_id: providerId,
+      model,
+    });
+  },
+  async upsertAiProvider(input) {
+    if (isTauri()) return tauriInvoke("upsert_ai_provider_cmd", { input });
+    return httpJson("/api/ai/providers", "POST", input);
+  },
+  async deleteAiProvider(providerId) {
+    if (isTauri()) return tauriInvoke("delete_ai_provider_cmd", { providerId });
+    return httpJson("/api/ai/providers/delete", "POST", {
+      provider_id: providerId,
+    });
+  },
+  async probeAiProvider(req) {
+    if (isTauri()) return tauriInvoke("probe_ai_provider_cmd", { req });
+    return httpJson("/api/ai/providers/probe", "POST", req);
   },
   async runMission(prompt, simulateFlawFirst = false) {
     if (isTauri()) {
@@ -56,6 +73,18 @@ export const atlasBridge = {
   async refreshMarket() {
     if (isTauri()) return tauriInvoke("refresh_market_sources_cmd");
     return httpJson("/api/refresh-market", "POST", {});
+  },
+  async updateCharacter(budgetExalted, resChaos) {
+    if (isTauri()) {
+      return tauriInvoke("set_character_profile_cmd", {
+        budgetExalted,
+        resChaos,
+      });
+    }
+    return httpJson("/api/character", "POST", {
+      budget_exalted: budgetExalted,
+      res_chaos: resChaos,
+    });
   },
   async toggleWindow(label, visible) {
     if (isTauri()) return tauriInvoke("toggle_window", { label, visible });

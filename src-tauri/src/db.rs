@@ -6,9 +6,10 @@ use rusqlite::{params, Connection};
 use crate::ingest::{normalize_triple_price, parse_client_log_lines, read_client_log_tail, TokenBucket};
 use crate::knowledge::validate_skill_manifest;
 use crate::models::{
-    ArbitrageRoute, BreakerState, CharacterProfile, CharacterSlot, ClientLogEvent, CurrencyRates,
-    GuildMissionResult, MarketItem, PriceState, SignalAuditEntry, SignalAuditSummary, SkillEntry,
-    SourceHealth, TimeMachinePoint, TriplePrice,
+    AiProviderRecord, AiProviderUpsert, AiProviderView, ArbitrageRoute, BreakerState,
+    CharacterProfile, CharacterSlot, ClientLogEvent, CurrencyRates, GuildMissionResult,
+    MarketItem, PriceState, ProviderApiFormat, ProviderLocality, SignalAuditEntry,
+    SignalAuditSummary, SkillEntry, SourceHealth, TimeMachinePoint, TriplePrice,
 };
 
 pub struct AtlasDb {
@@ -211,7 +212,7 @@ impl AtlasDb {
 
         self.conn
             .execute(
-                "INSERT INTO user_config (key, value) VALUES ('llm_mode', 'local'), ('credits_usd', '4.82')",
+                "INSERT INTO user_config (key, value) VALUES ('llm_mode', 'local')",
                 [],
             )
             .map_err(|e| e.to_string())?;
@@ -678,6 +679,235 @@ impl AtlasDb {
         Ok(())
     }
 
+    pub fn get_ai_providers(&self) -> Vec<AiProviderRecord> {
+        let raw = self.get_config("ai_providers_json", "");
+        if !raw.trim().is_empty() {
+            if let Ok(list) = serde_json::from_str::<Vec<AiProviderRecord>>(&raw) {
+                return list;
+            }
+        }
+        default_ai_providers()
+    }
+
+    pub fn get_ai_provider_views(&self) -> Vec<AiProviderView> {
+        self.get_ai_providers()
+            .into_iter()
+            .map(provider_to_view)
+            .collect()
+    }
+
+    pub fn save_ai_providers(&self, providers: &[AiProviderRecord]) -> Result<(), String> {
+        let json = serde_json::to_string(providers).map_err(|e| e.to_string())?;
+        self.set_config("ai_providers_json", &json)
+    }
+
+    pub fn get_active_model_selection(&self) -> (String, String) {
+        let providers = self.get_ai_providers();
+        let saved_pid = self.get_config("active_provider_id", "");
+        let saved_model = self.get_config("active_model", "");
+        if !saved_pid.is_empty() {
+            if let Some(p) = providers.iter().find(|p| p.id == saved_pid && p.enabled) {
+                if p.models.iter().any(|m| m == &saved_model) {
+                    return (p.id.clone(), saved_model);
+                }
+                if let Some(first) = p.models.first() {
+                    return (p.id.clone(), first.clone());
+                }
+            }
+        }
+
+        let desired_locality = if self.get_config("llm_mode", "local") == "cloud" {
+            ProviderLocality::Cloud
+        } else {
+            ProviderLocality::Local
+        };
+        if let Some(p) = providers
+            .iter()
+            .find(|p| p.enabled && p.locality == desired_locality && !p.models.is_empty())
+            .or_else(|| providers.iter().find(|p| p.enabled && !p.models.is_empty()))
+        {
+            return (p.id.clone(), p.models[0].clone());
+        }
+        (String::new(), String::new())
+    }
+
+    pub fn resolve_active_provider(&self) -> Option<(AiProviderRecord, String)> {
+        let (pid, model) = self.get_active_model_selection();
+        if pid.is_empty() || model.is_empty() {
+            return None;
+        }
+        let provider = self
+            .get_ai_providers()
+            .into_iter()
+            .find(|p| p.id == pid && p.enabled)?;
+        Some((provider, model))
+    }
+
+    pub fn set_active_model_selection(&self, provider_id: &str, model: &str) -> Result<(), String> {
+        let providers = self.get_ai_providers();
+        let provider = providers
+            .iter()
+            .find(|p| p.id == provider_id)
+            .ok_or_else(|| format!("Proveedor '{provider_id}' no encontrado."))?;
+        if !provider.enabled {
+            return Err(format!("El proveedor '{}' está desactivado.", provider.name));
+        }
+        let clean_model = model.trim();
+        if clean_model.is_empty() || !provider.models.iter().any(|m| m == clean_model) {
+            return Err(format!(
+                "El modelo '{clean_model}' no está configurado en {}.",
+                provider.name
+            ));
+        }
+        self.set_config("active_provider_id", &provider.id)?;
+        self.set_config("active_model", clean_model)?;
+        self.set_config("llm_mode", locality_str(provider.locality))?;
+        Ok(())
+    }
+
+    pub fn upsert_ai_provider(&self, input: AiProviderUpsert) -> Result<AiProviderRecord, String> {
+        let name = input.name.trim().to_string();
+        if name.is_empty() {
+            return Err("El nombre del proveedor es obligatorio.".to_string());
+        }
+        let base_url = input.base_url.trim().trim_end_matches('/').to_string();
+        if !(base_url.starts_with("http://") || base_url.starts_with("https://")) {
+            return Err("La URL base debe empezar con http:// o https://.".to_string());
+        }
+        let mut models = Vec::new();
+        for m in input.models {
+            let trimmed = m.trim();
+            if !trimmed.is_empty() && !models.iter().any(|existing: &String| existing == trimmed) {
+                models.push(trimmed.to_string());
+            }
+        }
+        if models.is_empty() {
+            return Err("Agrega al menos un modelo (ej. qwen2.5:7b o gpt-4o-mini).".to_string());
+        }
+
+        let mut providers = self.get_ai_providers();
+        let target_id = input.id.as_deref().map(str::trim).filter(|s| !s.is_empty());
+
+        let saved_record = if let Some(existing_id) = target_id {
+            if let Some(idx) = providers.iter().position(|p| p.id == existing_id) {
+                let prev_key = providers[idx].api_key.clone();
+                let next_key = if input.clear_api_key {
+                    String::new()
+                } else if let Some(k) = input.api_key.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    k.to_string()
+                } else {
+                    prev_key
+                };
+                providers[idx] = AiProviderRecord {
+                    id: existing_id.to_string(),
+                    name,
+                    locality: input.locality,
+                    api_format: input.api_format,
+                    base_url,
+                    api_key: next_key,
+                    models,
+                    enabled: input.enabled,
+                };
+                providers[idx].clone()
+            } else {
+                let next_key = input
+                    .api_key
+                    .as_deref()
+                    .map(str::trim)
+                    .unwrap_or("")
+                    .to_string();
+                let rec = AiProviderRecord {
+                    id: sanitize_provider_id(existing_id, &providers),
+                    name,
+                    locality: input.locality,
+                    api_format: input.api_format,
+                    base_url,
+                    api_key: next_key,
+                    models,
+                    enabled: input.enabled,
+                };
+                providers.push(rec.clone());
+                rec
+            }
+        } else {
+            let id = sanitize_provider_id(&name, &providers);
+            let next_key = input
+                .api_key
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or("")
+                .to_string();
+            let rec = AiProviderRecord {
+                id,
+                name,
+                locality: input.locality,
+                api_format: input.api_format,
+                base_url,
+                api_key: next_key,
+                models,
+                enabled: input.enabled,
+            };
+            providers.push(rec.clone());
+            rec
+        };
+
+        self.save_ai_providers(&providers)?;
+        self.sync_active_selection_after_provider_change(&providers, Some(&saved_record.id))?;
+        Ok(saved_record)
+    }
+
+    pub fn delete_ai_provider(&self, provider_id: &str) -> Result<(), String> {
+        let mut providers = self.get_ai_providers();
+        let before = providers.len();
+        providers.retain(|p| p.id != provider_id);
+        if providers.len() == before {
+            return Err(format!("Proveedor '{provider_id}' no encontrado."));
+        }
+        let json = serde_json::to_string(&providers).map_err(|e| e.to_string())?;
+        self.set_config("ai_providers_json", &json)?;
+        self.sync_active_selection_after_provider_change(&providers, None)?;
+        Ok(())
+    }
+
+    fn sync_active_selection_after_provider_change(
+        &self,
+        providers: &[AiProviderRecord],
+        preferred_id: Option<&str>,
+    ) -> Result<(), String> {
+        let cur_pid = self.get_config("active_provider_id", "");
+        let cur_model = self.get_config("active_model", "");
+        if let Some(p) = providers.iter().find(|p| p.id == cur_pid && p.enabled && !p.models.is_empty()) {
+            let next_model = if p.models.iter().any(|m| m == &cur_model) {
+                cur_model
+            } else {
+                p.models[0].clone()
+            };
+            self.set_config("active_provider_id", &p.id)?;
+            self.set_config("active_model", &next_model)?;
+            self.set_config("llm_mode", locality_str(p.locality))?;
+            return Ok(());
+        }
+
+        if let Some(pref_id) = preferred_id {
+            if let Some(p) = providers.iter().find(|p| p.id == pref_id && p.enabled && !p.models.is_empty()) {
+                self.set_config("active_provider_id", &p.id)?;
+                self.set_config("active_model", &p.models[0])?;
+                self.set_config("llm_mode", locality_str(p.locality))?;
+                return Ok(());
+            }
+        }
+
+        if let Some(p) = providers.iter().find(|p| p.enabled && !p.models.is_empty()) {
+            self.set_config("active_provider_id", &p.id)?;
+            self.set_config("active_model", &p.models[0])?;
+            self.set_config("llm_mode", locality_str(p.locality))?;
+        } else {
+            self.set_config("active_provider_id", "")?;
+            self.set_config("active_model", "")?;
+        }
+        Ok(())
+    }
+
     pub fn get_rates(&self) -> CurrencyRates {
         self.conn
             .query_row(
@@ -949,7 +1179,12 @@ impl AtlasDb {
     }
 
     pub fn get_client_events(&self) -> Vec<ClientLogEvent> {
-        let custom_path = self.get_config("client_txt_path", "");
+        let mut custom_path = self.get_config("client_txt_path", "");
+        if custom_path.is_empty() {
+            if let Ok(env_path) = std::env::var("OPEN_ATLAS_CLIENT_TXT") {
+                custom_path = env_path;
+            }
+        }
         if !custom_path.is_empty() {
             if let Ok(events) = read_client_log_tail(Path::new(&custom_path), 100) {
                 if !events.is_empty() {
@@ -963,6 +1198,22 @@ impl AtlasDb {
 2026/12/26 16:44:10 104360 [INFO Client 8812] : You have entered Ziggurat Refuge.
 2026/12/26 16:48:22 104612 [INFO Client 8812] : Vespera_Lich (Witch) is now level 84.";
         parse_client_log_lines(sample)
+    }
+
+    pub fn update_character_profile_patch(&self, budget_exalted: f64, res_chaos: i32) -> Result<CharacterProfile, String> {
+        let mut profile = self.get_character();
+        if budget_exalted.is_finite() && budget_exalted >= 0.0 {
+            profile.budget_exalted = budget_exalted;
+        }
+        profile.res_chaos = res_chaos.clamp(-100, 90) as i16;
+        let json = serde_json::to_string(&profile).map_err(|e| e.to_string())?;
+        self.conn
+            .execute(
+                "UPDATE character_profile SET payload_json = ?1 WHERE id = ?2",
+                params![json, "vespera_lich"],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(profile)
     }
 
     pub fn get_recent_scribe_memory(&self, limit: usize) -> Vec<String> {
@@ -1053,6 +1304,41 @@ impl AtlasDb {
             )
             .map_err(|e| e.to_string())?;
 
+        // Real bounded rolling compaction: keep at most 6 entries in scribe_memory.
+        let count: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM scribe_memory", [], |r| r.get(0))
+            .unwrap_or(0);
+        if count > 6 {
+            let mut old_stmt = self
+                .conn
+                .prepare("SELECT id, summary FROM scribe_memory ORDER BY id ASC LIMIT ?1")
+                .map_err(|e| e.to_string())?;
+            let excess = count - 5;
+            let olds: Vec<(i64, String)> = old_stmt
+                .query_map(params![excess], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map_err(|e| e.to_string())?
+                .filter_map(Result::ok)
+                .collect();
+            if !olds.is_empty() {
+                let compacted = format!(
+                    "Resumen compactado ({} misiones previas): {}",
+                    olds.len(),
+                    olds.iter().map(|(_, s)| s.as_str()).collect::<Vec<_>>().join(" | ")
+                );
+                let max_old_id = olds.iter().map(|(id, _)| *id).max().unwrap_or(0);
+                self.conn
+                    .execute("DELETE FROM scribe_memory WHERE id <= ?1", params![max_old_id])
+                    .map_err(|e| e.to_string())?;
+                self.conn
+                    .execute(
+                        "INSERT INTO scribe_memory (key, summary, updated_utc) VALUES (?1, ?2, ?3)",
+                        params![format!("compact_{}", mission.mission_id), compacted, now],
+                    )
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+
         Ok(())
     }
 }
@@ -1063,5 +1349,98 @@ pub fn parse_price_state(s: &str) -> PriceState {
         "STALE" => PriceState::Stale,
         "LOW_LIQUIDITY" | "LOWLIQUIDITY" => PriceState::LowLiquidity,
         _ => PriceState::Null,
+    }
+}
+
+pub fn locality_str(locality: ProviderLocality) -> &'static str {
+    match locality {
+        ProviderLocality::Local => "local",
+        ProviderLocality::Cloud => "cloud",
+    }
+}
+
+pub fn default_ai_providers() -> Vec<AiProviderRecord> {
+    vec![
+        AiProviderRecord {
+            id: "ollama_local".to_string(),
+            name: "Ollama Local".to_string(),
+            locality: ProviderLocality::Local,
+            api_format: ProviderApiFormat::OpenAi,
+            base_url: "http://127.0.0.1:11434/v1".to_string(),
+            api_key: String::new(),
+            models: vec!["qwen2.5:7b".to_string(), "llama3.1:8b".to_string()],
+            enabled: true,
+        },
+        AiProviderRecord {
+            id: "openai_cloud".to_string(),
+            name: "OpenAI".to_string(),
+            locality: ProviderLocality::Cloud,
+            api_format: ProviderApiFormat::OpenAi,
+            base_url: "https://api.openai.com/v1".to_string(),
+            api_key: String::new(),
+            models: vec![
+                "gpt-4o-mini".to_string(),
+                "gpt-4.1-mini".to_string(),
+                "gpt-4o".to_string(),
+            ],
+            enabled: false,
+        },
+    ]
+}
+
+fn mask_api_key(key: &str) -> (bool, String) {
+    let trimmed = key.trim();
+    if trimmed.is_empty() {
+        return (false, String::new());
+    }
+    let chars: Vec<char> = trimmed.chars().collect();
+    if chars.len() >= 8 {
+        let tail: String = chars[chars.len() - 4..].iter().collect();
+        (true, format!("••••{tail}"))
+    } else {
+        (true, "••••".to_string())
+    }
+}
+
+pub fn provider_to_view(p: AiProviderRecord) -> AiProviderView {
+    let (has_api_key, api_key_hint) = mask_api_key(&p.api_key);
+    AiProviderView {
+        id: p.id,
+        name: p.name,
+        locality: p.locality,
+        api_format: p.api_format,
+        base_url: p.base_url,
+        has_api_key,
+        api_key_hint,
+        models: p.models,
+        enabled: p.enabled,
+    }
+}
+
+fn sanitize_provider_id(seed: &str, existing: &[AiProviderRecord]) -> String {
+    let mut base: String = seed
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    while base.contains("__") {
+        base = base.replace("__", "_");
+    }
+    let base = base.trim_matches('_').to_string();
+    let base = if base.is_empty() {
+        "provider".to_string()
+    } else {
+        base
+    };
+    if !existing.iter().any(|p| p.id == base) {
+        return base;
+    }
+    let mut idx = 2usize;
+    loop {
+        let candidate = format!("{base}_{idx}");
+        if !existing.iter().any(|p| p.id == candidate) {
+            return candidate;
+        }
+        idx += 1;
     }
 }

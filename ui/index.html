@@ -11,9 +11,7 @@
 <header class="topbar">
   <div class="topbar-left">
     <a class="brand" id="brandLink" href="#mago">open atlas</a>
-    <div class="mode-inline" role="group" aria-label="Modo y apariencia">
-      <button type="button" class="mode-link active" id="modeLocal">local</button>
-      <button type="button" class="mode-link" id="modeCloud">nube</button>
+    <div class="mode-inline" role="group" aria-label="Apariencia">
       <button type="button" class="mode-link" id="modeTheme">ruby</button>
     </div>
   </div>
@@ -28,6 +26,7 @@
       <li><button type="button" class="nav-btn" data-view="mejoras"><span class="sq"></span>Mejoras</button></li>
       <li><button type="button" class="nav-btn" data-view="overlay"><span class="sq"></span>Overlay</button></li>
       <li><button type="button" class="nav-btn" data-view="mercado"><span class="sq"></span>Mercado</button></li>
+      <li><button type="button" class="nav-btn" data-view="config"><span class="sq"></span>Config</button></li>
     </ul>
   </aside>
 
@@ -89,6 +88,18 @@
     <section class="view" id="view-mejoras">
       <p class="user-line">Plan de equipo dentro de tu presupuesto en exalted. Los objetos sin precio real quedan fuera de la suma.</p>
 
+      <form class="inline-edit-row" id="charProfileForm">
+        <label class="inline-field">
+          <span>Presupuesto Ex</span>
+          <input type="number" id="inputBudgetEx" min="0" step="1" value="42">
+        </label>
+        <label class="inline-field">
+          <span>Caos Res %</span>
+          <input type="number" id="inputResChaos" min="-100" max="90" step="1" value="-12">
+        </label>
+        <button type="submit" class="btn btn-quiet">Guardar perfil</button>
+      </form>
+
       <div class="table-wrap">
         <table class="clean-table">
           <thead>
@@ -144,7 +155,7 @@
 
     <!-- VIEW: MERCADO -->
     <section class="view" id="view-mercado">
-      <p class="user-line">Historial de precios en SQLite WAL. Cuando no hay datos, la línea se corta — nunca baja a cero.</p>
+      <p class="user-line">Historial de precios en SQLite WAL. Cuando no hay datos, la línea se corta — nunca baja a cero. <span class="league-tag" id="marketDemoTag">DEMO OFFLINE · precios seed en SQLite WAL</span></p>
 
       <div class="action-row" style="margin-top:0; justify-content:space-between;">
         <div class="mode-inline">
@@ -200,6 +211,87 @@
         </table>
       </details>
     </section>
+
+    <!-- VIEW: CONFIG -->
+    <section class="view" id="view-config">
+      <p class="user-line">Configuración de Open Atlas. Agrega proveedores de IA locales o en la nube; todos conviven en la selección de modelos.</p>
+
+      <div class="config-section-head">
+        <strong>Proveedores de IA</strong>
+        <span class="league-tag" id="providersCountNote"></span>
+      </div>
+
+      <div class="provider-list" id="providersList"></div>
+
+      <form class="provider-form" id="providerForm">
+        <div class="config-section-head">
+          <strong id="providerFormTitle">Agregar proveedor de IA</strong>
+        </div>
+
+        <div class="mode-inline preset-row" role="group" aria-label="Plantillas de proveedores">
+          <span class="preset-label">Plantillas:</span>
+          <button type="button" class="mode-link" data-preset="ollama">Ollama Local</button>
+          <button type="button" class="mode-link" data-preset="lmstudio">LM Studio</button>
+          <button type="button" class="mode-link" data-preset="openai">OpenAI</button>
+          <button type="button" class="mode-link" data-preset="anthropic">Anthropic</button>
+          <button type="button" class="mode-link" data-preset="openrouter">OpenRouter</button>
+          <button type="button" class="mode-link" data-preset="groq">Groq</button>
+          <button type="button" class="mode-link" data-preset="custom">Personalizado</button>
+        </div>
+
+        <input type="hidden" id="provId" value="">
+
+        <div class="config-grid">
+          <label class="inline-field config-field">
+            <span>Nombre</span>
+            <input type="text" id="provName" placeholder="Ej. Ollama Local o OpenAI" required>
+          </label>
+
+          <label class="inline-field config-field">
+            <span>Entorno</span>
+            <select id="provLocality">
+              <option value="local">local (en tu PC)</option>
+              <option value="cloud">nube (API remota)</option>
+            </select>
+          </label>
+
+          <label class="inline-field config-field">
+            <span>Formato API</span>
+            <select id="provFormat">
+              <option value="openai">OpenAI-compatible (/chat/completions)</option>
+              <option value="anthropic">Anthropic (/messages)</option>
+            </select>
+          </label>
+
+          <label class="inline-field config-field config-field-wide">
+            <span>URL base</span>
+            <input type="url" id="provBaseUrl" placeholder="http://127.0.0.1:11434/v1" required>
+          </label>
+
+          <label class="inline-field config-field config-field-wide">
+            <span>API Key <small id="provApiKeyHint">(opcional en local)</small></span>
+            <input type="password" id="provApiKey" placeholder="sk-..." autocomplete="off">
+          </label>
+
+          <label class="inline-field config-field config-field-wide">
+            <span>Modelos (separados por coma)</span>
+            <input type="text" id="provModels" placeholder="qwen2.5:7b, llama3.1:8b" required>
+          </label>
+        </div>
+
+        <label class="config-check">
+          <input type="checkbox" id="provEnabled" checked>
+          <span>Habilitado en la selección de modelos</span>
+        </label>
+
+        <div class="action-row">
+          <button type="submit" class="btn btn-primary" id="btnSaveProvider">Agregar proveedor</button>
+          <button type="button" class="btn btn-quiet" id="btnProbeProvider">Probar y detectar modelos</button>
+          <button type="button" class="btn btn-quiet" id="btnCancelProvider" style="display:none;">Cancelar edición</button>
+        </div>
+        <div class="league-tag" id="providerFormNote"></div>
+      </form>
+    </section>
   </main>
 
   <aside class="char-panel" aria-label="Equipo del personaje">
@@ -224,26 +316,36 @@
   </aside>
 </div>
 
-<div class="ggg-disclaimer">
-  This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
-</div>
+<footer class="workspace-dock">
+  <div class="prompt-wrap">
+    <form class="prompt-form" id="promptForm">
+      <div class="prompt-main-row">
+        <span class="prompt-prefix">&gt;</span>
+        <input
+          class="prompt-input"
+          id="promptInput"
+          type="text"
+          placeholder="Pregunta a tu mago..."
+          aria-label="Pregunta a tu mago"
+        >
+      </div>
+      <div class="model-bar">
+        <label class="model-bar-label" for="activeModelSelect">modelo</label>
+        <select class="model-select" id="activeModelSelect" aria-label="Seleccionar modelo de IA"></select>
+        <span class="locality-badge local" id="activeModelLocality">local</span>
+        <button type="button" class="text-link model-bar-link" id="openProvidersConfig">proveedores</button>
+      </div>
+    </form>
+  </div>
 
-<div class="prompt-wrap">
-  <form class="prompt-form" id="promptForm">
-    <span class="prompt-prefix">&gt;</span>
-    <input
-      class="prompt-input"
-      id="promptInput"
-      type="text"
-      placeholder="Pregunta a tu mago..."
-      aria-label="Pregunta a tu mago"
-    >
-  </form>
-</div>
+  <div class="ggg-disclaimer">
+    This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
+  </div>
 
-<div class="dither-floor" aria-hidden="true">
-  <canvas id="ditherCanvas"></canvas>
-</div>
+  <div class="dither-floor" aria-hidden="true">
+    <canvas id="ditherCanvas"></canvas>
+  </div>
+</footer>
 
 <script type="module" src="./app.js"></script>
 </body>

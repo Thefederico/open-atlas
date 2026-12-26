@@ -9,6 +9,7 @@ pub mod platform;
 mod tests;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use tauri::{
     menu::{Menu, MenuItem},
@@ -17,51 +18,112 @@ use tauri::{
 };
 
 use crate::commands::AppState;
-use crate::models::{FilterDiff, GuildMissionResult, LibraryRuleDto, TimeMachinePoint, WorkspaceSnapshot};
+use crate::models::{
+    AiProviderUpsert, CharacterProfile, FilterDiff, GuildMissionResult, LibraryRuleDto,
+    ProviderProbeRequest, ProviderProbeResult, SkillEntry, TimeMachinePoint, WorkspaceSnapshot,
+};
 
 #[tauri::command]
-fn get_workspace_snapshot(state: State<'_, AppState>) -> WorkspaceSnapshot {
+fn get_workspace_snapshot(state: State<'_, Arc<AppState>>) -> WorkspaceSnapshot {
     state.snapshot()
 }
 
 #[tauri::command]
-fn get_time_machine_cmd(state: State<'_, AppState>, item_id: String) -> Vec<TimeMachinePoint> {
+fn get_time_machine_cmd(state: State<'_, Arc<AppState>>, item_id: String) -> Vec<TimeMachinePoint> {
     let db = state.db.lock().expect("db lock");
     db.get_time_machine(&item_id)
 }
 
 #[tauri::command]
-fn set_llm_mode(state: State<'_, AppState>, mode: String) -> Result<WorkspaceSnapshot, String> {
-    state.set_llm_mode(&mode)
+fn select_active_model_cmd(
+    state: State<'_, Arc<AppState>>,
+    provider_id: String,
+    model: String,
+) -> Result<WorkspaceSnapshot, String> {
+    state.select_active_model(&provider_id, &model)
 }
 
 #[tauri::command]
-fn run_guild_mission_cmd(
-    state: State<'_, AppState>,
+fn upsert_ai_provider_cmd(
+    state: State<'_, Arc<AppState>>,
+    input: AiProviderUpsert,
+) -> Result<WorkspaceSnapshot, String> {
+    state.upsert_ai_provider(input)
+}
+
+#[tauri::command]
+fn delete_ai_provider_cmd(
+    state: State<'_, Arc<AppState>>,
+    provider_id: String,
+) -> Result<WorkspaceSnapshot, String> {
+    state.delete_ai_provider(&provider_id)
+}
+
+#[tauri::command]
+async fn probe_ai_provider_cmd(
+    state: State<'_, Arc<AppState>>,
+    req: ProviderProbeRequest,
+) -> Result<ProviderProbeResult, String> {
+    let st = Arc::clone(&state);
+    tauri::async_runtime::spawn_blocking(move || st.probe_ai_provider(req))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn run_guild_mission_cmd(
+    state: State<'_, Arc<AppState>>,
     prompt: String,
     simulate_flaw_first: Option<bool>,
 ) -> Result<GuildMissionResult, String> {
-    state.execute_mission(&prompt, simulate_flaw_first.unwrap_or(false))
+    let st = Arc::clone(&state);
+    let flaw = simulate_flaw_first.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || st.execute_mission(&prompt, flaw))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn apply_filter_with_bak(state: State<'_, AppState>) -> Result<FilterDiff, String> {
+fn apply_filter_with_bak(state: State<'_, Arc<AppState>>) -> Result<FilterDiff, String> {
     state.apply_staged_filter()
 }
 
 #[tauri::command]
-fn rollback_filter_from_bak(state: State<'_, AppState>) -> Result<FilterDiff, String> {
+fn rollback_filter_from_bak(state: State<'_, Arc<AppState>>) -> Result<FilterDiff, String> {
     state.rollback_filter()
 }
 
 #[tauri::command]
-fn get_library_facts(state: State<'_, AppState>) -> Vec<LibraryRuleDto> {
+fn get_library_facts(state: State<'_, Arc<AppState>>) -> Vec<LibraryRuleDto> {
     state.library_facts()
 }
 
 #[tauri::command]
-fn refresh_market_sources_cmd(state: State<'_, AppState>) -> WorkspaceSnapshot {
-    state.refresh_market_sources()
+async fn refresh_market_sources_cmd(state: State<'_, Arc<AppState>>) -> Result<WorkspaceSnapshot, String> {
+    let st = Arc::clone(&state);
+    tauri::async_runtime::spawn_blocking(move || st.refresh_market_sources())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn validate_skill_cmd(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    name: String,
+    allowed_tools: Vec<String>,
+    body: String,
+) -> Result<SkillEntry, String> {
+    state.validate_skill(&id, &name, allowed_tools, &body)
+}
+
+#[tauri::command]
+fn set_character_profile_cmd(
+    state: State<'_, Arc<AppState>>,
+    budget_exalted: f64,
+    res_chaos: i32,
+) -> Result<CharacterProfile, String> {
+    state.update_character_profile(budget_exalted, res_chaos)
 }
 
 #[tauri::command]
@@ -103,7 +165,9 @@ pub fn default_data_dir() -> PathBuf {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let state = AppState::initialize(default_data_dir()).expect("Failed to initialize Open Atlas state");
+    let state = Arc::new(
+        AppState::initialize(default_data_dir()).expect("Failed to initialize Open Atlas state"),
+    );
 
     tauri::Builder::default()
         .manage(state)
@@ -145,12 +209,17 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_workspace_snapshot,
             get_time_machine_cmd,
-            set_llm_mode,
+            select_active_model_cmd,
+            upsert_ai_provider_cmd,
+            delete_ai_provider_cmd,
+            probe_ai_provider_cmd,
             run_guild_mission_cmd,
             apply_filter_with_bak,
             rollback_filter_from_bak,
             get_library_facts,
             refresh_market_sources_cmd,
+            validate_skill_cmd,
+            set_character_profile_cmd,
             toggle_window
         ])
         .run(tauri::generate_context!())

@@ -356,6 +356,58 @@ function switchView(name) {
   }
 }
 
+const PROVIDER_PRESETS = {
+  ollama: {
+    name: "Ollama Local",
+    locality: "local",
+    api_format: "openai",
+    base_url: "http://127.0.0.1:11434/v1",
+    models: "qwen2.5:7b, llama3.1:8b",
+  },
+  lmstudio: {
+    name: "LM Studio",
+    locality: "local",
+    api_format: "openai",
+    base_url: "http://127.0.0.1:1234/v1",
+    models: "local-model",
+  },
+  openai: {
+    name: "OpenAI",
+    locality: "cloud",
+    api_format: "openai",
+    base_url: "https://api.openai.com/v1",
+    models: "gpt-4o-mini, gpt-4.1-mini, gpt-4o",
+  },
+  anthropic: {
+    name: "Anthropic",
+    locality: "cloud",
+    api_format: "anthropic",
+    base_url: "https://api.anthropic.com/v1",
+    models: "claude-sonnet-4-20250514, claude-3-5-haiku-latest",
+  },
+  openrouter: {
+    name: "OpenRouter",
+    locality: "cloud",
+    api_format: "openai",
+    base_url: "https://openrouter.ai/api/v1",
+    models: "openai/gpt-4o-mini, anthropic/claude-3.5-sonnet",
+  },
+  groq: {
+    name: "Groq",
+    locality: "cloud",
+    api_format: "openai",
+    base_url: "https://api.groq.com/openai/v1",
+    models: "llama-3.3-70b-versatile",
+  },
+  custom: {
+    name: "",
+    locality: "cloud",
+    api_format: "openai",
+    base_url: "https://",
+    models: "",
+  },
+};
+
 function renderSnapshot(data) {
   snapshot = data;
 
@@ -364,14 +416,21 @@ function renderSnapshot(data) {
   const capText = ggg
     ? `GGG 80%: ${ggg.available_tokens.toFixed(0)}/${ggg.effective_cap_80pct}`
     : "";
-  modeHint.textContent =
-    data.llm_mode === "cloud"
-      ? `${data.character.name}, nube $${data.llm_credits_usd.toFixed(2)} (0 VRAM) ${capText}`
-      : `${data.character.name}, nivel ${data.character.level} en tu PC ${capText}`;
+  const providers = data.providers || [];
+  const activeProv = providers.find((p) => p.id === data.active_provider_id);
+  const localityWord = activeProv?.locality === "cloud" ? "nube" : "local";
+  const modelTag = data.active_model
+    ? `${data.active_model} (${localityWord})`
+    : "fallback Rust";
+  modeHint.textContent = `${data.character.name} · ${modelTag}${capText ? ` · ${capText}` : ""}`;
 
-  document.getElementById("modeLocal").classList.toggle("active", data.llm_mode === "local");
-  document.getElementById("modeCloud").classList.toggle("active", data.llm_mode === "cloud");
+  const budgetInput = document.getElementById("inputBudgetEx");
+  const chaosInput = document.getElementById("inputResChaos");
+  if (budgetInput) budgetInput.value = String(Math.round(data.character.budget_exalted));
+  if (chaosInput) chaosInput.value = String(data.character.res_chaos);
 
+  renderModelSelector(data);
+  renderProvidersConfig(data);
   renderDoll(data.character);
   renderFilterDiff(data.filter_preview);
   renderOverlayItems(data.market_items);
@@ -384,6 +443,264 @@ function renderSnapshot(data) {
   if (data.last_mission) {
     renderMission(data.last_mission);
   }
+}
+
+function renderModelSelector(data) {
+  const select = document.getElementById("activeModelSelect");
+  const badge = document.getElementById("activeModelLocality");
+  if (!select || !badge) return;
+
+  const providers = (data.providers || []).filter((p) => p.enabled && p.models.length);
+  const localProvs = providers.filter((p) => p.locality === "local");
+  const cloudProvs = providers.filter((p) => p.locality === "cloud");
+
+  const buildOptions = (list, locLabel) =>
+    list
+      .map((p) =>
+        p.models
+          .map((m) => {
+            const val = `${p.id}::${m}`;
+            const keyWarn = p.locality === "cloud" && !p.has_api_key ? " · falta API key" : "";
+            return `<option value="${escapeHtml(val)}">${escapeHtml(m)} · ${locLabel} (${escapeHtml(p.name)}${keyWarn})</option>`;
+          })
+          .join("")
+      )
+      .join("");
+
+  let html = "";
+  if (localProvs.length) {
+    html += `<optgroup label="Local (en tu PC)">${buildOptions(localProvs, "local")}</optgroup>`;
+  } else {
+    html += `<optgroup label="Local (en tu PC)"><option value="__open_config_local__">+ Agregar Ollama / LM Studio (local)</option></optgroup>`;
+  }
+  if (cloudProvs.length) {
+    html += `<optgroup label="Nube (API)">${buildOptions(cloudProvs, "nube")}</optgroup>`;
+  } else {
+    html += `<optgroup label="Nube (API)"><option value="__open_config_cloud__">+ Agregar OpenAI / Anthropic / OpenRouter (nube)</option></optgroup>`;
+  }
+  select.innerHTML = html;
+
+  const currentVal =
+    data.active_provider_id && data.active_model
+      ? `${data.active_provider_id}::${data.active_model}`
+      : "";
+  const activeProv = providers.find((p) => p.id === data.active_provider_id);
+  if (currentVal && Array.from(select.options).some((o) => o.value === currentVal)) {
+    select.value = currentVal;
+  }
+
+  if (activeProv) {
+    const isCloud = activeProv.locality === "cloud";
+    badge.textContent = isCloud ? "nube" : "local";
+    badge.className = `locality-badge ${isCloud ? "cloud" : "local"}`;
+  } else {
+    badge.textContent = "rust";
+    badge.className = "locality-badge local";
+  }
+}
+
+function applyProviderPreset(presetKey) {
+  const preset = PROVIDER_PRESETS[presetKey];
+  if (!preset) return;
+  document.getElementById("provId").value = "";
+  document.getElementById("provName").value = preset.name;
+  document.getElementById("provLocality").value = preset.locality;
+  document.getElementById("provFormat").value = preset.api_format;
+  document.getElementById("provBaseUrl").value = preset.base_url;
+  document.getElementById("provModels").value = preset.models;
+  document.getElementById("provApiKey").value = "";
+  document.getElementById("provEnabled").checked = true;
+  document.getElementById("providerFormTitle").textContent = "Agregar proveedor de IA";
+  document.getElementById("btnSaveProvider").textContent = "Agregar proveedor";
+  document.getElementById("btnCancelProvider").style.display = "none";
+  updateApiKeyHint(preset.locality, false, "");
+}
+
+function updateApiKeyHint(locality, hasKey, hint) {
+  const el = document.getElementById("provApiKeyHint");
+  if (!el) return;
+  if (hasKey) {
+    el.textContent = `(guardada ${hint} — deja vacío para mantener)`;
+  } else if (locality === "local") {
+    el.textContent = "(opcional en local)";
+  } else {
+    el.textContent = "(requerida para nube)";
+  }
+}
+
+function resetProviderForm() {
+  document.getElementById("provId").value = "";
+  document.getElementById("provName").value = "";
+  document.getElementById("provLocality").value = "cloud";
+  document.getElementById("provFormat").value = "openai";
+  document.getElementById("provBaseUrl").value = "";
+  document.getElementById("provApiKey").value = "";
+  document.getElementById("provModels").value = "";
+  document.getElementById("provEnabled").checked = true;
+  document.getElementById("providerFormTitle").textContent = "Agregar proveedor de IA";
+  document.getElementById("btnSaveProvider").textContent = "Agregar proveedor";
+  document.getElementById("btnCancelProvider").style.display = "none";
+  updateApiKeyHint("cloud", false, "");
+}
+
+function editProviderInForm(p) {
+  document.getElementById("provId").value = p.id;
+  document.getElementById("provName").value = p.name;
+  document.getElementById("provLocality").value = p.locality;
+  document.getElementById("provFormat").value = p.api_format || "openai";
+  document.getElementById("provBaseUrl").value = p.base_url;
+  document.getElementById("provApiKey").value = "";
+  document.getElementById("provModels").value = (p.models || []).join(", ");
+  document.getElementById("provEnabled").checked = Boolean(p.enabled);
+  document.getElementById("providerFormTitle").textContent = `Editar proveedor: ${p.name}`;
+  document.getElementById("btnSaveProvider").textContent = "Guardar cambios";
+  document.getElementById("btnCancelProvider").style.display = "inline-flex";
+  updateApiKeyHint(p.locality, p.has_api_key, p.api_key_hint);
+  document.getElementById("providerFormNote").textContent = "";
+  document.getElementById("provName").focus();
+}
+
+function renderProvidersConfig(data) {
+  const listEl = document.getElementById("providersList");
+  const countEl = document.getElementById("providersCountNote");
+  if (!listEl) return;
+
+  const providers = data.providers || [];
+  const activeCount = providers.filter((p) => p.enabled).length;
+  if (countEl) {
+    countEl.textContent = `${activeCount} activos de ${providers.length} configurados`;
+  }
+
+  if (!providers.length) {
+    listEl.innerHTML = `<div class="provider-row"><span class="note" style="color:var(--ink-mute);">Sin proveedores configurados. Usa las plantillas de abajo para agregar Ollama local, OpenAI o Anthropic.</span></div>`;
+    return;
+  }
+
+  listEl.innerHTML = providers
+    .map((p) => {
+      const isCloud = p.locality === "cloud";
+      const locLabel = isCloud ? "nube" : "local";
+      const fmtLabel = p.api_format === "anthropic" ? "Anthropic API" : "OpenAI API";
+      const keyLabel = p.has_api_key
+        ? `API key: ${escapeHtml(p.api_key_hint)}`
+        : isCloud
+        ? "sin API key"
+        : "sin API key (local)";
+      const statusText = p.enabled ? "activo" : "desactivado";
+      const modelChips = (p.models || [])
+        .map((m) => {
+          const isActive = data.active_provider_id === p.id && data.active_model === m;
+          return `<button type="button" class="model-chip ${isActive ? "active" : ""}" data-select-prov="${escapeHtml(p.id)}" data-select-model="${escapeHtml(m)}" ${p.enabled ? "" : "disabled"}>${escapeHtml(m)}</button>`;
+        })
+        .join("");
+
+      return `
+        <div class="provider-row ${p.enabled ? "" : "is-disabled"}">
+          <div class="provider-row-head">
+            <strong>${escapeHtml(p.name)}</strong>
+            <span class="locality-badge ${isCloud ? "cloud" : "local"}">${locLabel}</span>
+            <span class="league-tag">${fmtLabel} · ${statusText}</span>
+          </div>
+          <div class="provider-meta">
+            <span>${escapeHtml(p.base_url)}</span>
+            <span>${keyLabel}</span>
+          </div>
+          <div class="provider-models">${modelChips}</div>
+          <div class="provider-actions">
+            <button type="button" class="text-link" data-toggle-prov="${escapeHtml(p.id)}">${p.enabled ? "Desactivar" : "Activar"}</button>
+            <button type="button" class="text-link" data-probe-prov="${escapeHtml(p.id)}">Probar / detectar</button>
+            <button type="button" class="text-link" data-edit-prov="${escapeHtml(p.id)}">Editar</button>
+            <button type="button" class="text-link" data-delete-prov="${escapeHtml(p.id)}">Eliminar</button>
+          </div>
+        </div>`;
+    })
+    .join("");
+
+  listEl.querySelectorAll("[data-select-prov]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        renderSnapshot(
+          await atlasBridge.selectActiveModel(btn.dataset.selectProv, btn.dataset.selectModel)
+        );
+      } catch (err) {
+        document.getElementById("providerFormNote").textContent = err.message;
+      }
+    });
+  });
+
+  listEl.querySelectorAll("[data-toggle-prov]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const p = providers.find((item) => item.id === btn.dataset.toggleProv);
+      if (!p) return;
+      try {
+        const updated = await atlasBridge.upsertAiProvider({
+          id: p.id,
+          name: p.name,
+          locality: p.locality,
+          api_format: p.api_format,
+          base_url: p.base_url,
+          api_key: null,
+          clear_api_key: false,
+          models: p.models,
+          enabled: !p.enabled,
+        });
+        renderSnapshot(updated);
+      } catch (err) {
+        document.getElementById("providerFormNote").textContent = err.message;
+      }
+    });
+  });
+
+  listEl.querySelectorAll("[data-edit-prov]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const p = providers.find((item) => item.id === btn.dataset.editProv);
+      if (p) editProviderInForm(p);
+    });
+  });
+
+  listEl.querySelectorAll("[data-probe-prov]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const p = providers.find((item) => item.id === btn.dataset.probeProv);
+      if (!p) return;
+      const noteEl = document.getElementById("providerFormNote");
+      noteEl.textContent = `Probando ${p.name}...`;
+      try {
+        const res = await atlasBridge.probeAiProvider({ provider_id: p.id });
+        if (res.ok && p.locality === "local" && res.discovered_models?.length) {
+          const merged = Array.from(new Set([...res.discovered_models, ...p.models]));
+          const updated = await atlasBridge.upsertAiProvider({
+            id: p.id,
+            name: p.name,
+            locality: p.locality,
+            api_format: p.api_format,
+            base_url: p.base_url,
+            api_key: null,
+            clear_api_key: false,
+            models: merged,
+            enabled: true,
+          });
+          renderSnapshot(updated);
+        }
+        const preview = res.discovered_models?.length
+          ? ` (${res.discovered_models.slice(0, 5).join(", ")}${res.discovered_models.length > 5 ? "..." : ""})`
+          : "";
+        noteEl.textContent = `${res.message}${preview}`;
+      } catch (err) {
+        noteEl.textContent = err.message;
+      }
+    });
+  });
+
+  listEl.querySelectorAll("[data-delete-prov]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        renderSnapshot(await atlasBridge.deleteAiProvider(btn.dataset.deleteProv));
+        document.getElementById("providerFormNote").textContent = "Proveedor eliminado.";
+      } catch (err) {
+        document.getElementById("providerFormNote").textContent = err.message;
+      }
+    });
+  });
 }
 
 function renderDoll(c) {
@@ -470,9 +787,14 @@ function renderMission(m) {
     })
     .join("");
 
-  document.getElementById("replyText").textContent = m.answer_summary;
+  document.getElementById("replyText").textContent =
+    m.state === "ESCALATED"
+      ? m.answer_summary
+      : `Resumen final (${m.state}): ${m.filter_diff ? `${m.filter_diff.affected_rules} reglas revisadas` : "sin filtro"} · ${(m.upgrades || []).length} sugerencias en presupuesto.`;
+  const mLoc = m.llm_mode === "cloud" ? "nube" : "local";
+  const mModel = m.llm_model ? `${m.llm_model} · ${mLoc}` : mLoc;
   document.getElementById("cursorStatus").textContent =
-    `estado ${m.state} (${m.retries}/${m.max_retries} vetos del guardián, modo ${m.llm_mode})`;
+    `estado ${m.state} (${m.retries}/${m.max_retries} vetos del guardián · ${mModel})`;
 
   if (m.filter_diff) {
     renderFilterDiff(m.filter_diff);
@@ -490,6 +812,8 @@ function renderFilterDiff(diff) {
   applyBtn.textContent =
     diff.stage_state === "APPLIED_WITH_BAK"
       ? "Aplicado con copia"
+      : diff.stage_state === "UNSTAGED"
+      ? "Restaurado (sin cambios pendientes)"
       : "Aplicar y guardar copia";
 
   const rbBtn = document.getElementById("rollbackFilterBtn");
@@ -501,8 +825,8 @@ function renderFilterDiff(diff) {
   }
 
   document.getElementById("applyNote").textContent = hasBak
-    ? `estado ${diff.stage_state} (respaldo ${shortWorkspacePath(diff.backup_path)})`
-    : `estado ${diff.stage_state} en ${shortWorkspacePath(diff.staged_path)}`;
+    ? `estado ${diff.stage_state} · destino ${shortWorkspacePath(diff.target_path)} (respaldo ${shortWorkspacePath(diff.backup_path)})`
+    : `estado ${diff.stage_state} · destino ${shortWorkspacePath(diff.target_path)}`;
 
   document.getElementById("diffList").innerHTML = diff.diff_lines
     .map((l) => {
@@ -639,11 +963,11 @@ function renderMarket(data) {
     .map(
       (s) => `
       <tr>
-        <td>${escapeHtml(s.source)}</td>
+        <td>${escapeHtml(s.source)}${s.last_error ? `<div style="color:var(--ink-mute); font-size:11.5px;">${escapeHtml(s.last_error)}</div>` : ""}</td>
         <td>${escapeHtml(s.breaker)}</td>
         <td class="num">${s.available_tokens.toFixed(0)}/${s.effective_cap_80pct}</td>
         <td class="num hide-sm">${s.reported_limit}</td>
-        <td class="num">${escapeHtml(s.freshness)}</td>
+        <td class="num">${escapeHtml(s.freshness)}${s.latency_ms != null ? ` (${s.latency_ms}ms)` : ""}</td>
       </tr>`
     )
     .join("");
@@ -704,7 +1028,7 @@ function renderTimeMachineChart(rawPoints) {
     if (p.display_value === null || p.display_value === undefined) {
       flush();
       out.push(`<rect x="${(x - 22).toFixed(1)}" y="${padT}" width="44" height="${H - padT - padB}" fill="rgba(225,29,72,0.06)" stroke="var(--warn)" stroke-dasharray="4 4" />`);
-      out.push(`<text x="${x.toFixed(1)}" y="${((padT + H - padB) / 2 + 4).toFixed(1)}" text-anchor="middle" fill="var(--warn)" font-size="12">sin datos</text>`);
+      out.push(`<text x="${x.toFixed(1)}" y="${((padT + H - padB) / 2 + 4).toFixed(1)}" text-anchor="middle" fill="var(--warn)" font-size="12">n/d</text>`);
     } else {
       const y = yFor(p.display_value);
       if (showMadBand && FEATURES.timeMachineMadBand && p.display_mad != null) {
@@ -952,21 +1276,134 @@ function wireControls() {
     btn.addEventListener("click", () => switchView(btn.dataset.view));
   });
 
-  document.getElementById("modeLocal").addEventListener("click", async () => {
-    try {
-      renderSnapshot(await atlasBridge.setLlmMode("local"));
-    } catch (err) {
-      document.getElementById("cursorStatus").textContent = err.message;
-    }
+  const modelSelect = document.getElementById("activeModelSelect");
+  if (modelSelect) {
+    modelSelect.addEventListener("change", async () => {
+      const val = modelSelect.value;
+      if (val === "__open_config_cloud__" || val === "__open_config_local__") {
+        applyProviderPreset(val === "__open_config_cloud__" ? "openai" : "ollama");
+        switchView("config");
+        if (snapshot) renderModelSelector(snapshot);
+        return;
+      }
+      const sep = val.indexOf("::");
+      if (sep <= 0) return;
+      const providerId = val.slice(0, sep);
+      const model = val.slice(sep + 2);
+      try {
+        renderSnapshot(await atlasBridge.selectActiveModel(providerId, model));
+      } catch (err) {
+        document.getElementById("cursorStatus").textContent = err.message;
+      }
+    });
+  }
+
+  const openProvBtn = document.getElementById("openProvidersConfig");
+  if (openProvBtn) {
+    openProvBtn.addEventListener("click", () => switchView("config"));
+  }
+
+  document.querySelectorAll("[data-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      applyProviderPreset(btn.dataset.preset);
+      document.getElementById("providerFormNote").textContent = "";
+    });
   });
 
-  document.getElementById("modeCloud").addEventListener("click", async () => {
-    try {
-      renderSnapshot(await atlasBridge.setLlmMode("cloud"));
-    } catch (err) {
-      document.getElementById("cursorStatus").textContent = err.message;
-    }
-  });
+  const provLocalityEl = document.getElementById("provLocality");
+  if (provLocalityEl) {
+    provLocalityEl.addEventListener("change", () => {
+      const editingId = document.getElementById("provId").value;
+      const existing = (snapshot?.providers || []).find((p) => p.id === editingId);
+      updateApiKeyHint(
+        provLocalityEl.value,
+        Boolean(existing?.has_api_key),
+        existing?.api_key_hint || ""
+      );
+    });
+  }
+
+  const providerForm = document.getElementById("providerForm");
+  if (providerForm) {
+    providerForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const noteEl = document.getElementById("providerFormNote");
+      const id = document.getElementById("provId").value.trim() || null;
+      const name = document.getElementById("provName").value.trim();
+      const locality = document.getElementById("provLocality").value;
+      const api_format = document.getElementById("provFormat").value;
+      const base_url = document.getElementById("provBaseUrl").value.trim();
+      const apiKeyRaw = document.getElementById("provApiKey").value.trim();
+      const models = document
+        .getElementById("provModels")
+        .value.split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const enabled = document.getElementById("provEnabled").checked;
+
+      try {
+        const updated = await atlasBridge.upsertAiProvider({
+          id,
+          name,
+          locality,
+          api_format,
+          base_url,
+          api_key: apiKeyRaw || null,
+          clear_api_key: false,
+          models,
+          enabled,
+        });
+        renderSnapshot(updated);
+        resetProviderForm();
+        noteEl.textContent = `Proveedor "${name}" guardado y disponible en la selección de modelos.`;
+      } catch (err) {
+        noteEl.textContent = err.message;
+      }
+    });
+  }
+
+  const probeBtn = document.getElementById("btnProbeProvider");
+  if (probeBtn) {
+    probeBtn.addEventListener("click", async () => {
+      const noteEl = document.getElementById("providerFormNote");
+      const provId = document.getElementById("provId").value.trim() || null;
+      const locality = document.getElementById("provLocality").value;
+      const api_format = document.getElementById("provFormat").value;
+      const base_url = document.getElementById("provBaseUrl").value.trim();
+      const apiKeyRaw = document.getElementById("provApiKey").value.trim();
+
+      probeBtn.disabled = true;
+      noteEl.textContent = "Probando conexión...";
+      try {
+        const res = await atlasBridge.probeAiProvider({
+          provider_id: provId,
+          locality,
+          api_format,
+          base_url: base_url || null,
+          api_key: apiKeyRaw || null,
+        });
+        if (res.ok && locality === "local" && res.discovered_models?.length) {
+          document.getElementById("provModels").value = res.discovered_models.join(", ");
+        }
+        const preview = res.discovered_models?.length
+          ? ` (${res.discovered_models.slice(0, 5).join(", ")}${res.discovered_models.length > 5 ? "..." : ""})`
+          : "";
+        noteEl.textContent = `${res.message}${preview}`;
+      } catch (err) {
+        noteEl.textContent = err.message;
+      } finally {
+        probeBtn.disabled = false;
+      }
+    });
+  }
+
+  const cancelBtn = document.getElementById("btnCancelProvider");
+  if (cancelBtn) {
+    cancelBtn.addEventListener("click", () => {
+      resetProviderForm();
+      document.getElementById("providerFormNote").textContent = "";
+    });
+  }
 
   const themeBtn = document.getElementById("modeTheme");
   if (!FEATURES.instrumentThemeSwitch) {
@@ -1087,6 +1524,25 @@ function wireControls() {
     input.value = "";
     await launchMission(q, false);
   });
+
+  const charForm = document.getElementById("charProfileForm");
+  if (charForm) {
+    charForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const budget = Number(document.getElementById("inputBudgetEx").value);
+      const resChaos = Number(document.getElementById("inputResChaos").value);
+      try {
+        await atlasBridge.updateCharacter(
+          Number.isFinite(budget) && budget >= 0 ? budget : 42,
+          Number.isFinite(resChaos) ? Math.round(resChaos) : -12
+        );
+        const updated = await atlasBridge.getSnapshot();
+        renderSnapshot(updated);
+      } catch (err) {
+        document.getElementById("upgradesTotal").textContent = `Error guardando perfil: ${err.message}`;
+      }
+    });
+  }
 
   window.addEventListener("message", (ev) => {
     if (ev.origin !== window.location.origin) return;

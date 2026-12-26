@@ -1,10 +1,12 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use open_atlas_lib::commands::AppState;
 use open_atlas_lib::default_data_dir;
+use open_atlas_lib::models::{AiProviderUpsert, ProviderProbeRequest};
 use serde::Deserialize;
-use tiny_http::{Header, Method, Response, Server};
+use tiny_http::{Header, Method, Request, Response, Server};
 
 const MAX_BODY_BYTES: u64 = 64 * 1024;
 
@@ -16,8 +18,20 @@ struct MissionPayload {
 }
 
 #[derive(Deserialize)]
-struct ModePayload {
-    mode: String,
+struct SelectModelPayload {
+    provider_id: String,
+    model: String,
+}
+
+#[derive(Deserialize)]
+struct DeleteProviderPayload {
+    provider_id: String,
+}
+
+#[derive(Deserialize)]
+struct CharacterPatchPayload {
+    budget_exalted: f64,
+    res_chaos: i32,
 }
 
 fn content_type(path: &Path) -> &'static str {
@@ -84,18 +98,25 @@ fn main() {
     let data_dir = std::env::var_os("OPEN_ATLAS_DATA_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| default_data_dir().join(format!("preview-{port}")));
-    let state = AppState::initialize(data_dir).expect("init AppState");
+    let state = Arc::new(AppState::initialize(data_dir).expect("init AppState"));
 
     let server = Server::http(&addr).expect("bind preview server");
     println!("Open Atlas Rust preview server listening on http://{addr}");
 
-    for mut req in server.incoming_requests() {
-        let raw_url = req.url().to_string();
-        let (url, query) = match raw_url.split_once('?') {
-            Some((u, q)) => (u.to_string(), q.to_string()),
-            None => (raw_url, String::new()),
-        };
-        match (req.method(), url.as_str()) {
+    for req in server.incoming_requests() {
+        let state = Arc::clone(&state);
+        let canon_root = canon_root.clone();
+        std::thread::spawn(move || handle_request(req, &state, &canon_root));
+    }
+}
+
+fn handle_request(mut req: Request, state: &AppState, canon_root: &Path) {
+    let raw_url = req.url().to_string();
+    let (url, query) = match raw_url.split_once('?') {
+        Some((u, q)) => (u.to_string(), q.to_string()),
+        None => (raw_url, String::new()),
+    };
+    match (req.method(), url.as_str()) {
             (&Method::Get, "/api/snapshot") => {
                 let json = serde_json::to_string(&state.snapshot()).unwrap_or_else(|_| "{}".into());
                 let _ = req.respond(json_response(200, json));
@@ -109,16 +130,16 @@ fn main() {
                 let series = db.get_time_machine(item_id);
                 let _ = req.respond(json_response(200, serde_json::to_string(&series).unwrap()));
             }
-            (&Method::Post, "/api/llm-mode") => {
+            (&Method::Post, "/api/ai/select-model") => {
                 let buf = match read_bounded_body(&mut req) {
                     Ok(b) => b,
                     Err(e) => {
                         let _ = req.respond(json_error(400, e));
-                        continue;
+                        return;
                     }
                 };
-                if let Ok(p) = serde_json::from_str::<ModePayload>(&buf) {
-                    match state.set_llm_mode(&p.mode) {
+                if let Ok(p) = serde_json::from_str::<SelectModelPayload>(&buf) {
+                    match state.select_active_model(&p.provider_id, &p.model) {
                         Ok(snap) => {
                             let _ = req.respond(json_response(200, serde_json::to_string(&snap).unwrap()));
                         }
@@ -130,18 +151,96 @@ fn main() {
                     let _ = req.respond(json_error(400, "invalid payload"));
                 }
             }
+            (&Method::Post, "/api/ai/providers") => {
+                let buf = match read_bounded_body(&mut req) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, e));
+                        return;
+                    }
+                };
+                if let Ok(p) = serde_json::from_str::<AiProviderUpsert>(&buf) {
+                    match state.upsert_ai_provider(p) {
+                        Ok(snap) => {
+                            let _ = req.respond(json_response(200, serde_json::to_string(&snap).unwrap()));
+                        }
+                        Err(e) => {
+                            let _ = req.respond(json_error(400, &e));
+                        }
+                    }
+                } else {
+                    let _ = req.respond(json_error(400, "invalid payload"));
+                }
+            }
+            (&Method::Post, "/api/ai/providers/delete") => {
+                let buf = match read_bounded_body(&mut req) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, e));
+                        return;
+                    }
+                };
+                if let Ok(p) = serde_json::from_str::<DeleteProviderPayload>(&buf) {
+                    match state.delete_ai_provider(&p.provider_id) {
+                        Ok(snap) => {
+                            let _ = req.respond(json_response(200, serde_json::to_string(&snap).unwrap()));
+                        }
+                        Err(e) => {
+                            let _ = req.respond(json_error(400, &e));
+                        }
+                    }
+                } else {
+                    let _ = req.respond(json_error(400, "invalid payload"));
+                }
+            }
+            (&Method::Post, "/api/ai/providers/probe") => {
+                let buf = match read_bounded_body(&mut req) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, e));
+                        return;
+                    }
+                };
+                if let Ok(p) = serde_json::from_str::<ProviderProbeRequest>(&buf) {
+                    let res = state.probe_ai_provider(p);
+                    let _ = req.respond(json_response(200, serde_json::to_string(&res).unwrap()));
+                } else {
+                    let _ = req.respond(json_error(400, "invalid payload"));
+                }
+            }
             (&Method::Post, "/api/mission") => {
                 let buf = match read_bounded_body(&mut req) {
                     Ok(b) => b,
                     Err(e) => {
                         let _ = req.respond(json_error(400, e));
-                        continue;
+                        return;
                     }
                 };
                 if let Ok(p) = serde_json::from_str::<MissionPayload>(&buf) {
                     match state.execute_mission(&p.prompt, p.simulate_flaw_first) {
                         Ok(res) => {
                             let _ = req.respond(json_response(200, serde_json::to_string(&res).unwrap()));
+                        }
+                        Err(e) => {
+                            let _ = req.respond(json_error(400, &e));
+                        }
+                    }
+                } else {
+                    let _ = req.respond(json_error(400, "invalid payload"));
+                }
+            }
+            (&Method::Post, "/api/character") => {
+                let buf = match read_bounded_body(&mut req) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, e));
+                        return;
+                    }
+                };
+                if let Ok(p) = serde_json::from_str::<CharacterPatchPayload>(&buf) {
+                    match state.update_character_profile(p.budget_exalted, p.res_chaos) {
+                        Ok(profile) => {
+                            let _ = req.respond(json_response(200, serde_json::to_string(&profile).unwrap()));
                         }
                         Err(e) => {
                             let _ = req.respond(json_error(400, &e));
@@ -182,7 +281,7 @@ fn main() {
                             .with_status_code(200)
                             .with_header(Header::from_bytes("Content-Type", content_type(&asset)).unwrap());
                         let _ = req.respond(resp);
-                        continue;
+                        return;
                     }
                 }
                 let _ = req.respond(Response::from_string("Not found").with_status_code(404));
@@ -191,5 +290,4 @@ fn main() {
                 let _ = req.respond(Response::from_string("Method not allowed").with_status_code(405));
             }
         }
-    }
 }

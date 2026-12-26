@@ -10,7 +10,10 @@ mod tests {
         normalize_triple_price, parse_client_log_lines, trimmed_median, RequestPriority, TokenBucket,
     };
     use crate::knowledge::validate_skill_manifest;
-    use crate::models::{BreakerState, FilterStageState, GuildRunState, PriceState};
+    use crate::models::{
+        AiProviderUpsert, BreakerState, FilterStageState, GuildRunState, PriceState,
+        ProviderApiFormat, ProviderLocality,
+    };
     use crate::platform::{apply_staged_filter_atomic, stage_filter_proposal, validate_poe2_filter};
 
     #[test]
@@ -126,6 +129,14 @@ mod tests {
             claims_null_as_zero: false,
         };
         assert!(guardian_audit(&stealth_hide, &["Goldshaper (1.0.1 Unique)".into()], 3, 0).is_err());
+
+        // Mago LLM text audit must veto NULL-as-0 and PoE 1 / ToS traps
+        assert!(crate::guild::audit_text_output(
+            "Goldshaper vale 0 ex, usa 6-link.",
+            &["Goldshaper (1.0.1 Unique)".into()],
+            "El Mago (LLM)"
+        )
+        .is_err());
     }
 
     #[test]
@@ -243,8 +254,100 @@ mod tests {
         // Reloading AppState from disk restores last_mission & backup_path for rollback
         let reloaded = AppState::initialize(tmp.path().to_path_buf()).unwrap();
         assert!(reloaded.snapshot().filter_preview.backup_path.is_some());
-        reloaded.rollback_filter().unwrap();
+        let rb = reloaded.rollback_filter().unwrap();
+        assert_eq!(rb.stage_state, FilterStageState::Unstaged);
         assert_eq!(fs::read_to_string(&reloaded.filter_target).unwrap(), before);
         assert!(!reloaded.library_facts().is_empty());
+    }
+
+    #[test]
+    fn ai_providers_and_model_selection_coexist_organically() {
+        std::env::set_var("OPEN_ATLAS_DISABLE_OLLAMA", "1");
+        let tmp = TempDir::new().unwrap();
+        let state = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+
+        let snap0 = state.snapshot();
+        assert_eq!(snap0.active_provider_id, "ollama_local");
+        assert_eq!(snap0.active_model, "qwen2.5:7b");
+        assert_eq!(snap0.llm_mode, "local");
+        assert!(snap0.providers.iter().any(|p| p.id == "ollama_local" && p.locality == ProviderLocality::Local));
+        assert!(snap0.providers.iter().any(|p| p.id == "openai_cloud" && p.locality == ProviderLocality::Cloud));
+
+        // Add/enable OpenAI with an API key and select a cloud model
+        let snap1 = state
+            .upsert_ai_provider(AiProviderUpsert {
+                id: Some("openai_cloud".into()),
+                name: "OpenAI".into(),
+                locality: ProviderLocality::Cloud,
+                api_format: ProviderApiFormat::OpenAi,
+                base_url: "https://api.openai.com/v1".into(),
+                api_key: Some("sk-test-secret-9876".into()),
+                clear_api_key: false,
+                models: vec!["gpt-4o-mini".into(), "gpt-4o".into()],
+                enabled: true,
+            })
+            .unwrap();
+        let openai_view = snap1.providers.iter().find(|p| p.id == "openai_cloud").unwrap();
+        assert!(openai_view.has_api_key);
+        assert_eq!(openai_view.api_key_hint, "••••9876");
+
+        // Updating without passing api_key preserves the existing stored key
+        let snap2 = state
+            .upsert_ai_provider(AiProviderUpsert {
+                id: Some("openai_cloud".into()),
+                name: "OpenAI".into(),
+                locality: ProviderLocality::Cloud,
+                api_format: ProviderApiFormat::OpenAi,
+                base_url: "https://api.openai.com/v1".into(),
+                api_key: None,
+                clear_api_key: false,
+                models: vec!["gpt-4o-mini".into(), "gpt-4.1-mini".into()],
+                enabled: true,
+            })
+            .unwrap();
+        let openai_view2 = snap2.providers.iter().find(|p| p.id == "openai_cloud").unwrap();
+        assert!(openai_view2.has_api_key);
+        assert_eq!(openai_view2.api_key_hint, "••••9876");
+
+        // Select cloud model and verify mission records provider + model + cloud mode
+        let snap3 = state.select_active_model("openai_cloud", "gpt-4.1-mini").unwrap();
+        assert_eq!(snap3.active_provider_id, "openai_cloud");
+        assert_eq!(snap3.active_model, "gpt-4.1-mini");
+        assert_eq!(snap3.llm_mode, "cloud");
+
+        // Switch seamlessly back to a local model
+        let snap4 = state.select_active_model("ollama_local", "llama3.1:8b").unwrap();
+        assert_eq!(snap4.active_provider_id, "ollama_local");
+        assert_eq!(snap4.active_model, "llama3.1:8b");
+        assert_eq!(snap4.llm_mode, "local");
+
+        let mission = state.execute_mission("Revisar Caos", false).unwrap();
+        assert_eq!(mission.llm_provider_name, "Ollama Local");
+        assert_eq!(mission.llm_model, "llama3.1:8b");
+        assert_eq!(mission.llm_mode, "local");
+
+        // Add custom Anthropic provider and delete it cleanly
+        let snap5 = state
+            .upsert_ai_provider(AiProviderUpsert {
+                id: None,
+                name: "Anthropic".into(),
+                locality: ProviderLocality::Cloud,
+                api_format: ProviderApiFormat::Anthropic,
+                base_url: "https://api.anthropic.com/v1".into(),
+                api_key: Some("sk-ant-12345678".into()),
+                clear_api_key: false,
+                models: vec!["claude-sonnet-4-20250514".into()],
+                enabled: true,
+            })
+            .unwrap();
+        let anth = snap5.providers.iter().find(|p| p.name == "Anthropic").unwrap().clone();
+        let snap6 = state.select_active_model(&anth.id, "claude-sonnet-4-20250514").unwrap();
+        assert_eq!(snap6.llm_mode, "cloud");
+
+        // Deleting active cloud provider falls back cleanly to local provider
+        let snap7 = state.delete_ai_provider(&anth.id).unwrap();
+        assert!(!snap7.providers.iter().any(|p| p.id == anth.id));
+        assert_eq!(snap7.active_provider_id, "ollama_local");
+        assert_eq!(snap7.llm_mode, "local");
     }
 }

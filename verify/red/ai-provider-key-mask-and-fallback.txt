@@ -1,0 +1,30 @@
+# made by 100x verify mutate
+# command: cargo test --offline --manifest-path src-tauri/Cargo.toml ai_providers_and_model_selection_coexist_organically
+# defect: src-tauri/src/db.rs:1397 edit: Expose raw API key instead of masking
+# exit: 101
+# digest: 9be7783df84afe16
+FAIL  ai-provider-key-mask-and-fallback. a planted defect made the check fail at src-tauri/src/db.rs:1397: edit: Expose raw API key instead of masking (exit 101)
+Compiling open-atlas v0.1.0 (<project>/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.14s
+     Running unittests src/lib.rs (src-tauri/target/debug/deps/open_atlas_lib-831ded3653d37410)
+
+running 1 test
+test tests::tests::ai_providers_and_model_selection_coexist_organically ... FAILED
+
+failures:
+
+---- tests::tests::ai_providers_and_model_selection_coexist_organically stdout ----
+
+thread 'tests::tests::ai_providers_and_model_selection_coexist_organically' (6465066) panicked at src/tests.rs:291:9:
+assertion `left == right` failed
+  left: "sk-test-secret-9876"
+ right: "••••9876"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::tests::ai_providers_and_model_selection_coexist_organically
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `--lib`

@@ -6,7 +6,9 @@
 - **Human-in-the-Loop `.filter` Safety:** Isolated staging → PoE 2 syntax & shadowed-rule validation → diff viewer → timestamped `.bak` backup → atomic rename.
 - **Multi-Window WebView UI (`ui/`):** Obsidian & Ruby Terminal default theme (`#090809` / `#e11d48`) with a live Instrument Panel (`#0B1220` / `#D4A72C`) switch, `cowork-studio`, `overlay-card` (Mode A), and `overlay-hud` (Mode B). Root `index.html` is the static design mockup; `ui/` is the Tauri frontend served by the app and `preview_server` (`tiny_http` + `ureq`, zero TypeScript/Node/Python backend sidecars).
 
-## Commands
+## Prerequisites & Run
+
+Requires **Rust** (`cargo`, 1.77+) and Tauri v2 OS WebView dependencies (Xcode CLT + WebKit on macOS; WebView2 + MSVC on Windows). Licensed under [MIT](LICENSE).
 
 ```bash
 # Run Rust unit & integration tests (NULL != 0, Token Bucket 80%, Guardián 3-retry veto, .filter/.bak)
@@ -22,10 +24,11 @@ PORT=4173 cargo run --manifest-path src-tauri/Cargo.toml --bin preview_server
 cargo run --manifest-path src-tauri/Cargo.toml
 ```
 
+> **Note:** Set `OPEN_ATLAS_FILTER_PATH` to target a specific `.filter` file (otherwise Open Atlas auto-detects `Documents/My Games/Path of Exile 2/OpenAtlas.filter` if present, or its app-data directory). Set `OPEN_ATLAS_CLIENT_TXT` to tail a real PoE 2 `Client.txt`.
+
 ## Honest Limits
 
 - **Windows Overlays & WGC/OCR:** Win32 `WS_EX_NOACTIVATE`, `WS_EX_TOOLWINDOW`, `WS_EX_TRANSPARENT`, and Windows Graphics Capture OCR currently expose platform capability stubs (`false`) pending a native Windows CI/hardware test pass.
-- **Market Feeds & `Client.txt`:** Live market probes and `Client.txt` tailing run when reachable/configured (`OPEN_ATLAS_CLIENT_TXT`) and fall back to local SQLite seed snapshots offline.
-- **GGG `realm=poe2` API Boundaries:** `account:stashes`, `account:league_accounts`, and the Public Stash River API do not exist in PoE 2; live OAuth requires an approved client ID, and overlay reads remain strictly `1 manual keypress = 1 read`.
-- **LLM Inference:** Local mode probes Ollama/LM Studio (`http://127.0.0.1:11434/v1`) and falls back cleanly to deterministic Rust synthesis when offline.
+- **Market Feeds & `Client.txt`:** `Client.txt` log tailing reads `OPEN_ATLAS_CLIENT_TXT` when set; live GGG quota probes consume the persistent 80% token bucket with measured latency while market prices/items use local SQLite demo fixtures offline.
+- **LLM Inference:** Local mode probes Ollama/LM Studio (`http://127.0.0.1:11434/v1`, 5s timeout) and falls back cleanly to Guardián-verified Rust synthesis when offline.
 - **Legal:** This product isn't affiliated with or endorsed by Grinding Gear Games in any way.

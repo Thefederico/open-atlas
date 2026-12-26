@@ -50,3 +50,42 @@ ts	id	event	commit	hash	note	result
 2026-12-26T23:09:14Z	filter-atomic-bak	sync	2105a2d	1b9fe0d74b881022	Round 1 F11/F15 fixes verified: ms bak timestamps + strict PoE 2 operand/quote validation	holds
 2026-12-26T23:09:14Z	null-not-zero-arbitrage	sync	2105a2d	d3e121edd87038d3	Round 1 F4/F5/F8 fixes verified: 12 slots, SHA-256 verification, SQLite NULL!=0	holds
 2026-12-26T23:09:14Z	ui-currency-null-honesty	sync	2105a2d	54174b120fadba2c	Round 1 negative/non-finite rate guard in currency-unit.js verified	holds
+2026-12-26T23:28:54Z	guild-max-retries	run	67b0af4	7efebfa0a357055e	exit 0, 3.4 s	holds
+2026-12-26T23:28:57Z	token-bucket-80pct	run	67b0af4	8108dbf4dd379671	exit 0, 0.3 s	holds
+2026-12-26T23:28:57Z	filter-atomic-bak	run	67b0af4	93ee88c05a07cb0e	exit 0, 0.2 s	holds
+2026-12-26T23:28:58Z	null-not-zero-arbitrage	run	67b0af4	eeb4abf49eab73ce	exit 0, 0.2 s	holds
+2026-12-26T23:28:58Z	ui-currency-null-honesty	run	67b0af4	54174b120fadba2c	exit 0, 0 s	holds
+2026-12-26T23:29:46Z	guild-max-retries	mutate	67b0af4	7efebfa0a357055e	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/guild-max-retries.txt	killed 2 of 2
+2026-12-26T23:42:58Z	guild-max-retries	run	67b0af4	7e9e4fc0c03f8ed5	exit 0, 0.2 s	holds
+2026-12-26T23:42:58Z	guild-max-retries	sync	67b0af4	7e9e4fc0c03f8ed5	Updated guild.rs for unified local/cloud provider inference; MAX_GUARDIAN_RETRIES=3 and NULL!=0 veto still hold	holds
+2026-12-26T23:42:58Z	filter-atomic-bak	run	67b0af4	13d67d8e32b30ec9	exit 0, 0.2 s	holds
+2026-12-26T23:42:59Z	filter-atomic-bak	sync	67b0af4	13d67d8e32b30ec9	Updated commands.rs with AI provider/model endpoints; atomic .bak filter staging unchanged	holds
+2026-12-26T23:42:59Z	null-not-zero-arbitrage	run	67b0af4	1d427cff202db3bf	exit 0, 0.2 s	holds
+2026-12-26T23:42:59Z	null-not-zero-arbitrage	sync	67b0af4	1d427cff202db3bf	Updated db.rs with AI provider persistence in user_config; arbitrage NULL/Stale exclusion unchanged	holds
+2026-12-26T23:43:08Z	ai-provider-key-mask-and-fallback	add	67b0af4	febb850135b7d713	AiProviderView masks api_key, blank-key updates preserve stored secrets, and deleting the active provider falls back cleanly to an enabled provider.	unchecked
+2026-12-26T23:43:08Z	ai-provider-key-mask-and-fallback	run	67b0af4	febb850135b7d713	exit 0, 0.2 s	holds
+2026-12-26T23:43:48Z	ai-provider-key-mask-and-fallback	mutate	67b0af4	febb850135b7d713	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/ai-provider-key-mask-and-fallback.txt	killed 3 of 3
+2026-12-26T23:43:53Z	waived-ui-app-js	waive	67b0af4		DOM rendering and IPC event wiring for Rust-owned state	waived
+2026-12-26T23:46:47Z	waived-ui-overlay-card-js	waive	67b0af4		DOM rendering and IPC event wiring for Rust-owned overlay state	waived
+2026-12-26T23:46:47Z	waived-ui-overlay-hud-js	waive	67b0af4		DOM rendering and IPC event wiring for Rust-owned overlay state	waived
+2026-12-26T23:46:51Z	guild-max-retries	run	67b0af4	7e9e4fc0c03f8ed5	exit 0, 0.2 s	holds
+2026-12-26T23:46:51Z	token-bucket-80pct	run	67b0af4	8108dbf4dd379671	exit 0, 0.3 s	holds
+2026-12-26T23:46:52Z	filter-atomic-bak	run	67b0af4	13d67d8e32b30ec9	exit 0, 0.2 s	holds
+2026-12-26T23:46:52Z	null-not-zero-arbitrage	run	67b0af4	1d427cff202db3bf	exit 0, 0.2 s	holds
+2026-12-26T23:46:52Z	ui-currency-null-honesty	run	67b0af4	54174b120fadba2c	exit 0, 0 s	holds
+2026-12-26T23:46:52Z	ai-provider-key-mask-and-fallback	run	67b0af4	febb850135b7d713	exit 0, 0.2 s	holds
+2026-12-26T23:49:32Z	guild-max-retries	run	67b0af4	7e9e4fc0c03f8ed5	exit 0, 0.2 s	holds
+2026-12-26T23:49:32Z	token-bucket-80pct	run	67b0af4	8108dbf4dd379671	exit 0, 0.3 s	holds
+2026-12-26T23:49:32Z	filter-atomic-bak	run	67b0af4	835200fcf51eecd1	exit 0, 0.2 s	holds
+2026-12-26T23:49:32Z	null-not-zero-arbitrage	run	67b0af4	0b835f8911b3c8c9	exit 0, 0.2 s	holds
+2026-12-26T23:49:32Z	ui-currency-null-honesty	run	67b0af4	54174b120fadba2c	exit 0, 0 s	holds
+2026-12-26T23:49:32Z	ai-provider-key-mask-and-fallback	run	67b0af4	fc9a0247690d04f0	exit 0, 0.2 s	holds
+2026-12-26T23:49:33Z	filter-atomic-bak	sync	67b0af4	835200fcf51eecd1	Removed legacy set_llm_mode and credits_usd from commands.rs; atomic .filter/.bak apply and rollback unchanged	holds
+2026-12-26T23:49:33Z	null-not-zero-arbitrage	sync	67b0af4	0b835f8911b3c8c9	Removed legacy credits_usd seed row from db.rs; NULL != 0 arbitrage exclusion unchanged	holds
+2026-12-26T23:49:33Z	ai-provider-key-mask-and-fallback	sync	67b0af4	fc9a0247690d04f0	Removed legacy set_llm_mode/credits_usd; multi-provider key masking and fallback unchanged	holds
+2026-12-26T23:49:40Z	guild-max-retries	run	67b0af4	7e9e4fc0c03f8ed5	exit 0, 4.6 s	holds
+2026-12-26T23:49:45Z	token-bucket-80pct	run	67b0af4	8108dbf4dd379671	exit 0, 0.3 s	holds
+2026-12-26T23:49:45Z	filter-atomic-bak	run	67b0af4	835200fcf51eecd1	exit 0, 0.2 s	holds
+2026-12-26T23:49:45Z	null-not-zero-arbitrage	run	67b0af4	0b835f8911b3c8c9	exit 0, 0.2 s	holds
+2026-12-26T23:49:45Z	ui-currency-null-honesty	run	67b0af4	54174b120fadba2c	exit 0, 0 s	holds
+2026-12-26T23:49:45Z	ai-provider-key-mask-and-fallback	run	67b0af4	fc9a0247690d04f0	exit 0, 0.2 s	holds

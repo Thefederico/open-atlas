@@ -1,11 +1,16 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::Instant;
 
-use crate::db::AtlasDb;
-use crate::guild::{build_poe2_filter_text, run_guild_mission};
+use crate::db::{locality_str, AtlasDb};
+use crate::guild::{build_poe2_filter_text, probe_ai_provider_endpoint, run_guild_mission};
 use crate::ingest::{probe_live_currency_feed, TokenBucket};
 use crate::knowledge::{poe2_verified_facts, validate_skill_manifest};
-use crate::models::{FilterDiff, GuildMissionResult, LibraryRuleDto, SkillEntry, WorkspaceSnapshot};
+use crate::models::{
+    AiProviderUpsert, CharacterProfile, FilterDiff, FilterStageState, GuildMissionResult,
+    LibraryRuleDto, ProviderApiFormat, ProviderLocality, ProviderProbeRequest, ProviderProbeResult,
+    SkillEntry, WorkspaceSnapshot,
+};
 use crate::platform::{apply_staged_filter_atomic, detect_capabilities, stage_filter_proposal};
 
 pub struct AppState {
@@ -14,17 +19,52 @@ pub struct AppState {
     pub filter_target: PathBuf,
     pub staging_dir: PathBuf,
     pub backup_dir: PathBuf,
+    pub ggg_bucket: Mutex<TokenBucket>,
+    pub last_bucket_tick: Mutex<Instant>,
     pub last_mission: Mutex<Option<GuildMissionResult>>,
     pub staged_diff: Mutex<FilterDiff>,
+}
+
+fn resolve_filter_target(base_dir: &PathBuf) -> PathBuf {
+    if let Some(env_path) = std::env::var_os("OPEN_ATLAS_FILTER_PATH") {
+        let p = PathBuf::from(env_path);
+        if !p.as_os_str().is_empty() {
+            return p;
+        }
+    }
+    if cfg!(not(test)) && !base_dir.starts_with(std::env::temp_dir()) {
+        if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+            let poe2_docs = PathBuf::from(home)
+                .join("Documents")
+                .join("My Games")
+                .join("Path of Exile 2");
+            if poe2_docs.is_dir() {
+                return poe2_docs.join("OpenAtlas.filter");
+            }
+        }
+    }
+    base_dir.join("filters").join("OpenAtlas.filter")
 }
 
 impl AppState {
     pub fn initialize(base_dir: PathBuf) -> Result<Self, String> {
         let db_path = base_dir.join("open_atlas.sqlite");
         let db = AtlasDb::open(&db_path)?;
-        let filter_target = base_dir.join("filters").join("OpenAtlas.filter");
+        let filter_target = resolve_filter_target(&base_dir);
         let staging_dir = base_dir.join("staging");
         let backup_dir = base_dir.join("backups");
+
+        let mut initial_bucket = TokenBucket::new("GGG Currency Exchange", 30);
+        if let Some(saved) = db
+            .get_source_health()
+            .into_iter()
+            .find(|s| s.source == "GGG Currency Exchange")
+        {
+            initial_bucket.reported_limit = saved.reported_limit.max(1);
+            initial_bucket.effective_cap = saved.effective_cap_80pct.max(1);
+            initial_bucket.tokens = saved.available_tokens.min(initial_bucket.effective_cap as f64);
+            initial_bucket.breaker = saved.breaker;
+        }
 
         if !filter_target.exists() {
             if let Some(p) = filter_target.parent() {
@@ -76,6 +116,8 @@ impl AppState {
             filter_target,
             staging_dir,
             backup_dir,
+            ggg_bucket: Mutex::new(initial_bucket),
+            last_bucket_tick: Mutex::new(Instant::now()),
             last_mission: Mutex::new(Some(last_mission)),
             staged_diff: Mutex::new(initial_diff),
         })
@@ -83,15 +125,22 @@ impl AppState {
 
     pub fn snapshot(&self) -> WorkspaceSnapshot {
         let db = self.db.lock().expect("db lock");
-        let llm_mode = db.get_config("llm_mode", "local");
-        let credits: f64 = db.get_config("credits_usd", "4.82").parse().unwrap_or(4.82);
+        let (active_provider_id, active_model) = db.get_active_model_selection();
+        let providers = db.get_ai_provider_views();
+        let llm_mode = providers
+            .iter()
+            .find(|p| p.id == active_provider_id)
+            .map(|p| locality_str(p.locality).to_string())
+            .unwrap_or_else(|| db.get_config("llm_mode", "local"));
         let last_mission = self.last_mission.lock().expect("mission lock").clone();
         let filter_preview = self.staged_diff.lock().expect("diff lock").clone();
 
         WorkspaceSnapshot {
             league: "Conquerors of Wraeclast (1.0.1)".to_string(),
             llm_mode,
-            llm_credits_usd: credits,
+            active_provider_id,
+            active_model,
+            providers,
             rates: db.get_rates(),
             character: db.get_character(),
             market_items: db.get_market_items(),
@@ -107,13 +156,61 @@ impl AppState {
         }
     }
 
-    pub fn set_llm_mode(&self, mode: &str) -> Result<WorkspaceSnapshot, String> {
-        let normalized = if mode == "cloud" { "cloud" } else { "local" };
+    pub fn select_active_model(
+        &self,
+        provider_id: &str,
+        model: &str,
+    ) -> Result<WorkspaceSnapshot, String> {
         {
             let db = self.db.lock().expect("db lock");
-            db.set_config("llm_mode", normalized)?;
+            db.set_active_model_selection(provider_id, model)?;
         }
         Ok(self.snapshot())
+    }
+
+    pub fn upsert_ai_provider(&self, input: AiProviderUpsert) -> Result<WorkspaceSnapshot, String> {
+        {
+            let db = self.db.lock().expect("db lock");
+            db.upsert_ai_provider(input)?;
+        }
+        Ok(self.snapshot())
+    }
+
+    pub fn delete_ai_provider(&self, provider_id: &str) -> Result<WorkspaceSnapshot, String> {
+        {
+            let db = self.db.lock().expect("db lock");
+            db.delete_ai_provider(provider_id)?;
+        }
+        Ok(self.snapshot())
+    }
+
+    pub fn probe_ai_provider(&self, req: ProviderProbeRequest) -> ProviderProbeResult {
+        let stored = {
+            let db = self.db.lock().expect("db lock");
+            req.provider_id
+                .as_deref()
+                .and_then(|pid| db.get_ai_providers().into_iter().find(|p| p.id == pid))
+        };
+        let base_url = req
+            .base_url
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| stored.as_ref().map(|p| p.base_url.clone()))
+            .unwrap_or_default();
+        let locality = req
+            .locality
+            .or_else(|| stored.as_ref().map(|p| p.locality))
+            .unwrap_or(ProviderLocality::Local);
+        let api_format = req
+            .api_format
+            .or_else(|| stored.as_ref().map(|p| p.api_format))
+            .unwrap_or(ProviderApiFormat::OpenAi);
+        let api_key = req
+            .api_key
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| stored.as_ref().map(|p| p.api_key.clone()))
+            .unwrap_or_default();
+
+        probe_ai_provider_endpoint(&base_url, locality, api_format, &api_key)
     }
 
     pub fn execute_mission(
@@ -166,10 +263,20 @@ impl AppState {
         let tmp = parent.join(".open_atlas_rollback.tmp");
         std::fs::write(&tmp, &bak_content).map_err(|e| e.to_string())?;
         std::fs::rename(&tmp, &self.filter_target).map_err(|e| e.to_string())?;
+        // Consume the applied .bak -> .bak.restored so consecutive rollbacks walk back in history.
+        let consumed = format!("{bak_path}.restored");
+        let _ = std::fs::rename(bak_path, &consumed);
+
         let mut restored = stage_filter_proposal(&self.filter_target, &self.staging_dir, &bak_content)?;
+        restored.stage_state = FilterStageState::Unstaged;
         restored.backup_path = find_latest_backup(&self.backup_dir).map(|p| p.display().to_string());
         *self.staged_diff.lock().expect("diff lock") = restored.clone();
         Ok(restored)
+    }
+
+    pub fn update_character_profile(&self, budget_exalted: f64, res_chaos: i32) -> Result<CharacterProfile, String> {
+        let db = self.db.lock().expect("db lock");
+        db.update_character_profile_patch(budget_exalted, res_chaos)
     }
 
     pub fn library_facts(&self) -> Vec<LibraryRuleDto> {
@@ -183,24 +290,38 @@ impl AppState {
             .collect()
     }
 
-    /// Exercises real TokenBucket 80% + CircuitBreaker probe against GGG CDN / poe2scout,
-    /// persisting honest health/stale state in SQLite WAL without fabricating prices.
+    /// Exercises persistent TokenBucket 80% + CircuitBreaker probe against GGG public trade2 leagues CDN,
+    /// recording measured elapsed latency and quota consumption in SQLite WAL without fabricating prices.
     pub fn refresh_market_sources(&self) -> WorkspaceSnapshot {
+        let elapsed_secs = {
+            let mut last = self.last_bucket_tick.lock().expect("tick lock");
+            let dt = last.elapsed().as_secs_f64();
+            *last = Instant::now();
+            dt
+        };
+        let mut bucket = self.ggg_bucket.lock().expect("bucket lock");
+        bucket.refill_elapsed(elapsed_secs);
+        let probe_start = Instant::now();
+        let probe_res = probe_live_currency_feed(
+            &mut bucket,
+            "https://www.pathofexile.com/api/trade2/data/leagues",
+        );
+        let measured_ms = probe_start.elapsed().as_millis().min(u32::MAX as u128) as u32;
+        let health = match probe_res {
+            Ok(body) => {
+                let leagues_note = if body.contains("result") {
+                    "probe vivo GGG OK (catálogo PoE 2 demo offline en precios)".to_string()
+                } else {
+                    "probe GGG completado".to_string()
+                };
+                bucket.to_health(Some(measured_ms.max(1)), Some(leagues_note))
+            }
+            Err(err) => bucket.to_health(Some(measured_ms), Some(err)),
+        };
+        drop(bucket);
         {
             let db = self.db.lock().expect("db lock");
-            let mut bucket = TokenBucket::new("GGG Currency Exchange", 30);
-            bucket.apply_rate_limit_header("30:60:120");
-            match probe_live_currency_feed(
-                &mut bucket,
-                "https://www.pathofexile.com/api/trade2/data/leagues",
-            ) {
-                Ok(_) => {
-                    let _ = db.upsert_source_health(&bucket.to_health(Some(48), None));
-                }
-                Err(err) => {
-                    let _ = db.upsert_source_health(&bucket.to_health(None, Some(err)));
-                }
-            }
+            let _ = db.upsert_source_health(&health);
         }
         self.snapshot()
     }

@@ -37,12 +37,15 @@ async function hydrate() {
   }
 }
 
-pinBtn.addEventListener("click", async () => {
+pinBtn.addEventListener("click", () => {
   const pinned = pinBtn.dataset.pinned === "1";
-  pinBtn.dataset.pinned = pinned ? "0" : "1";
-  pinBtn.textContent = pinned ? "Pin" : "Fijado";
+  const next = !pinned;
+  pinBtn.dataset.pinned = next ? "1" : "0";
+  pinBtn.textContent = next ? "Fijado (preview)" : "Pin";
   if (isTauri()) {
-    await atlasBridge.toggleWindow("overlay-card", true);
+    noteEl.textContent = next
+      ? "Modo A en primer plano (Win32 WS_EX_NOACTIVATE pendiente)"
+      : "Tarjeta desanclada";
   }
 });
 

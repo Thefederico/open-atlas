@@ -3,11 +3,12 @@ use std::path::Path;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
-use crate::db::AtlasDb;
+use crate::db::{locality_str, AtlasDb};
 use crate::knowledge::{audit_poe2_traps, poe2_verified_facts, LIBRARY_VERSION};
 use crate::models::{
-    CharacterProfile, ClientLogEvent, CouncilStep, FilterDiff, GuildMissionResult, GuildRole,
-    GuildRunState, MarketItem, PriceState, UpgradeSuggestion,
+    AiProviderRecord, CharacterProfile, ClientLogEvent, CouncilStep, FilterDiff,
+    GuildMissionResult, GuildRole, GuildRunState, MarketItem, PriceState, ProviderApiFormat,
+    ProviderLocality, ProviderProbeResult, UpgradeSuggestion,
 };
 use crate::platform::{stage_filter_proposal, validate_poe2_filter};
 
@@ -50,38 +51,289 @@ struct OpenAiReqMessage<'a> {
     content: &'a str,
 }
 
-/// Optional live probe to Local Ollama (`localhost:11434/v1`) or Cloud Gateway.
-/// Runs with bounded timeout and returns None cleanly when offline.
+#[derive(Debug, Clone, Deserialize)]
+struct OpenAiModelsResponse {
+    #[serde(default)]
+    data: Vec<OpenAiModelEntry>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct OpenAiModelEntry {
+    id: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct OllamaTagsResponse {
+    #[serde(default)]
+    models: Vec<OllamaTagEntry>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct OllamaTagEntry {
+    name: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct AnthropicMessageRequest<'a> {
+    model: &'a str,
+    max_tokens: u32,
+    temperature: f32,
+    system: &'a str,
+    messages: Vec<OpenAiReqMessage<'a>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct AnthropicMessageResponse {
+    #[serde(default)]
+    content: Vec<AnthropicContentBlock>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct AnthropicContentBlock {
+    #[serde(default)]
+    text: String,
+}
+
+fn normalize_v1_base(base_url: &str) -> String {
+    let trimmed = base_url.trim().trim_end_matches('/');
+    if trimmed.ends_with("/v1") {
+        trimmed.to_string()
+    } else {
+        format!("{trimmed}/v1")
+    }
+}
+
+/// Optional live probe to Local Ollama or Cloud provider (OpenAI-compatible or Anthropic).
+/// Runs with bounded timeout and returns None cleanly when offline or unconfigured.
+pub fn call_provider_inference(
+    provider: &AiProviderRecord,
+    model: &str,
+    context_summary: &str,
+    user_prompt: &str,
+) -> Option<String> {
+    if !provider.enabled || model.trim().is_empty() {
+        return None;
+    }
+    if provider.locality == ProviderLocality::Local
+        && std::env::var_os("OPEN_ATLAS_DISABLE_OLLAMA").is_some()
+    {
+        return None;
+    }
+    if provider.locality == ProviderLocality::Cloud && provider.api_key.trim().is_empty() {
+        return None;
+    }
+
+    let system_prompt = "Eres El Mago de Open Atlas (PoE 2 v1.0.1). Reglas estrictas: NULL != 0 (jamás asumas 0 para SIN_DATOS), campaña de 6 Actos, Exalted es base y Divine refugio, no existe account:stashes. Responde en 2 frases humanas y directas en español sin HTML.";
+    let user_msg = format!("Contexto:\n{context_summary}\n\nConsulta:\n{user_prompt}");
+
+    let (connect_ms, total_ms) = match provider.locality {
+        ProviderLocality::Local => (600, 6000),
+        ProviderLocality::Cloud => (2500, 12000),
+    };
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(std::time::Duration::from_millis(connect_ms))
+        .timeout(std::time::Duration::from_millis(total_ms))
+        .build();
+
+    match provider.api_format {
+        ProviderApiFormat::Anthropic => {
+            let url = format!("{}/messages", normalize_v1_base(&provider.base_url));
+            let body = AnthropicMessageRequest {
+                model,
+                max_tokens: 512,
+                temperature: 0.1,
+                system: system_prompt,
+                messages: vec![OpenAiReqMessage {
+                    role: "user",
+                    content: &user_msg,
+                }],
+            };
+            let resp = agent
+                .post(&url)
+                .set("x-api-key", provider.api_key.trim())
+                .set("anthropic-version", "2023-06-01")
+                .send_json(serde_json::to_value(&body).ok()?)
+                .ok()?;
+            let parsed: AnthropicMessageResponse = resp.into_json().ok()?;
+            parsed
+                .content
+                .into_iter()
+                .map(|b| b.text)
+                .find(|t| !t.trim().is_empty())
+        }
+        ProviderApiFormat::OpenAi => {
+            let url = format!("{}/chat/completions", provider.base_url.trim_end_matches('/'));
+            let body = OpenAiChatRequest {
+                model,
+                temperature: 0.1,
+                messages: vec![
+                    OpenAiReqMessage {
+                        role: "system",
+                        content: system_prompt,
+                    },
+                    OpenAiReqMessage {
+                        role: "user",
+                        content: &user_msg,
+                    },
+                ],
+            };
+            let mut req = agent.post(&url);
+            if !provider.api_key.trim().is_empty() {
+                req = req.set("Authorization", &format!("Bearer {}", provider.api_key.trim()));
+            }
+            let resp = req.send_json(serde_json::to_value(&body).ok()?).ok()?;
+            let parsed: OpenAiChatResponse = resp.into_json().ok()?;
+            parsed.choices.into_iter().next().map(|c| c.message.content)
+        }
+    }
+}
+
+/// Backwards-compatible wrapper for direct OpenAI-compatible local inference probes.
 pub fn call_mago_inference(
     endpoint: &str,
     model: &str,
     context_summary: &str,
     user_prompt: &str,
 ) -> Option<String> {
-    let url = format!("{}/chat/completions", endpoint.trim_end_matches('/'));
-    let system_prompt = "Eres El Mago de Open Atlas (PoE 2 v1.0.1). Reglas estrictas: NULL != 0 (jamás asumas 0 para SIN_DATOS), campaña de 6 Actos, Exalted es base y Divine refugio, no existe account:stashes. Responde en 2 frases humanas y directas en español sin HTML.";
-    let user_msg = format!("Contexto:\n{context_summary}\n\nConsulta:\n{user_prompt}");
-    let body = OpenAiChatRequest {
-        model,
-        temperature: 0.1,
-        messages: vec![
-            OpenAiReqMessage {
-                role: "system",
-                content: system_prompt,
-            },
-            OpenAiReqMessage {
-                role: "user",
-                content: &user_msg,
-            },
-        ],
+    let provider = AiProviderRecord {
+        id: "probe".to_string(),
+        name: "Probe".to_string(),
+        locality: ProviderLocality::Local,
+        api_format: ProviderApiFormat::OpenAi,
+        base_url: endpoint.to_string(),
+        api_key: String::new(),
+        models: vec![model.to_string()],
+        enabled: true,
     };
+    call_provider_inference(&provider, model, context_summary, user_prompt)
+}
 
-    let resp = ureq::post(&url)
-        .timeout(std::time::Duration::from_millis(800))
-        .send_json(serde_json::to_value(&body).ok()?)
-        .ok()?;
-    let parsed: OpenAiChatResponse = resp.into_json().ok()?;
-    parsed.choices.into_iter().next().map(|c| c.message.content)
+/// Probes an AI provider endpoint to verify connectivity and discover available models.
+pub fn probe_ai_provider_endpoint(
+    base_url: &str,
+    locality: ProviderLocality,
+    api_format: ProviderApiFormat,
+    api_key: &str,
+) -> ProviderProbeResult {
+    let trimmed = base_url.trim().trim_end_matches('/');
+    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+        return ProviderProbeResult {
+            ok: false,
+            message: "URL inválida: debe empezar con http:// o https://.".to_string(),
+            discovered_models: vec![],
+        };
+    }
+    if locality == ProviderLocality::Cloud && api_key.trim().is_empty() {
+        return ProviderProbeResult {
+            ok: false,
+            message: "Ingresa una API key para probar este proveedor en la nube.".to_string(),
+            discovered_models: vec![],
+        };
+    }
+
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(std::time::Duration::from_millis(1800))
+        .timeout(std::time::Duration::from_millis(5000))
+        .build();
+
+    match api_format {
+        ProviderApiFormat::Anthropic => {
+            let url = format!("{}/models", normalize_v1_base(trimmed));
+            let res = agent
+                .get(&url)
+                .set("x-api-key", api_key.trim())
+                .set("anthropic-version", "2023-06-01")
+                .call();
+            match res {
+                Ok(resp) => {
+                    let models: Vec<String> = resp
+                        .into_json::<OpenAiModelsResponse>()
+                        .map(|r| r.data.into_iter().map(|m| m.id).collect())
+                        .unwrap_or_default();
+                    ProviderProbeResult {
+                        ok: true,
+                        message: format!("Conectado a Anthropic ({} modelos detectados).", models.len()),
+                        discovered_models: models,
+                    }
+                }
+                Err(ureq::Error::Status(code, _)) => ProviderProbeResult {
+                    ok: false,
+                    message: format!("Anthropic respondió HTTP {code}. Revisa tu API key."),
+                    discovered_models: vec![],
+                },
+                Err(e) => ProviderProbeResult {
+                    ok: false,
+                    message: format!("No se pudo conectar con Anthropic: {e}"),
+                    discovered_models: vec![],
+                },
+            }
+        }
+        ProviderApiFormat::OpenAi => {
+            let models_url = format!("{trimmed}/models");
+            let mut req = agent.get(&models_url);
+            if !api_key.trim().is_empty() {
+                req = req.set("Authorization", &format!("Bearer {}", api_key.trim()));
+            }
+            match req.call() {
+                Ok(resp) => {
+                    let models: Vec<String> = resp
+                        .into_json::<OpenAiModelsResponse>()
+                        .map(|r| r.data.into_iter().map(|m| m.id).collect())
+                        .unwrap_or_default();
+                    if !models.is_empty() || locality == ProviderLocality::Cloud {
+                        return ProviderProbeResult {
+                            ok: true,
+                            message: format!(
+                                "Conexión OK ({} modelos detectados).",
+                                models.len()
+                            ),
+                            discovered_models: models,
+                        };
+                    }
+                }
+                Err(ureq::Error::Status(code, _)) if locality == ProviderLocality::Cloud => {
+                    return ProviderProbeResult {
+                        ok: false,
+                        message: format!("El proveedor respondió HTTP {code}. Revisa tu API key o URL."),
+                        discovered_models: vec![],
+                    };
+                }
+                Err(e) if locality == ProviderLocality::Cloud => {
+                    return ProviderProbeResult {
+                        ok: false,
+                        message: format!("No se pudo conectar con el proveedor: {e}"),
+                        discovered_models: vec![],
+                    };
+                }
+                Err(_) => {}
+            }
+
+            // Fallback for local Ollama native /api/tags endpoint
+            let ollama_root = trimmed.strip_suffix("/v1").unwrap_or(trimmed);
+            let tags_url = format!("{ollama_root}/api/tags");
+            match agent.get(&tags_url).call() {
+                Ok(resp) => {
+                    let models: Vec<String> = resp
+                        .into_json::<OllamaTagsResponse>()
+                        .map(|r| r.models.into_iter().map(|m| m.name).collect())
+                        .unwrap_or_default();
+                    ProviderProbeResult {
+                        ok: true,
+                        message: format!(
+                            "Ollama local conectado ({} modelos detectados).",
+                            models.len()
+                        ),
+                        discovered_models: models,
+                    }
+                }
+                Err(e) => ProviderProbeResult {
+                    ok: false,
+                    message: format!("No se detectó servidor local en {trimmed}: {e}"),
+                    discovered_models: vec![],
+                },
+            }
+        }
+    }
 }
 
 // --- La Fragua: 5 Coarse Deterministic Rust Tools ---
@@ -207,6 +459,30 @@ pub fn tool_filter_stage_and_validate(
     stage_filter_proposal(filter_target, staging_dir, &content)
 }
 
+pub fn audit_text_output(text: &str, restricted_item_names: &[String], label: &str) -> Result<(), String> {
+    let lower = text.to_lowercase();
+    for item in restricted_item_names {
+        let short = item.split('(').next().unwrap_or(item).trim().to_lowercase();
+        if !short.is_empty()
+            && lower.contains(&short)
+            && (lower.contains("0 ex")
+                || lower.contains("0.0 ex")
+                || lower.contains("vale 0")
+                || lower.contains("cuesta 0")
+                || lower.contains("gratis"))
+        {
+            return Err(format!(
+                "VETO (NULL != 0): {label} asignó precio cero a `{item}`."
+            ));
+        }
+    }
+    let traps = audit_poe2_traps(text);
+    if !traps.is_empty() {
+        return Err(format!("VETO (PoE 2 / ToS en {label}): {}", traps.join(" ")));
+    }
+    Ok(())
+}
+
 /// El Guardián — deterministic monotonic deny-only QA, NULL != 0, ToS, and PoE 2 validator.
 pub fn guardian_audit(
     output: &ForgeOutput,
@@ -228,23 +504,7 @@ pub fn guardian_audit(
             ));
         }
     }
-    let lower_summary = output.summary.to_lowercase();
-    for item in restricted_item_names {
-        let short = item.split('(').next().unwrap_or(item).trim().to_lowercase();
-        if !short.is_empty()
-            && lower_summary.contains(&short)
-            && (lower_summary.contains("0 ex") || lower_summary.contains("0.0 ex") || lower_summary.contains("gratis"))
-        {
-            return Err(format!(
-                "VETO (NULL != 0): La síntesis asignó precio cero a `{item}`."
-            ));
-        }
-    }
-
-    let traps = audit_poe2_traps(&output.summary);
-    if !traps.is_empty() {
-        return Err(format!("VETO (PoE 2 / ToS): {}", traps.join(" ")));
-    }
+    audit_text_output(&output.summary, restricted_item_names, "La síntesis")?;
     if let Some(diff) = &output.filter_diff {
         if !diff.syntax_errors.is_empty() {
             return Err(format!(
@@ -295,11 +555,51 @@ pub fn run_guild_mission(
     let mut steps: Vec<CouncilStep> = Vec::new();
     let mut step_idx: u32 = 1;
 
-    let endpoint = if llm_mode == "cloud" {
-        "https://gateway.openatlas.invalid/v1".to_string()
+    let desired_locality = if llm_mode == "cloud" {
+        ProviderLocality::Cloud
     } else {
-        "http://127.0.0.1:11434/v1".to_string()
+        ProviderLocality::Local
     };
+    let active_selection = db
+        .resolve_active_provider()
+        .filter(|(p, _)| p.locality == desired_locality || llm_mode.is_empty())
+        .or_else(|| {
+            db.get_ai_providers()
+                .into_iter()
+                .find(|p| p.enabled && p.locality == desired_locality && !p.models.is_empty())
+                .map(|p| {
+                    let m = p.models[0].clone();
+                    (p, m)
+                })
+        });
+
+    let (eff_mode, endpoint, provider_name, model_name) = match &active_selection {
+        Some((p, m)) => (
+            locality_str(p.locality).to_string(),
+            p.base_url.clone(),
+            p.name.clone(),
+            m.clone(),
+        ),
+        None => (
+            if llm_mode == "cloud" { "cloud" } else { "local" }.to_string(),
+            if llm_mode == "cloud" {
+                "https://api.openai.com/v1".to_string()
+            } else {
+                "http://127.0.0.1:11434/v1".to_string()
+            },
+            if llm_mode == "cloud" {
+                "Nube (sin configurar)".to_string()
+            } else {
+                "Ollama Local".to_string()
+            },
+            if llm_mode == "cloud" {
+                "sin modelo".to_string()
+            } else {
+                "qwen2.5:7b".to_string()
+            },
+        ),
+    };
+    let locality_label = if eff_mode == "cloud" { "nube" } else { "local" };
 
     let clean_prompt = if prompt.trim().is_empty() {
         "Revisar resistencias del personaje, precios actuales y proteger ítems sin datos en .filter".to_string()
@@ -318,7 +618,7 @@ pub fn run_guild_mission(
         privilege: "orchestrator".into(),
         data_status: PriceState::Fresh,
         summary: format!(
-            "Ruta `{intent}` ({llm_mode}); recuperó {} notas de El Escriba; tope max_retries={MAX_GUARDIAN_RETRIES}.",
+            "Ruta {intent} ({model_name} · {locality_label} en {provider_name}); recuperó {} notas de El Escriba; tope max_retries={MAX_GUARDIAN_RETRIES}.",
             prior_memory.len()
         ),
         vetoed: false,
@@ -358,24 +658,40 @@ pub fn run_guild_mission(
     });
     step_idx += 1;
 
-    // 3. El Mago — Read-only Reasoning via character_gap_analyzer (+ optional Ollama probe)
+    // 3. El Mago — Read-only Reasoning via character_gap_analyzer (+ active local or cloud provider)
     let gap_summary = tool_character_gap_analyzer(&char_profile);
     let compacted_ctx = format!(
         "{gap_summary}\n{session_summary}\nMemoria: {}",
         prior_memory.first().map(|s| s.as_str()).unwrap_or("ninguna")
     );
-    let llm_live_text = if llm_mode == "local" && std::env::var_os("OPEN_ATLAS_DISABLE_OLLAMA").is_none() {
-        call_mago_inference(&endpoint, "qwen2.5:7b", &compacted_ctx, &clean_prompt)
-    } else {
-        None
-    };
+    let llm_live_text = active_selection
+        .as_ref()
+        .and_then(|(p, m)| call_provider_inference(p, m, &compacted_ctx, &clean_prompt));
 
-    let mago_plan = llm_live_text.unwrap_or_else(|| {
-        format!(
-            "{gap_summary} Presupuesto: {:.0} Exalted. Goldshaper (1.0.1) sigue SIN_DATOS: se protege con Show en .filter y nunca se asume 0.",
-            char_profile.budget_exalted
-        )
-    });
+    let mut mago_source = if llm_live_text.is_some() {
+        format!("{provider_name} · {model_name} ({locality_label})")
+    } else {
+        "fallback Rust".to_string()
+    };
+    let deterministic_mago = format!(
+        "{gap_summary} Presupuesto: {:.0} Exalted. Goldshaper (1.0.1) sigue SIN_DATOS: se protege con Show en .filter y nunca se asume 0.",
+        char_profile.budget_exalted
+    );
+    let mut mago_plan = llm_live_text.unwrap_or_else(|| deterministic_mago.clone());
+    if let Err(mago_veto) = audit_text_output(&mago_plan, &restricted_names, "El Mago (LLM)") {
+        steps.push(CouncilStep {
+            step_index: step_idx,
+            role: GuildRole::Guardian,
+            action: "mago_text_veto".into(),
+            privilege: "qa_veto".into(),
+            data_status: PriceState::Null,
+            summary: format!("{mago_veto} — sustituido por síntesis verificada en Rust."),
+            vetoed: true,
+        });
+        step_idx += 1;
+        mago_plan = deterministic_mago;
+        mago_source = "fallback Rust verificado".to_string();
+    }
 
     steps.push(CouncilStep {
         step_index: step_idx,
@@ -383,7 +699,7 @@ pub fn run_guild_mission(
         action: "character_gap_analyzer".into(),
         privilege: "read_only".into(),
         data_status: PriceState::Fresh,
-        summary: mago_plan.clone(),
+        summary: format!("[{mago_source}] {mago_plan}"),
         vetoed: false,
     });
     step_idx += 1;
@@ -498,8 +814,10 @@ pub fn run_guild_mission(
     let result = GuildMissionResult {
         mission_id,
         prompt: clean_prompt,
-        llm_mode: llm_mode.to_string(),
+        llm_mode: eff_mode,
         llm_endpoint: endpoint,
+        llm_provider_name: provider_name,
+        llm_model: model_name,
         state: final_state,
         retries,
         max_retries: MAX_GUARDIAN_RETRIES,
@@ -588,6 +906,23 @@ fn forge_artifact(
 
 pub fn build_poe2_filter_text(focus_hint: &str, restricted_items: &[String]) -> String {
     let safe_hint = sanitize_single_line(focus_hint);
+    let lower = safe_hint.to_lowercase();
+    let waystone_tier = if lower.contains("t15") || lower.contains("15") {
+        15
+    } else if lower.contains("t14") {
+        14
+    } else if lower.contains("t8") {
+        8
+    } else {
+        11
+    };
+    let extra_focus_block = if lower.contains("svalinn") || lower.contains("escudo") {
+        "\nShow\n  BaseType \"Svalinn\"\n  SetBorderColor 244 63 94 255\n  SetFontSize 42\n"
+    } else if lower.contains("caos") || lower.contains("anillo") || lower.contains("ring") {
+        "\nShow\n  BaseType \"Amethyst Ring\"\n  ItemLevel >= 75\n  SetBorderColor 251 191 36 255\n  SetFontSize 38\n"
+    } else {
+        ""
+    };
     let protected_bases = if restricted_items.is_empty() {
         "\"Goldshaper\" \"Gatecrasher\" \"Essence of the Sanguar\"".to_string()
     } else {
@@ -607,8 +942,8 @@ pub fn build_poe2_filter_text(focus_hint: &str, restricted_items: &[String]) -> 
          Show\n  Rarity Unique\n  SetBorderColor 225 29 72 255\n  SetFontSize 40\n\n\
          # Regla de Oro SIN_DATOS (NULL != 0): nunca ocultar drops sin historial verificable\n\
          Show\n  BaseType {protected_bases}\n  SetBorderColor 251 191 36 255\n  SetFontSize 38\n\n\
-         Show\n  Class \"Waystones\"\n  WaystoneTier >= 11\n  SetBorderColor 225 29 72 255\n  SetFontSize 38\n\n\
-         Show\n  Class \"Currency\"\n  BaseType \"Divine Orb\" \"Exalted Orb\" \"Chaos Orb\"\n  SetFontSize 42\n\n\
+         Show\n  Class \"Waystones\"\n  WaystoneTier >= {waystone_tier}\n  SetBorderColor 225 29 72 255\n  SetFontSize 38\n\n\
+         Show\n  Class \"Currency\"\n  BaseType \"Divine Orb\" \"Exalted Orb\" \"Chaos Orb\"\n  SetFontSize 42\n{extra_focus_block}\n\
          Hide\n  Rarity <= Rare\n  UnidentifiedItemTier < 2\n  AreaLevel >= 70\n"
     )
 }
