@@ -1,0 +1,1895 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Open Atlas — PoE 2 Instrument Panel Mockup</title>
+<style>
+  :root {
+    /* Visual World: Instrument Panel (100x ref looks) */
+    --bg: #0B1220;
+    --bg-deep: #070C16;
+    --panel: #142238;
+    --panel-alt: #101C2F;
+    --panel-raised: #192A44;
+    --line: #243754;
+    --line-bright: #334C72;
+    --ink: #E8EEF8;
+    --mute: #8FA3BF;
+    --accent: #D4A72C; /* Exalted Gold */
+    --accent-dim: #7A5F16;
+    --signal: #4ADE80; /* Fresh */
+    --stale: #EAB308;  /* Stale */
+    --lowliq: #F97316; /* Low liquidity */
+    --null: #64748B;   /* NULL / No data */
+    --danger: #F87171;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --radius: 6px;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.45;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+  .tabular { font-variant-numeric: tabular-nums; }
+  .mono { font-family: var(--mono); }
+  .label {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--mute);
+  }
+
+  /* Hatched NULL pattern — our deliberate broken rule for radical data honesty */
+  .null-hatch {
+    background-image: repeating-linear-gradient(
+      -45deg,
+      rgba(100, 116, 139, 0.14),
+      rgba(100, 116, 139, 0.14) 5px,
+      rgba(15, 23, 42, 0.35) 5px,
+      rgba(15, 23, 42, 0.35) 10px
+    );
+    border: 1px dashed rgba(148, 163, 184, 0.45) !important;
+    color: #CBD5E1;
+  }
+
+  /* App Shell */
+  .app {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+  }
+
+  /* Top Instrument Bar */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 16px;
+    background: var(--bg-deep);
+    border-bottom: 1px solid var(--line);
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .brand-mark {
+    width: 28px; height: 28px;
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+    display: grid; place-items: center;
+    background: rgba(212, 167, 44, 0.08);
+    flex-shrink: 0;
+  }
+  .brand-title {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ink);
+  }
+  .brand-sub {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--mute);
+    letter-spacing: 0.06em;
+  }
+
+  .topbar-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    background: var(--panel-alt);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    font-size: 11px;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .chip strong { font-weight: 600; color: var(--ink); }
+  .chip .sep { color: var(--line-bright); }
+
+  /* LLM Mode Switch */
+  .mode-switch {
+    display: inline-flex;
+    background: var(--panel-alt);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 2px;
+  }
+  .mode-btn {
+    appearance: none;
+    background: transparent;
+    border: 0;
+    color: var(--mute);
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    padding: 5px 9px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background 140ms ease, color 140ms ease;
+    white-space: nowrap;
+  }
+  .mode-btn.active {
+    background: var(--panel-raised);
+    color: var(--accent);
+    box-shadow: inset 0 0 0 1px rgba(212, 167, 44, 0.55);
+  }
+  .mode-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  .health-strip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 10px;
+    background: var(--panel-alt);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--mute);
+  }
+  .health-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+  .dot-fresh { background: var(--signal); }
+  .dot-stale { background: var(--stale); }
+  .dot-lowliq { background: var(--lowliq); }
+  .dot-null { background: var(--null); }
+
+  /* Nav Bar */
+  .subnav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 16px;
+    background: var(--panel-alt);
+    border-bottom: 1px solid var(--line);
+    overflow-x: auto;
+  }
+  .tabs {
+    display: flex;
+    gap: 2px;
+  }
+  .tab {
+    appearance: none;
+    background: transparent;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    color: var(--mute);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    padding: 10px 12px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color 140ms ease, border-color 140ms ease;
+  }
+  .tab:hover { color: var(--ink); }
+  .tab.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+  }
+  .tab-badge {
+    display: inline-block;
+    margin-left: 5px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-size: 9px;
+    background: rgba(212, 167, 44, 0.16);
+    color: var(--accent);
+  }
+  .budget-inline {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--mute);
+    white-space: nowrap;
+    padding: 6px 0;
+  }
+  .budget-inline b { color: var(--ink); font-weight: 600; }
+  .budget-inline .vram-warn { color: var(--lowliq); }
+  .budget-inline .vram-ok { color: var(--signal); }
+
+  /* Main View Area */
+  main {
+    flex: 1;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .view { display: none; }
+  .view.active { display: block; }
+
+  /* Status Badges */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 6px;
+    border-radius: 3px;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    border: 1px solid transparent;
+  }
+  .badge-fresh {
+    background: rgba(74, 222, 128, 0.11);
+    color: #86EFAC;
+    border-color: rgba(74, 222, 128, 0.35);
+  }
+  .badge-stale {
+    background: rgba(234, 179, 8, 0.12);
+    color: #FDE047;
+    border-color: rgba(234, 179, 8, 0.4);
+  }
+  .badge-lowliq {
+    background: rgba(249, 115, 22, 0.13);
+    color: #FDBA74;
+    border-color: rgba(249, 115, 22, 0.42);
+  }
+  .badge-null {
+    background: rgba(100, 116, 139, 0.22);
+    color: #CBD5E1;
+    border: 1px dashed rgba(148, 163, 184, 0.55);
+  }
+  .badge-gold {
+    background: rgba(212, 167, 44, 0.14);
+    color: #F2D27A;
+    border-color: rgba(212, 167, 44, 0.42);
+  }
+
+  /* Panels */
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 12px;
+    background: var(--panel-alt);
+    border-bottom: 1px solid var(--line);
+  }
+  .panel-body { padding: 12px; }
+
+  /* Buttons */
+  .btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-radius: var(--radius);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    cursor: pointer;
+    border: 1px solid var(--line-bright);
+    background: var(--panel-raised);
+    color: var(--ink);
+    transition: background 120ms ease, border-color 120ms ease, transform 80ms ease;
+    white-space: nowrap;
+  }
+  .btn:hover { background: #1F3557; border-color: #496A9B; }
+  .btn:active { transform: translateY(1px); }
+  .btn-primary {
+    background: var(--accent);
+    color: #0B1220;
+    border-color: #E7BF52;
+  }
+  .btn-primary:hover { background: #E3B63D; border-color: #F2D27A; }
+  .btn-applied {
+    background: rgba(74, 222, 128, 0.16);
+    color: #86EFAC;
+    border-color: rgba(74, 222, 128, 0.55);
+    cursor: default;
+  }
+  .btn-sm { padding: 4px 8px; font-size: 10px; }
+
+  /* ==================== COWORK STUDIO ==================== */
+  .cowork-grid {
+    display: grid;
+    grid-template-columns: 265px minmax(320px, 1fr) 440px;
+    gap: 12px;
+    align-items: start;
+  }
+
+  .char-card {
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--bg);
+    margin-bottom: 10px;
+  }
+  .char-row { display: flex; justify-content: space-between; align-items: baseline; }
+  .res-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+    margin-top: 8px;
+  }
+  .res-cell {
+    background: var(--panel-alt);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 4px;
+    text-align: center;
+    font-family: var(--mono);
+    font-size: 10px;
+  }
+  .res-cell span { display: block; color: var(--mute); font-size: 8.5px; }
+  .res-cell b.warn { color: var(--lowliq); }
+  .res-cell b.ok { color: var(--signal); }
+
+  .skill-list { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+  .skill-item {
+    width: 100%;
+    text-align: left;
+    background: var(--panel-alt);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 8px 10px;
+    color: var(--ink);
+    cursor: pointer;
+    transition: border-color 120ms ease, background 120ms ease;
+  }
+  .skill-item:hover { border-color: var(--line-bright); }
+  .skill-item.active {
+    border-color: var(--accent);
+    background: rgba(212, 167, 44, 0.08);
+  }
+  .skill-name {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--ink);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .skill-desc { font-size: 11px; color: var(--mute); margin-top: 2px; }
+
+  .queue-box {
+    margin-top: 12px;
+    padding: 9px 10px;
+    border: 1px dashed var(--line-bright);
+    border-radius: var(--radius);
+    background: rgba(11, 18, 32, 0.65);
+  }
+  .queue-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 0;
+    border-bottom: 1px solid rgba(36, 55, 84, 0.6);
+    font-size: 11px;
+  }
+  .queue-item:last-child { border-bottom: 0; padding-bottom: 0; }
+
+  /* Center Trace Pane */
+  .prompt-bar {
+    display: flex;
+    gap: 8px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg);
+    align-items: center;
+  }
+  .prompt-text {
+    flex: 1;
+    font-size: 12px;
+    color: var(--ink);
+    background: var(--panel-alt);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 7px 10px;
+  }
+  .step-progress {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .progress-track {
+    flex: 1;
+    height: 5px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    background: var(--accent);
+    width: 100%;
+    transition: width 240ms ease;
+  }
+  .trace-list { display: flex; flex-direction: column; gap: 8px; }
+  .trace-step {
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--signal);
+    border-radius: 4px;
+    background: var(--panel-alt);
+    padding: 9px 11px;
+    transition: opacity 200ms ease, transform 200ms ease;
+  }
+  .trace-step.running { border-left-color: var(--accent); }
+  .trace-step.has-null { border-left-color: var(--null); }
+  .trace-step.pending { opacity: 0.35; border-left-color: var(--line-bright); }
+  .trace-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .trace-tool {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .trace-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--mute);
+  }
+  .trace-summary {
+    margin-top: 5px;
+    font-size: 11.5px;
+    color: #CBD5E1;
+  }
+  .trace-json {
+    margin-top: 6px;
+    padding: 6px 8px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--mute);
+    overflow-x: auto;
+  }
+
+  /* Right Artifact Pane */
+  .validation-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 4px;
+    background: rgba(74, 222, 128, 0.09);
+    border: 1px solid rgba(74, 222, 128, 0.35);
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: #A7F3D0;
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+  }
+  .validation-banner.applied {
+    background: rgba(212, 167, 44, 0.12);
+    border-color: rgba(212, 167, 44, 0.45);
+    color: #F2D27A;
+  }
+  .diff-box {
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--bg-deep);
+    font-family: var(--mono);
+    font-size: 10.5px;
+    line-height: 1.55;
+    overflow-x: auto;
+  }
+  .diff-file {
+    padding: 5px 10px;
+    background: var(--panel-alt);
+    border-bottom: 1px solid var(--line);
+    color: var(--mute);
+    font-size: 10px;
+    display: flex;
+    justify-content: space-between;
+  }
+  .diff-line {
+    padding: 1px 10px;
+    white-space: pre;
+    display: flex;
+    gap: 10px;
+  }
+  .diff-line .ln { color: #475569; min-width: 24px; text-align: right; user-select: none; }
+  .diff-add { background: rgba(74, 222, 128, 0.09); color: #86EFAC; }
+  .diff-del { background: rgba(248, 113, 113, 0.09); color: #FCA5A5; }
+  .diff-null {
+    background-image: repeating-linear-gradient(
+      -45deg,
+      rgba(100, 116, 139, 0.14),
+      rgba(100, 116, 139, 0.14) 5px,
+      rgba(11, 18, 32, 0.5) 5px,
+      rgba(11, 18, 32, 0.5) 10px
+    );
+    color: #CBD5E1;
+  }
+  .diff-ctx { color: #94A3B8; }
+  .artifact-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 10px;
+    flex-wrap: wrap;
+  }
+  .backup-note {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--mute);
+  }
+
+  /* Compact table inside artifact & arbitrage */
+  .data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+  }
+  .data-table th {
+    text-align: left;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--mute);
+    padding: 7px 8px;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel-alt);
+    white-space: nowrap;
+  }
+  .data-table td {
+    padding: 7px 8px;
+    border-bottom: 1px solid rgba(36, 55, 84, 0.65);
+    vertical-align: middle;
+  }
+  .data-table tr:last-child td { border-bottom: 0; }
+  .data-table .num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  /* ==================== OVERLAYS (MODE A / B) ==================== */
+  .overlay-layout {
+    display: grid;
+    grid-template-columns: 1fr 310px;
+    gap: 14px;
+    align-items: start;
+  }
+  .game-stage {
+    position: relative;
+    min-height: 460px;
+    background:
+      radial-gradient(circle at 20% 20%, rgba(212, 167, 44, 0.05), transparent 40%),
+      linear-gradient(180deg, #090F1B 0%, #070B14 100%);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 16px;
+    overflow: hidden;
+  }
+  .stage-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+  .stash-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    max-width: 680px;
+  }
+  .stash-slot {
+    position: relative;
+    aspect-ratio: 1 / 0.88;
+    background: #0D1626;
+    border: 1px solid #20314D;
+    border-radius: 5px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    cursor: pointer;
+    text-align: left;
+    color: var(--ink);
+    transition: border-color 120ms ease, background 120ms ease;
+  }
+  .stash-slot:hover { border-color: var(--line-bright); background: #111D31; }
+  .stash-slot.selected {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px rgba(212, 167, 44, 0.5);
+  }
+  .slot-rarity {
+    font-family: var(--mono);
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  .r-unique { color: #F59E0B; }
+  .r-currency { color: #F2D27A; }
+  .r-rare { color: #FDE047; }
+  .r-gem { color: #38BDF8; }
+  .slot-name { font-size: 11px; font-weight: 600; line-height: 1.25; }
+  .slot-icon {
+    width: 26px; height: 26px;
+    display: grid; place-items: center;
+    border-radius: 4px;
+    background: rgba(20, 34, 56, 0.85);
+    border: 1px solid var(--line);
+  }
+
+  /* Mode B Click-Through Price Pills — ZERO blur, ZERO animation */
+  .hud-pill {
+    position: absolute;
+    top: 6px; right: 6px;
+    padding: 1px 6px;
+    border-radius: 3px;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    background: #0B1220;
+    border: 1px solid var(--signal);
+    color: var(--ink);
+    pointer-events: none;
+    display: none;
+  }
+  .hud-on .hud-pill { display: inline-block; }
+  .hud-pill.stale { border-color: var(--stale); color: #FDE047; }
+  .hud-pill.lowliq { border-color: var(--lowliq); color: #FDBA74; }
+  .hud-pill.null {
+    border: 1px dashed var(--null);
+    color: #CBD5E1;
+  }
+
+  .hud-toast {
+    position: absolute;
+    top: 52px; right: 14px;
+    background: #0B1220;
+    border: 1px solid var(--accent);
+    border-left: 3px solid var(--accent);
+    padding: 7px 10px;
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--ink);
+    max-width: 260px;
+    pointer-events: none;
+    display: none;
+  }
+  .hud-on .hud-toast { display: block; }
+
+  /* Mode A overlay-card — ~280px compact, opaque, NO backdrop-filter */
+  .overlay-card {
+    background: #0E182A;
+    border: 1px solid var(--line-bright);
+    border-top: 2px solid var(--accent);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .oc-head {
+    padding: 10px 12px;
+    background: #09111F;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    justify-content: space-between;
+    align-items: start;
+    gap: 8px;
+  }
+  .oc-title { font-size: 13px; font-weight: 700; color: var(--ink); }
+  .oc-base { font-family: var(--mono); font-size: 10px; color: var(--mute); }
+  .oc-price-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .oc-curr {
+    padding: 7px 6px;
+    background: var(--panel-alt);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    text-align: center;
+  }
+  .oc-curr .val {
+    font-family: var(--mono);
+    font-size: 14px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+  }
+  .oc-curr.main .val { color: var(--accent); }
+  .oc-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 12px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--mute);
+    border-bottom: 1px solid var(--line);
+    gap: 6px;
+  }
+  .oc-affixes {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--line);
+    display: none;
+  }
+  .overlay-card.pinned .oc-affixes { display: block; }
+  .affix-line {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: #CBD5E1;
+    padding: 2px 0;
+  }
+  .oc-actions {
+    display: flex;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .oc-actions .btn { flex: 1; }
+  .oc-flags {
+    margin-top: 10px;
+    padding: 9px 11px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--panel-alt);
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--mute);
+    line-height: 1.6;
+  }
+
+  /* ==================== TIME MACHINE ==================== */
+  .tm-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .tm-chart-wrap {
+    background: var(--bg-deep);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 12px;
+  }
+  .tm-chart-wrap svg { width: 100%; height: auto; display: block; }
+  .tm-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 12px;
+  }
+  .stat-tile {
+    background: var(--panel-alt);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+  }
+  .stat-val {
+    font-family: var(--mono);
+    font-size: 18px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    margin-top: 3px;
+  }
+
+  /* ==================== ARBITRAGE ==================== */
+  .arb-grid {
+    display: grid;
+    grid-template-columns: 1fr 310px;
+    gap: 12px;
+    align-items: start;
+  }
+  .score-bar {
+    width: 68px;
+    height: 6px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    overflow: hidden;
+    display: inline-block;
+    vertical-align: middle;
+    margin-right: 6px;
+  }
+  .score-fill { height: 100%; background: var(--accent); }
+  .audit-kpi {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  /* Footer Telemetry Bar */
+  .telemetry-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 7px 16px;
+    background: var(--bg-deep);
+    border-top: 1px solid var(--line);
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--mute);
+    flex-wrap: wrap;
+  }
+  .telemetry-group { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .telemetry-group b { color: var(--ink); font-weight: 600; }
+
+  /* Responsive */
+  @media (max-width: 1120px) {
+    .cowork-grid { grid-template-columns: 1fr; }
+    .overlay-layout { grid-template-columns: 1fr; }
+    .arb-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 640px) {
+    .topbar { padding: 10px 12px; }
+    main { padding: 10px 12px; }
+    .subnav { padding: 0 8px; overflow-x: auto; }
+    .tabs { width: 100%; justify-content: space-between; gap: 0; }
+    .tab { padding: 10px 6px; font-size: 9.5px; letter-spacing: 0.04em; }
+    .budget-inline { display: none; }
+    .health-strip { width: 100%; justify-content: space-between; overflow-x: auto; }
+    .stash-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tm-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .diff-box { font-size: 10px; }
+    .data-table { display: block; overflow-x: auto; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- TOP INSTRUMENT BAR -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+          <path d="M12 2L20 12L12 22L4 12L12 2Z" stroke="#D4A72C" stroke-width="1.8"/>
+          <path d="M12 6.5L15.5 12L12 17.5L8.5 12L12 6.5Z" fill="#D4A72C" fill-opacity="0.25" stroke="#E8EEF8" stroke-width="1"/>
+          <circle cx="12" cy="12" r="1.6" fill="#4ADE80"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">Open Atlas</div>
+        <div class="brand-sub">TAURI V2 · RUST HARNESS · MOCKUP</div>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <div class="chip">
+        <span class="label">League</span>
+        <strong>Dawn of the Hunt</strong>
+        <span class="sep">|</span>
+        <span class="label">Char</span>
+        <strong>Svalinn · Lvl 78 Invoker</strong>
+      </div>
+
+      <div class="mode-switch" role="group" aria-label="LLM inference mode">
+        <button class="mode-btn active" id="btnModeLocal" data-mode="local" onclick="setLlmMode('local')">Local Qwen · $0</button>
+        <button class="mode-btn" id="btnModeCloud" data-mode="cloud" onclick="setLlmMode('cloud')">Cloud Credits · $4.82</button>
+      </div>
+
+      <div class="health-strip" title="Adapter Circuit Breaker Status">
+        <span class="health-item"><i class="dot dot-fresh"></i>poe.ninja 3m</span>
+        <span class="health-item"><i class="dot dot-fresh"></i>poe2scout 4m</span>
+        <span class="health-item"><i class="dot dot-stale"></i>GGG Exch 42m</span>
+        <span class="health-item"><i class="dot dot-null"></i>trade2 manual</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- SUB-NAVIGATION -->
+  <nav class="subnav" aria-label="Primary windows">
+    <div class="tabs">
+      <button class="tab active" data-tab="cowork" onclick="switchTab('cowork')">Cowork Studio</button>
+      <button class="tab" data-tab="overlays" onclick="switchTab('overlays')">Overlays A/B</button>
+      <button class="tab" data-tab="timemachine" onclick="switchTab('timemachine')">Time Machine</button>
+      <button class="tab" data-tab="arbitrage" onclick="switchTab('arbitrage')">Arbitrage</button>
+    </div>
+    <div class="budget-inline tabular">
+      <span>RAM <b id="telRam">142 MB</b></span>
+      <span>VRAM <b id="telVram" class="vram-warn">+6.2 GB (Qwen)</b></span>
+      <span>LATENCY <b id="telLat">1.8s / step</b></span>
+      <span>INTEGRITY <b style="color:var(--signal)">NULL != 0</b></span>
+    </div>
+  </nav>
+
+  <!-- MAIN CONTENT -->
+  <main>
+
+    <!-- ============ VIEW 1: COWORK STUDIO ============ -->
+    <section class="view active" id="view-cowork">
+      <div class="cowork-grid">
+
+        <!-- Left Pane: Workspace & Skills -->
+        <aside class="panel">
+          <div class="panel-head">
+            <span class="label">Workspace &amp; Skills</span>
+            <span class="badge badge-gold">3 Installed</span>
+          </div>
+          <div class="panel-body">
+            <div class="char-card">
+              <div class="char-row">
+                <strong style="font-size:12px;">Svalinn</strong>
+                <span class="mono" style="font-size:10px;color:var(--mute);">Lvl 78 · Act VI Cruel</span>
+              </div>
+              <div class="mono" style="font-size:10px;color:var(--accent);margin-top:2px;">Budget: 40 EX · 2.1 DIV</div>
+              <div class="res-grid tabular">
+                <div class="res-cell"><span>FIRE</span><b class="ok">75%</b></div>
+                <div class="res-cell"><span>COLD</span><b class="warn">51%</b></div>
+                <div class="res-cell"><span>LGHT</span><b class="ok">76%</b></div>
+                <div class="res-cell"><span>CHAO</span><b class="warn">-12%</b></div>
+              </div>
+            </div>
+
+            <div class="label" style="margin-top:8px;">SKILL.md Playbooks</div>
+            <div class="skill-list">
+              <button class="skill-item active" id="skill-filter" onclick="selectSkill('filter')">
+                <div class="skill-name"><span>filter-editor.md</span><span class="badge badge-fresh">max 4</span></div>
+                <div class="skill-desc">Stage, validate, diff &amp; backup .filter</div>
+              </button>
+              <button class="skill-item" id="skill-upgrade" onclick="selectSkill('upgrade')">
+                <div class="skill-name"><span>upgrade-budget.md</span><span class="badge badge-fresh">max 5</span></div>
+                <div class="skill-desc">Gap analysis + trade2 links inside budget</div>
+              </button>
+              <button class="skill-item" id="skill-audit" onclick="selectSkill('audit')">
+                <div class="skill-name"><span>campaign-audit.md</span><span class="badge badge-fresh">max 4</span></div>
+                <div class="skill-desc">Client.txt deaths, pacing &amp; HUD tips</div>
+              </button>
+            </div>
+
+            <div class="queue-box">
+              <div class="label" style="display:flex;justify-content:space-between;">
+                <span>From Overlay Mode A</span>
+                <span id="queueCount" style="color:var(--accent);">1 queued</span>
+              </div>
+              <div id="queueList" style="margin-top:4px;"></div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Center Pane: Agentic Harness Trace -->
+        <section class="panel">
+          <div class="panel-head">
+            <span class="label">Rust Agentic Harness Trace</span>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <span class="badge" id="harnessProviderBadge" style="background:rgba(249,115,22,0.14);color:#FDBA74;border-color:rgba(249,115,22,0.4);">LOCAL QWEN 14B</span>
+              <button class="btn btn-sm" onclick="replayTrace()">Replay Run</button>
+            </div>
+          </div>
+          <div class="prompt-bar">
+            <div class="prompt-text" id="missionPrompt">Highlight currency &gt; 5 EX, keep unknown-price uniques visible (never treat NULL as 0).</div>
+          </div>
+          <div class="panel-body">
+            <div class="step-progress">
+              <span class="label">Steps</span>
+              <div class="progress-track"><div class="progress-fill" id="traceProgressFill"></div></div>
+              <span class="mono tabular" id="traceStepCounter" style="font-size:11px;color:var(--accent);font-weight:700;">4 / 4</span>
+            </div>
+            <div class="trace-list" id="traceList"></div>
+          </div>
+        </section>
+
+        <!-- Right Pane: Actionable Artifact -->
+        <section class="panel">
+          <div class="panel-head">
+            <span class="label" id="artifactTitle">Artifact · FilterDiffArtifact</span>
+            <span class="badge badge-gold" id="artifactStatus">Validated</span>
+          </div>
+          <div class="panel-body" id="artifactBody"></div>
+        </section>
+
+      </div>
+    </section>
+
+    <!-- ============ VIEW 2: OVERLAYS A/B ============ -->
+    <section class="view" id="view-overlays">
+      <div class="overlay-layout">
+        <div class="game-stage hud-on" id="gameStage">
+          <div class="stage-bar">
+            <div>
+              <div class="label">Simulated PoE 2 Stash &amp; Inventory (WGC passive region)</div>
+              <div style="font-size:11px;color:var(--mute);">Click any item to inspect in Mode A (<span class="mono">overlay-card</span>). Toggle Mode B pills on/off.</div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button class="btn btn-sm" id="btnToggleHud" onclick="toggleHud()">Mode B HUD: ON</button>
+            </div>
+          </div>
+
+          <div class="hud-toast">
+            <span style="color:var(--accent);font-weight:700;">PASSIVE · </span>
+            Act VI Chaos resistance warning (-12%). Click-through active.
+          </div>
+
+          <div class="stash-grid" id="stashGrid"></div>
+
+          <div style="margin-top:18px;display:flex;gap:14px;flex-wrap:wrap;font-family:var(--mono);font-size:10px;color:var(--mute);">
+            <span><i class="dot dot-fresh"></i> Fresh (&lt;10m)</span>
+            <span><i class="dot dot-stale"></i> Stale (&gt;30m)</span>
+            <span><i class="dot dot-lowliq"></i> Low liquidity (n&lt;5)</span>
+            <span><span class="badge badge-null">— NULL</span> Missing / excluded</span>
+          </div>
+        </div>
+
+        <!-- Mode A overlay-card (~280px compact, opaque, zero blur) -->
+        <div>
+          <div class="label" style="margin-bottom:6px;display:flex;justify-content:space-between;">
+            <span>Mode A · overlay-card</span>
+            <span style="color:var(--signal);">6.4 ms cache</span>
+          </div>
+          <div class="overlay-card pinned" id="overlayCard">
+            <div class="oc-head">
+              <div>
+                <div class="oc-title" id="ocTitle">Divine Orb</div>
+                <div class="oc-base" id="ocBase">Stackable Currency · ilvl —</div>
+              </div>
+              <span class="badge badge-fresh" id="ocBadge">FRESH 3m</span>
+            </div>
+            <div class="oc-price-grid">
+              <div class="oc-curr main">
+                <div class="label">EX</div>
+                <div class="val" id="ocEx">118.4</div>
+              </div>
+              <div class="oc-curr">
+                <div class="label">CH</div>
+                <div class="val" id="ocCh">24.8</div>
+              </div>
+              <div class="oc-curr">
+                <div class="label">DIV</div>
+                <div class="val" id="ocDiv">1.00</div>
+              </div>
+            </div>
+            <div class="oc-meta tabular">
+              <span id="ocDelta">24h: +4.2%</span>
+              <span id="ocSample">n=412</span>
+              <span id="ocSource">poe.ninja</span>
+            </div>
+            <div class="oc-affixes" id="ocAffixes"></div>
+            <div class="oc-actions">
+              <button class="btn btn-sm" id="btnPinCard" onclick="togglePin()">Unpin</button>
+              <button class="btn btn-primary btn-sm" onclick="sendCurrentItemToCowork()">Send to Cowork</button>
+            </div>
+          </div>
+
+          <div class="oc-flags">
+            <div><strong style="color:var(--ink);">Win32 flags:</strong> WS_EX_NOACTIVATE · WS_EX_TOOLWINDOW</div>
+            <div><strong style="color:var(--ink);">Mode B flags:</strong> + WS_EX_TRANSPARENT (click-through)</div>
+            <div><strong style="color:var(--ink);">GPU cost:</strong> No backdrop blur · No animations</div>
+            <div><strong style="color:var(--ink);">ToS guard:</strong> 1 human action = 1 query · Read-only</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ VIEW 3: TIME MACHINE ============ -->
+    <section class="view" id="view-timemachine">
+      <div class="panel">
+        <div class="panel-head">
+          <span class="label">Time Machine · Robust Median + MAD (Real NULL Gaps)</span>
+          <span class="badge badge-null">Hatched = No Samples (NULL)</span>
+        </div>
+        <div class="panel-body">
+          <div class="tm-toolbar">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;" id="tmItemBtns">
+              <button class="btn btn-sm btn-primary" onclick="setTmItem('divine', this)">Divine Orb</button>
+              <button class="btn btn-sm" onclick="setTmItem('astramentis', this)">Astramentis</button>
+              <button class="btn btn-sm" onclick="setTmItem('kaom', this)">Kaom's Heart (NULL gap)</button>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <div class="mode-switch">
+                <button class="mode-btn active" data-unit="EX" onclick="setTmUnit('EX')">EX</button>
+                <button class="mode-btn" data-unit="CH" onclick="setTmUnit('CH')">CH</button>
+                <button class="mode-btn" data-unit="DIV" onclick="setTmUnit('DIV')">DIV</button>
+              </div>
+              <button class="btn btn-sm" id="btnMadToggle" onclick="toggleMad()">MAD Band: ON</button>
+            </div>
+          </div>
+
+          <div class="tm-chart-wrap">
+            <svg id="tmSvg" viewBox="0 0 920 280" role="img" aria-label="Historical price chart showing real NULL gaps"></svg>
+          </div>
+
+          <div class="tm-stats" id="tmStats"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ VIEW 4: ARBITRAGE ============ -->
+    <section class="view" id="view-arbitrage">
+      <div class="arb-grid">
+        <div class="panel">
+          <div class="panel-head">
+            <span class="label">Arbitrage Engine · Post Gold-Fee &amp; Anti-Price-Fixing</span>
+            <span class="badge badge-fresh">Fresh Legs Only</span>
+          </div>
+          <div class="panel-body" style="padding:0;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Route</th>
+                  <th>Type</th>
+                  <th class="num">Gross</th>
+                  <th class="num">Gold Fee</th>
+                  <th class="num">Net %</th>
+                  <th>Score</th>
+                  <th>State</th>
+                </tr>
+              </thead>
+              <tbody id="arbBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <aside class="panel">
+          <div class="panel-head">
+            <span class="label">Signal Audit (T+1h → T+24h)</span>
+            <span class="badge badge-gold">No Survival Bias</span>
+          </div>
+          <div class="panel-body">
+            <div class="audit-kpi">
+              <div class="stat-tile">
+                <div class="label">Win Rate</div>
+                <div class="stat-val" style="color:var(--signal);">63.4%</div>
+              </div>
+              <div class="stat-tile">
+                <div class="label">Median Net</div>
+                <div class="stat-val" style="color:var(--accent);">+3.8%</div>
+              </div>
+              <div class="stat-tile">
+                <div class="label">Unverifiable</div>
+                <div class="stat-val" style="color:#CBD5E1;">11.2%</div>
+              </div>
+              <div class="stat-tile">
+                <div class="label">Audited (7d)</div>
+                <div class="stat-val">142</div>
+              </div>
+            </div>
+            <div style="font-size:11px;color:var(--mute);line-height:1.5;">
+              Illiquid checkpoints are persisted as <span class="mono" style="color:var(--ink);">NULL</span> — never counted as <span class="mono">0%</span>. Any route containing a <span class="badge badge-stale">Stale</span> or <span class="badge badge-null">NULL</span> leg is automatically rejected before scoring.
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- FOOTER TELEMETRY -->
+  <footer class="telemetry-bar tabular">
+    <div class="telemetry-group">
+      <span>TRAY <b>31 MB RAM</b></span>
+      <span>SQLITE WAL <b>Batch 10s</b></span>
+      <span>TOKEN BUCKET <b style="color:var(--signal);">64% / 80% cap</b></span>
+      <span>MODE B CYCLE <b>118 ms (P95)</b></span>
+    </div>
+    <div class="telemetry-group">
+      <span id="footerModeText">PROVIDER: <b style="color:var(--lowliq);">localhost:11434/v1 (Qwen 14B)</b></span>
+      <span style="color:var(--accent);">MOCKUP · SIMULATED DATA</span>
+    </div>
+  </footer>
+</div>
+
+<script>
+const ITEMS = [
+  {
+    id: 'divine',
+    name: 'Divine Orb',
+    base: 'Stackable Currency · ilvl —',
+    rarity: 'currency',
+    rLabel: 'Currency',
+    ex: 118.4, ch: 24.8, div: 1.00,
+    delta: '+4.2%',
+    n: 412,
+    source: 'poe.ninja',
+    status: 'fresh',
+    age: '3m',
+    pill: '118.4 EX',
+    affixes: ['Modifies the values of explicit modifiers on an item', 'P25: 116.0 EX · Median: 118.4 EX · P75: 121.2 EX']
+  },
+  {
+    id: 'astramentis',
+    name: 'Astramentis',
+    base: 'Stellar Amulet · ilvl 81',
+    rarity: 'unique',
+    rLabel: 'Unique',
+    ex: 2480, ch: 519, div: 20.9,
+    delta: '-1.6%',
+    n: 19,
+    source: 'poe2scout',
+    status: 'fresh',
+    age: '4m',
+    pill: '20.9 DIV',
+    affixes: ['+14 to all Attributes (implicit)', '+88 to all Attributes', 'P25: 19.8 DIV · Median: 20.9 DIV · P75: 22.1 DIV']
+  },
+  {
+    id: 'ring-rare',
+    name: 'Woe Band',
+    base: 'Sapphire Ring · ilvl 79',
+    rarity: 'rare',
+    rLabel: 'Rare',
+    ex: 18.0, ch: 3.77, div: 0.15,
+    delta: '+9.1%',
+    n: 6,
+    source: 'GGG Exch',
+    status: 'stale',
+    age: '42m',
+    pill: '18 EX?',
+    affixes: ['+28% to Cold Resistance (implicit)', '+64 to maximum Life', '+31% to Chaos Resistance', 'Note: Cached snapshot older than 30m']
+  },
+  {
+    id: 'kaom',
+    name: "Kaom's Heart",
+    base: 'Conqueror Plate · ilvl 82',
+    rarity: 'unique',
+    rLabel: 'Unique',
+    ex: null, ch: null, div: null,
+    delta: '—',
+    n: 0,
+    source: 'poe2scout',
+    status: 'null',
+    age: '—',
+    pill: '— NULL',
+    affixes: ['+1000 to maximum Life', 'No Socketed Gems', 'UNAVAILABLE_NULL: 0 verified listings in last 4h']
+  },
+  {
+    id: 'exalted',
+    name: 'Exalted Orb',
+    base: 'Stackable Currency · ilvl —',
+    rarity: 'currency',
+    rLabel: 'Currency',
+    ex: 1.0, ch: 0.21, div: 0.008,
+    delta: '+0.4%',
+    n: 1840,
+    source: 'poe.ninja',
+    status: 'fresh',
+    age: '2m',
+    pill: '1.0 EX',
+    affixes: ['Augments a Rare item with a new random modifier', 'Primary reference unit for Dawn of the Hunt']
+  },
+  {
+    id: 'gem-20',
+    name: 'Ice Strike (20/20)',
+    base: 'Uncut Skill Gem · Lvl 20',
+    rarity: 'gem',
+    rLabel: 'Skill Gem',
+    ex: 64.0, ch: 13.4, div: 0.54,
+    delta: '+11.8%',
+    n: 2,
+    source: 'poe2scout',
+    status: 'lowliq',
+    age: '9m',
+    pill: '64 EX!',
+    affixes: ['Quality +20%', 'LOW_LIQUIDITY (n=2): Excluded from Arbitrage Engine']
+  },
+  {
+    id: 'chaos',
+    name: 'Chaos Orb',
+    base: 'Stackable Currency · ilvl —',
+    rarity: 'currency',
+    rLabel: 'Currency',
+    ex: 4.78, ch: 1.0, div: 0.04,
+    delta: '-0.9%',
+    n: 920,
+    source: 'poe.ninja',
+    status: 'fresh',
+    age: '3m',
+    pill: '4.78 EX',
+    affixes: ['Removes a random modifier and adds a new one', 'Cross-rate verified via CurrencyRateSnapshot']
+  },
+  {
+    id: 'wand-null',
+    name: 'Oblivion Spine',
+    base: 'Attuned Wand · ilvl 80',
+    rarity: 'rare',
+    rLabel: 'Rare',
+    ex: null, ch: null, div: null,
+    delta: '—',
+    n: 0,
+    source: 'trade2',
+    status: 'null',
+    age: 'manual',
+    pill: '— NULL',
+    affixes: ['+4 to Level of all Cold Spell Skills', '86% increased Spell Damage', 'Requires manual trade2 query (never scraped)']
+  }
+];
+
+const SKILLS = {
+  filter: {
+    prompt: 'Highlight currency > 5 EX, keep unknown-price uniques visible (never treat NULL as 0).',
+    artifactTitle: 'Artifact · FilterDiffArtifact',
+    steps: [
+      {
+        tool: 'filter_read_active',
+        dur: '14 ms',
+        badge: 'fresh',
+        badgeText: 'READ-ONLY',
+        summary: 'Loaded dawn_of_hunt_strict.filter (418 rules) into isolated staging buffer.',
+        json: '{"path":".../PoE2/dawn_of_hunt_strict.filter","sha256":"a9f1...4c02","rules":418}'
+      },
+      {
+        tool: 'market_price_bundle',
+        dur: '9 ms',
+        badge: 'null',
+        badgeText: 'NULL != 0',
+        summary: 'Fetched 42 currency & unique entries. 1 item returned UNAVAILABLE_NULL and was pinned visible.',
+        json: '{"ok":39,"stale":2,"low_liq":0,"unavailable_null":["Kaom\'s Heart"]}'
+      },
+      {
+        tool: 'filter_stage_and_validate',
+        dur: '31 ms',
+        badge: 'fresh',
+        badgeText: '0 ERRORS',
+        summary: 'Checked PoE 2 keywords, block balance, RGBA colors & rule shadowing before diff.',
+        json: '{"syntax_errors":0,"shadowed_rules":0,"null_guarded":1}'
+      },
+      {
+        tool: 'artifact_emit_diff',
+        dur: '6 ms',
+        badge: 'gold',
+        badgeText: 'STAGED',
+        summary: 'Emitted FilterDiffArtifact awaiting 1-click human approval with .bak rotation.',
+        json: '{"requires_hitl":true,"backup_target":"dawn_of_hunt_strict.20261226.bak"}'
+      }
+    ]
+  },
+  upgrade: {
+    prompt: '40 EX budget: close Cold & Chaos resistance gaps for Tier 10 maps without assuming NULL prices.',
+    artifactTitle: 'Artifact · UpgradePlanArtifact',
+    steps: [
+      {
+        tool: 'character_gap_analyzer',
+        dur: '11 ms',
+        badge: 'fresh',
+        badgeText: 'FRESH',
+        summary: 'Svalinn needs +24% Cold Res and +37% Chaos Res to meet T10 endgame threshold.',
+        json: '{"cold_gap":24,"chaos_gap":37,"fire_ok":true,"lightning_ok":true}'
+      },
+      {
+        tool: 'market_price_bundle',
+        dur: '16 ms',
+        badge: 'null',
+        badgeText: '1 NULL EXCL.',
+        summary: 'Evaluated 18 candidate bases. Oblivion Spine returned NULL and was excluded from sum.',
+        json: '{"budget_ex":40,"allocated_ex":32.5,"excluded_null":1}'
+      },
+      {
+        tool: 'trade2_link_builder',
+        dur: '4 ms',
+        badge: 'fresh',
+        badgeText: 'EXACT',
+        summary: 'Built 3 deterministic trade2 query URLs capped at 16 EX, 12 EX, and 4.5 EX.',
+        json: '{"links":3,"auto_trade":false,"tos_compliant":true}'
+      }
+    ]
+  },
+  audit: {
+    prompt: 'Summarize my last session from Client.txt and flag boss damage risks before Act VI final fight.',
+    artifactTitle: 'Artifact · CampaignAuditArtifact',
+    steps: [
+      {
+        tool: 'clientlog_session_summary',
+        dur: '8 ms',
+        badge: 'fresh',
+        badgeText: 'TAIL 4ms',
+        summary: 'Parsed 1,240 lines from Client.txt (read-only shared handle). 4 deaths in 3 zones.',
+        json: '{"zones":7,"deaths":4,"top_zone":"Drowned City (3 deaths)"}'
+      },
+      {
+        tool: 'character_gap_analyzer',
+        dur: '6 ms',
+        badge: 'lowliq',
+        badgeText: 'RISK HIGH',
+        summary: '3 of 4 deaths correlate with Chaos DoT ground effects while Chaos Res is -12%.',
+        json: '{"primary_risk":"chaos_dot","current_res":-12}'
+      },
+      {
+        tool: 'hud_note_enqueue',
+        dur: '3 ms',
+        badge: 'gold',
+        badgeText: 'MODE B READY',
+        summary: 'Queued 5-second passive reminder for overlay-hud on next zone entry.',
+        json: '{"ttl_sec":5,"click_through":true}'
+      }
+    ]
+  }
+};
+
+const TM_SERIES = {
+  divine: {
+    name: 'Divine Orb',
+    points: [108, 110, 112, 111, 114, 115, null, null, 117, 119, 118, 121, 120, 118.4],
+    mad: 2.1,
+    n: 412,
+    note: '2-hour poe.ninja outage plotted as true break, never 0.'
+  },
+  astramentis: {
+    name: 'Astramentis',
+    points: [2510, 2490, 2550, 2610, null, 2580, 2520, 2495, 2460, 2490, 2530, 2505, 2470, 2480],
+    mad: 48,
+    n: 19,
+    note: 'Low-sample window omitted cleanly; MAD ignores single spike.'
+  },
+  kaom: {
+    name: "Kaom's Heart",
+    points: [620, 615, null, null, null, null, null, 598, 604, null, null, null, null, null],
+    mad: null,
+    n: 0,
+    note: 'Current state is UNAVAILABLE_NULL. Line breaks truthfully.'
+  }
+};
+
+const ARB_ROUTES = [
+  { route: 'EX → CH → DIV → EX', type: 'Triangular', gross: '+5.4%', gold: '1,420 g', net: '+4.1%', score: 86, state: 'fresh', label: 'FRESH' },
+  { route: 'DIV → EX → CH → DIV', type: 'Triangular', gross: '+3.9%', gold: '1,180 g', net: '+2.6%', score: 71, state: 'fresh', label: 'FRESH' },
+  { route: 'EX ↔ CH (GGG vs Scout)', type: 'Direct', gross: '+2.2%', gold: '640 g', net: '+1.5%', score: 62, state: 'fresh', label: 'FRESH' },
+  { route: 'Ice Strike (20/20) flip', type: 'Direct', gross: '+14.0%', gold: '800 g', net: '—', score: 0, state: 'lowliq', label: 'EXCL. n=2' },
+  { route: 'Woe Band → DIV', type: 'Direct', gross: '—', gold: '—', net: '—', score: 0, state: 'stale', label: 'EXCL. STALE' },
+  { route: "Kaom's Heart → EX", type: 'Direct', gross: '—', gold: '—', net: '—', score: 0, state: 'null', label: 'EXCL. NULL' }
+];
+
+let state = {
+  llmMode: 'local',
+  activeSkill: 'filter',
+  filterApplied: false,
+  selectedItemId: 'divine',
+  hudOn: true,
+  pinned: true,
+  queuedItems: [{ name: 'Woe Band (Sapphire Ring)', note: '18 EX · STALE 42m' }],
+  tmItem: 'divine',
+  tmUnit: 'EX',
+  tmMad: true
+};
+
+const RATES = { EX: 1, CH: 0.209, DIV: 1 / 118.4 };
+
+function badgeClass(s) {
+  if (s === 'fresh') return 'badge-fresh';
+  if (s === 'stale') return 'badge-stale';
+  if (s === 'lowliq') return 'badge-lowliq';
+  if (s === 'gold') return 'badge-gold';
+  return 'badge-null';
+}
+
+function switchTab(id) {
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + id));
+  if (id === 'timemachine') renderTm();
+}
+
+function setLlmMode(mode) {
+  state.llmMode = mode;
+  document.getElementById('btnModeLocal').classList.toggle('active', mode === 'local');
+  document.getElementById('btnModeCloud').classList.toggle('active', mode === 'cloud');
+
+  const isCloud = mode === 'cloud';
+  document.getElementById('telRam').textContent = isCloud ? '128 MB' : '142 MB';
+  const vram = document.getElementById('telVram');
+  vram.textContent = isCloud ? '0 MB (Game Safe)' : '+6.2 GB (Qwen)';
+  vram.className = isCloud ? 'vram-ok' : 'vram-warn';
+  document.getElementById('telLat').textContent = isCloud ? '0.6s TTFB' : '1.8s / step';
+
+  const provBadge = document.getElementById('harnessProviderBadge');
+  provBadge.textContent = isCloud ? 'CLOUD GATEWAY · 0 VRAM' : 'LOCAL QWEN 14B';
+  provBadge.style.color = isCloud ? '#86EFAC' : '#FDBA74';
+  provBadge.style.borderColor = isCloud ? 'rgba(74,222,128,0.45)' : 'rgba(249,115,22,0.4)';
+  provBadge.style.background = isCloud ? 'rgba(74,222,128,0.12)' : 'rgba(249,115,22,0.14)';
+
+  document.getElementById('footerModeText').innerHTML = isCloud
+    ? 'PROVIDER: <b style="color:var(--signal);">Cloud Credits Gateway (stateless · $4.82)</b>'
+    : 'PROVIDER: <b style="color:var(--lowliq);">localhost:11434/v1 (Qwen 14B)</b>';
+}
+
+function renderQueue() {
+  document.getElementById('queueCount').textContent = state.queuedItems.length + ' queued';
+  document.getElementById('queueList').innerHTML = state.queuedItems.map(q =>
+    `<div class="queue-item"><span>${q.name}</span><span class="mono" style="font-size:9.5px;color:var(--mute);">${q.note}</span></div>`
+  ).join('');
+}
+
+function selectSkill(skillId) {
+  state.activeSkill = skillId;
+  document.querySelectorAll('.skill-item').forEach(el => el.classList.remove('active'));
+  document.getElementById('skill-' + skillId).classList.add('active');
+  renderCowork(false);
+}
+
+function renderCowork(animate) {
+  const skill = SKILLS[state.activeSkill];
+  document.getElementById('missionPrompt').textContent = skill.prompt;
+  document.getElementById('artifactTitle').textContent = skill.artifactTitle;
+
+  const list = document.getElementById('traceList');
+  list.innerHTML = skill.steps.map((st, idx) => `
+    <div class="trace-step ${st.badge === 'null' ? 'has-null' : ''} ${animate ? 'pending' : ''}" id="tstep-${idx}">
+      <div class="trace-head">
+        <span class="trace-tool">${idx + 1}. ${st.tool}</span>
+        <div class="trace-meta">
+          <span class="badge ${badgeClass(st.badge)}">${st.badgeText}</span>
+          <span class="tabular">${st.dur}</span>
+        </div>
+      </div>
+      <div class="trace-summary">${st.summary}</div>
+      <div class="trace-json">${st.json}</div>
+    </div>
+  `).join('');
+
+  const total = skill.steps.length;
+  if (!animate) {
+    document.getElementById('traceProgressFill').style.width = '100%';
+    document.getElementById('traceStepCounter').textContent = `${total} / ${total}`;
+  } else {
+    document.getElementById('traceProgressFill').style.width = '0%';
+    document.getElementById('traceStepCounter').textContent = `0 / ${total}`;
+    skill.steps.forEach((_, idx) => {
+      setTimeout(() => {
+        const el = document.getElementById('tstep-' + idx);
+        if (el) el.classList.remove('pending');
+        const pct = Math.round(((idx + 1) / total) * 100);
+        document.getElementById('traceProgressFill').style.width = pct + '%';
+        document.getElementById('traceStepCounter').textContent = `${idx + 1} / ${total}`;
+      }, 180 * (idx + 1));
+    });
+  }
+
+  renderArtifact();
+}
+
+function replayTrace() { renderCowork(true); }
+
+function renderArtifact() {
+  const body = document.getElementById('artifactBody');
+  const statusBadge = document.getElementById('artifactStatus');
+
+  if (state.activeSkill === 'filter') {
+    statusBadge.textContent = state.filterApplied ? 'Applied (.bak)' : 'Validated';
+    statusBadge.className = 'badge ' + (state.filterApplied ? 'badge-fresh' : 'badge-gold');
+    body.innerHTML = `
+      <div class="validation-banner ${state.filterApplied ? 'applied' : ''}">
+        <span>${state.filterApplied
+          ? 'ATOMIC COMMIT COMPLETE · Original saved to .bak'
+          : '0 syntax errors · 0 shadowed · 1 NULL-safe guard'}</span>
+        <span>PoE 2 v0.2</span>
+      </div>
+      <div class="diff-box">
+        <div class="diff-file"><span>dawn_of_hunt_strict.filter</span><span>+6 / -3</span></div>
+        <div class="diff-line diff-ctx"><span class="ln">112</span><span>Show</span></div>
+        <div class="diff-line diff-del"><span class="ln">113</span><span>-   BaseType == "Exalted Orb" "Chaos Orb"</span></div>
+        <div class="diff-line diff-add"><span class="ln">113</span><span>+   BaseType == "Divine Orb" # 118.4 EX (FRESH)</span></div>
+        <div class="diff-line diff-add"><span class="ln">114</span><span>+   SetBorderColor 212 167 44 255</span></div>
+        <div class="diff-line diff-add"><span class="ln">115</span><span>+   SetFontSize 44</span></div>
+        <div class="diff-line diff-ctx"><span class="ln">116</span><span></span></div>
+        <div class="diff-line diff-null"><span class="ln">117</span><span>!   # NULL != 0 GUARD: Kaom's Heart kept visible</span></div>
+        <div class="diff-line diff-add"><span class="ln">118</span><span>+   Show</span></div>
+        <div class="diff-line diff-add"><span class="ln">119</span><span>+   Rarity Unique</span></div>
+        <div class="diff-line diff-add"><span class="ln">120</span><span>+   BaseType == "Conqueror Plate" # UNAVAILABLE_NULL</span></div>
+      </div>
+      <div class="artifact-actions">
+        <span class="backup-note">${state.filterApplied
+          ? 'Backup: .20261226.bak'
+          : 'Staging only · live untouched'}</span>
+        <button class="btn ${state.filterApplied ? 'btn-applied' : 'btn-primary'}" id="btnApplyFilter" onclick="applyFilter()">
+          ${state.filterApplied ? 'Applied · .bak saved' : 'Apply with .bak Backup'}
+        </button>
+      </div>
+    `;
+  } else if (state.activeSkill === 'upgrade') {
+    statusBadge.textContent = '32.5 / 40 EX';
+    statusBadge.className = 'badge badge-gold';
+    body.innerHTML = `
+      <div class="validation-banner"><span>Budget verified · 1 NULL item excluded from total</span><span>3 links</span></div>
+      <table class="data-table">
+        <thead><tr><th>Slot / Item</th><th class="num">Est.</th><th>Gain</th><th>Link</th></tr></thead>
+        <tbody>
+          <tr><td><b>Sapphire Ring</b><br><span class="mono" style="font-size:9.5px;color:var(--mute);">+32% Cold / +24% Chaos</span></td><td class="num">16.0 EX</td><td><span class="badge badge-fresh">FRESH</span></td><td><span class="mono" style="color:var(--accent);">trade2 ↗</span></td></tr>
+          <tr><td><b>Amethyst Belt</b><br><span class="mono" style="font-size:9.5px;color:var(--mute);">+22% Chaos / +78 Life</span></td><td class="num">12.0 EX</td><td><span class="badge badge-fresh">FRESH</span></td><td><span class="mono" style="color:var(--accent);">trade2 ↗</span></td></tr>
+          <tr><td><b>Cold Res Jewel</b><br><span class="mono" style="font-size:9.5px;color:var(--mute);">+12% All Ele Res</span></td><td class="num">4.5 EX</td><td><span class="badge badge-stale">STALE</span></td><td><span class="mono" style="color:var(--accent);">trade2 ↗</span></td></tr>
+          <tr class="null-hatch"><td><b>Oblivion Spine</b><br><span class="mono" style="font-size:9.5px;">Excluded from sum</span></td><td class="num">—</td><td><span class="badge badge-null">NULL</span></td><td><span class="mono">manual</span></td></tr>
+        </tbody>
+      </table>
+      <div class="artifact-actions">
+        <span class="backup-note">No auto-whisper · opens official trade2 only</span>
+        <button class="btn btn-sm" onclick="selectSkill('filter')">Back to Filter Diff</button>
+      </div>
+    `;
+  } else {
+    statusBadge.textContent = '4 Deaths';
+    statusBadge.className = 'badge badge-lowliq';
+    body.innerHTML = `
+      <div class="validation-banner" style="border-color:rgba(249,115,22,0.45);background:rgba(249,115,22,0.1);color:#FDBA74;">
+        <span>Client.txt read-only tail · 1,240 lines parsed</span><span>Act VI</span>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;font-size:11.5px;">
+        <div class="trace-step has-null"><strong>Drowned City (3 deaths)</strong><br><span style="color:var(--mute);">Chaos DoT spikes detected. Current Chaos Res: <b style="color:var(--lowliq);">-12%</b>.</span></div>
+        <div class="trace-step"><strong>Leveling Pace</strong><br><span style="color:var(--mute);">Avg 14.2 min / zone (baseline: 16.5 min). Strong clear speed.</span></div>
+        <div class="trace-step running"><strong>HUD Reminder Queued</strong><br><span style="color:var(--mute);">5-second passive toast active in Mode B overlay.</span></div>
+      </div>
+      <div class="artifact-actions">
+        <span class="backup-note">Source: Client.txt (shared read handle)</span>
+        <button class="btn btn-primary btn-sm" onclick="switchTab('overlays')">Preview Mode B HUD</button>
+      </div>
+    `;
+  }
+}
+
+function applyFilter() {
+  if (state.filterApplied) return;
+  state.filterApplied = true;
+  renderArtifact();
+}
+
+/* Overlays */
+function renderStash() {
+  const grid = document.getElementById('stashGrid');
+  grid.innerHTML = ITEMS.map(it => {
+    const color = it.rarity === 'currency' ? '#F2D27A' : it.rarity === 'unique' ? '#F59E0B' : it.rarity === 'gem' ? '#38BDF8' : '#FDE047';
+    return `
+      <button class="stash-slot ${state.selectedItemId === it.id ? 'selected' : ''}" onclick="inspectItem('${it.id}')">
+        <span class="hud-pill ${it.status}">${it.pill}</span>
+        <div class="slot-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+            <path d="M12 3L20 12L12 21L4 12L12 3Z" fill="${color}" fill-opacity="0.22" stroke="${color}" stroke-width="1.8"/>
+          </svg>
+        </div>
+        <div>
+          <div class="slot-rarity r-${it.rarity}">${it.rLabel}</div>
+          <div class="slot-name">${it.name}</div>
+        </div>
+      </button>
+    `;
+  }).join('');
+}
+
+function inspectItem(id) {
+  state.selectedItemId = id;
+  renderStash();
+  const it = ITEMS.find(x => x.id === id);
+  document.getElementById('ocTitle').textContent = it.name;
+  document.getElementById('ocBase').textContent = it.base;
+
+  const badge = document.getElementById('ocBadge');
+  badge.className = 'badge ' + badgeClass(it.status);
+  badge.textContent = it.status === 'null' ? '— NULL' : `${it.status.toUpperCase()} ${it.age}`;
+
+  document.getElementById('ocEx').textContent = it.ex === null ? '—' : it.ex;
+  document.getElementById('ocCh').textContent = it.ch === null ? '—' : it.ch;
+  document.getElementById('ocDiv').textContent = it.div === null ? '—' : it.div;
+  document.getElementById('ocDelta').textContent = '24h: ' + it.delta;
+  document.getElementById('ocSample').textContent = 'n=' + it.n;
+  document.getElementById('ocSource').textContent = it.source;
+  document.getElementById('ocAffixes').innerHTML = it.affixes.map(a => `<div class="affix-line">· ${a}</div>`).join('');
+}
+
+function toggleHud() {
+  state.hudOn = !state.hudOn;
+  document.getElementById('gameStage').classList.toggle('hud-on', state.hudOn);
+  document.getElementById('btnToggleHud').textContent = 'Mode B HUD: ' + (state.hudOn ? 'ON' : 'OFF');
+}
+
+function togglePin() {
+  state.pinned = !state.pinned;
+  document.getElementById('overlayCard').classList.toggle('pinned', state.pinned);
+  document.getElementById('btnPinCard').textContent = state.pinned ? 'Unpin' : 'Pin';
+}
+
+function sendCurrentItemToCowork() {
+  const it = ITEMS.find(x => x.id === state.selectedItemId);
+  const priceNote = it.ex === null ? 'UNAVAILABLE_NULL' : `${it.ex} EX · ${it.status.toUpperCase()}`;
+  state.queuedItems.unshift({ name: it.name, note: priceNote });
+  if (state.queuedItems.length > 3) state.queuedItems.pop();
+  state.filterApplied = false;
+  state.activeSkill = 'filter';
+  renderQueue();
+  document.querySelectorAll('.skill-item').forEach(el => el.classList.remove('active'));
+  document.getElementById('skill-filter').classList.add('active');
+  switchTab('cowork');
+  renderCowork(true);
+}
+
+/* Time Machine SVG */
+function setTmItem(id, btn) {
+  state.tmItem = id;
+  document.querySelectorAll('#tmItemBtns .btn').forEach(b => b.classList.remove('btn-primary'));
+  btn.classList.add('btn-primary');
+  renderTm();
+}
+
+function setTmUnit(unit) {
+  state.tmUnit = unit;
+  document.querySelectorAll('#view-timemachine .mode-btn').forEach(b => b.classList.toggle('active', b.dataset.unit === unit));
+  renderTm();
+}
+
+function toggleMad() {
+  state.tmMad = !state.tmMad;
+  document.getElementById('btnMadToggle').textContent = 'MAD Band: ' + (state.tmMad ? 'ON' : 'OFF');
+  renderTm();
+}
+
+function renderTm() {
+  const raw = TM_SERIES[state.tmItem];
+  const factor = RATES[state.tmUnit];
+  const pts = raw.points.map(v => v === null ? null : v * factor);
+  const valid = pts.filter(v => v !== null);
+  const minV = Math.min(...valid) * 0.94;
+  const maxV = Math.max(...valid) * 1.06;
+  const W = 920, H = 280, padL = 62, padR = 24, padT = 26, padB = 34;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+
+  const xOf = i => padL + (i / (pts.length - 1)) * plotW;
+  const yOf = v => padT + (1 - (v - minV) / (maxV - minV || 1)) * plotH;
+
+  let out = `
+    <defs>
+      <pattern id="nullHatch" width="8" height="8" patternTransform="rotate(45)" patternUnits="userSpaceOnUse">
+        <line x1="0" y1="0" x2="0" y2="8" stroke="rgba(148,163,184,0.28)" stroke-width="3" />
+      </pattern>
+    </defs>
+  `;
+
+  // Horizontal grid lines
+  for (let g = 0; g <= 4; g++) {
+    const val = minV + (maxV - minV) * (g / 4);
+    const y = yOf(val);
+    out += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#1E2F49" stroke-width="1"/>`;
+    out += `<text x="${padL - 8}" y="${y + 4}" fill="#8FA3BF" font-size="10" font-family="ui-monospace, monospace" text-anchor="end">${val >= 100 ? val.toFixed(0) : val.toFixed(val < 1 ? 3 : 1)}</text>`;
+  }
+
+  // NULL gap vertical hatched regions
+  let inGap = false, gapStart = 0;
+  for (let i = 0; i <= pts.length; i++) {
+    const isNull = i < pts.length && pts[i] === null;
+    if (isNull && !inGap) { inGap = true; gapStart = i; }
+    if (!isNull && inGap) {
+      inGap = false;
+      const x1 = xOf(Math.max(0, gapStart - 0.35));
+      const x2 = xOf(Math.min(pts.length - 1, i - 0.65));
+      out += `<rect x="${x1}" y="${padT}" width="${Math.max(18, x2 - x1)}" height="${plotH}" fill="url(#nullHatch)" stroke="rgba(148,163,184,0.4)" stroke-dasharray="3 3"/>`;
+      out += `<text x="${(x1 + Math.max(x1 + 18, x2)) / 2}" y="${padT + 14}" fill="#CBD5E1" font-size="9" font-family="ui-monospace, monospace" text-anchor="middle">NULL</text>`;
+    }
+  }
+
+  // Broken line segments (never bridges across NULL!)
+  let seg = [];
+  const flushSeg = () => {
+    if (seg.length === 0) return;
+    if (state.tmMad && raw.mad) {
+      const band = raw.mad * factor;
+      const top = seg.map(p => `${p.x.toFixed(1)},${yOf(p.v + band).toFixed(1)}`).join(' ');
+      const bot = [...seg].reverse().map(p => `${p.x.toFixed(1)},${yOf(p.v - band).toFixed(1)}`).join(' ');
+      out += `<polygon points="${top} ${bot}" fill="rgba(212,167,44,0.12)" stroke="none"/>`;
+    }
+    if (seg.length > 1) {
+      const d = seg.map((p, k) => `${k === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+      out += `<path d="${d}" fill="none" stroke="#D4A72C" stroke-width="2.4" stroke-linejoin="round"/>`;
+    }
+    seg.forEach(p => {
+      out += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.2" fill="#0B1220" stroke="#4ADE80" stroke-width="1.8"/>`;
+    });
+    seg = [];
+  };
+  pts.forEach((v, i) => {
+    if (v === null) flushSeg();
+    else seg.push({ x: xOf(i), y: yOf(v), v });
+  });
+  flushSeg();
+
+  // X axis labels
+  for (let i = 0; i < pts.length; i += 2) {
+    out += `<text x="${xOf(i)}" y="${H - 12}" fill="#8FA3BF" font-size="10" font-family="ui-monospace, monospace" text-anchor="middle">-${(pts.length - 1 - i)}h</text>`;
+  }
+
+  document.getElementById('tmSvg').innerHTML = out;
+
+  const latest = pts[pts.length - 1];
+  const nullCount = pts.filter(v => v === null).length;
+  document.getElementById('tmStats').innerHTML = `
+    <div class="stat-tile"><div class="label">Latest (${state.tmUnit})</div><div class="stat-val" style="color:${latest === null ? '#CBD5E1' : 'var(--accent)'};">${latest === null ? '— NULL' : latest.toFixed(latest < 1 ? 3 : 1)}</div></div>
+    <div class="stat-tile"><div class="label">MAD Band</div><div class="stat-val">${raw.mad === null ? '—' : '±' + (raw.mad * factor).toFixed(raw.mad * factor < 1 ? 3 : 1)}</div></div>
+    <div class="stat-tile"><div class="label">Sample Size</div><div class="stat-val">${raw.n}</div></div>
+    <div class="stat-tile"><div class="label">NULL Windows</div><div class="stat-val" style="color:#CBD5E1;">${nullCount} / ${pts.length}</div></div>
+  `;
+}
+
+/* Arbitrage */
+function renderArb() {
+  document.getElementById('arbBody').innerHTML = ARB_ROUTES.map(r => {
+    const excluded = r.score === 0;
+    return `
+      <tr class="${excluded ? 'null-hatch' : ''}">
+        <td class="mono" style="font-weight:600;">${r.route}</td>
+        <td style="color:var(--mute);">${r.type}</td>
+        <td class="num">${r.gross}</td>
+        <td class="num" style="color:var(--mute);">${r.gold}</td>
+        <td class="num" style="color:${excluded ? '#CBD5E1' : 'var(--signal)'};font-weight:700;">${r.net}</td>
+        <td style="white-space:nowrap;">
+          ${excluded ? '<span class="mono" style="color:#94A3B8;">—</span>'
+            : `<span class="score-bar"><span class="score-fill" style="width:${r.score}%"></span></span><span class="mono tabular">${r.score}</span>`}
+        </td>
+        <td><span class="badge ${badgeClass(r.state)}">${r.label}</span></td>
+      </tr>
+    `;
+  }).join('');
+}
+
+/* Init */
+renderQueue();
+renderCowork(false);
+renderStash();
+inspectItem('divine');
+renderArb();
+renderTm();
+</script>
+</body>
+</html>
