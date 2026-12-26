@@ -123,6 +123,7 @@
   }
 
   .seg-btn {
+    min-width: 44px;
     min-height: 44px;
     padding: 8px 12px;
     background: var(--surface);
@@ -419,12 +420,21 @@
   }
 
   /* Diff lines */
+  .filter-meta {
+    font-size: 12px;
+    color: var(--ink-soft);
+    margin-bottom: 10px;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
   .diff-box {
     border: 1px solid var(--line);
     background: var(--bg);
     font-size: 12px;
     max-height: 300px;
     overflow: auto;
+    overflow-wrap: anywhere;
   }
 
   .diff-line {
@@ -513,18 +523,24 @@
   }
 
   @media (max-width: 980px) {
+    .topbar {
+      padding: 12px 14px;
+      gap: 10px;
+    }
     .workspace {
       grid-template-columns: 1fr;
-      padding: 14px 14px 136px;
-      gap: 16px;
+      padding: 14px 14px 36px;
+      gap: 14px;
     }
     .nav-col {
       flex-direction: row;
       overflow-x: auto;
-      padding-bottom: 4px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--line);
     }
     .nav-btn {
       white-space: nowrap;
+      border: 1px solid var(--line);
       border-left: 1px solid var(--line);
       border-bottom: 2px solid transparent;
     }
@@ -534,6 +550,11 @@
     .guild-step {
       grid-template-columns: 1fr;
       gap: 4px;
+    }
+    .disclaimer {
+      position: static;
+      z-index: 3;
+      padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
     }
   }
 </style>
@@ -643,7 +664,7 @@
       <div class="view" id="view-filtro">
         <div class="panel">
           <div class="panel-title">La Fragua · Staging y Respaldo Atómico (.bak)</div>
-          <div id="filterMeta" style="font-size:12px; color:var(--ink-soft); margin-bottom:10px;"></div>
+          <div id="filterMeta" class="filter-meta"></div>
           <div class="diff-box" id="diffBox"></div>
           <div style="margin-top:12px; display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
             <button type="button" class="btn-primary" id="applyFilterBtn">Aplicar y guardar copia (.bak)</button>
@@ -963,7 +984,7 @@
           }
           seg = [];
           parts.push(`<rect x="${x - 16}" y="${pad}" width="32" height="${h - pad * 2}" fill="rgba(251,191,36,0.12)" stroke="var(--warn)" stroke-dasharray="3 3" />`);
-          parts.push(`<text x="${x}" y="${h / 2}" text-anchor="middle" fill="var(--warn)" font-size="11">NULL</text>`);
+          parts.push(`<text x="${x}" y="${h / 2}" text-anchor="middle" fill="var(--warn)" font-size="12">NULL</text>`);
         } else {
           const y = yFor(p.display_value);
           if (showMadBand && p.display_mad !== null && p.display_mad !== undefined) {
@@ -974,7 +995,7 @@
           seg.push(`${x.toFixed(1)},${y.toFixed(1)}`);
           parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="var(--accent-bright)" />`);
         }
-        parts.push(`<text x="${x.toFixed(1)}" y="${h - 6}" text-anchor="middle" fill="var(--ink-mute)" font-size="11">${p.timestamp}</text>`);
+        parts.push(`<text x="${x.toFixed(1)}" y="${h - 6}" text-anchor="middle" fill="var(--ink-mute)" font-size="12">${p.timestamp}</text>`);
       });
       if (seg.length > 1) {
         parts.push(`<polyline fill="none" stroke="var(--accent-bright)" stroke-width="2" points="${seg.join(" ")}" />`);
