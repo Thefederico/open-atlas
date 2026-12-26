@@ -1,1895 +1,1032 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="es">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Open Atlas — PoE 2 Instrument Panel Mockup</title>
+<title>Open Atlas</title>
 <style>
-  :root {
-    /* Visual World: Instrument Panel (100x ref looks) */
-    --bg: #0B1220;
-    --bg-deep: #070C16;
-    --panel: #142238;
-    --panel-alt: #101C2F;
-    --panel-raised: #192A44;
-    --line: #243754;
-    --line-bright: #334C72;
-    --ink: #E8EEF8;
-    --mute: #8FA3BF;
-    --accent: #D4A72C; /* Exalted Gold */
-    --accent-dim: #7A5F16;
-    --signal: #4ADE80; /* Fresh */
-    --stale: #EAB308;  /* Stale */
-    --lowliq: #F97316; /* Low liquidity */
-    --null: #64748B;   /* NULL / No data */
-    --danger: #F87171;
-    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    --radius: 6px;
-  }
+/* hallmark: v2.0.0 | theme: custom-ruby-terminal | genre: atmospheric | job: try | shape: two-column-companion | signature: ruby-dither-floor-and-wizard-portrait */
+/* critique: minimal obsidian workspace with one ruby accent, human Spanish copy, zero dashboard boxes, zero technical jargon, honest sin-datos gaps */
 
-  * { box-sizing: border-box; }
-  html, body {
-    margin: 0; padding: 0;
-    background: var(--bg);
-    color: var(--ink);
-    font-family: var(--sans);
-    font-size: 13px;
-    line-height: 1.45;
-    min-height: 100vh;
-    -webkit-font-smoothing: antialiased;
-  }
-  .tabular { font-variant-numeric: tabular-nums; }
-  .mono { font-family: var(--mono); }
-  .label {
-    font-family: var(--mono);
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.09em;
-    text-transform: uppercase;
-    color: var(--mute);
-  }
+:root {
+  --bg: #090809;
+  --surface: #110d0f;
+  --surface-hover: #181114;
+  --line: #2a181e;
+  --line-strong: #4a1e2a;
+  --ink: #f3eff0;
+  --ink-soft: #b8afb2;
+  --ink-mute: #7c7175;
+  --ruby: #e11d48;
+  --ruby-bright: #f43f5e;
+  --ruby-soft: #fda4af;
+  --ruby-dim: #5e1123;
+  --warn: #fbbf24;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --radius: 2px;
+  --measure: 1200px;
+}
 
-  /* Hatched NULL pattern — our deliberate broken rule for radical data honesty */
-  .null-hatch {
-    background-image: repeating-linear-gradient(
-      -45deg,
-      rgba(100, 116, 139, 0.14),
-      rgba(100, 116, 139, 0.14) 5px,
-      rgba(15, 23, 42, 0.35) 5px,
-      rgba(15, 23, 42, 0.35) 10px
-    );
-    border: 1px dashed rgba(148, 163, 184, 0.45) !important;
-    color: #CBD5E1;
-  }
+* {
+  box-sizing: border-box;
+}
 
-  /* App Shell */
-  .app {
-    display: flex;
-    flex-direction: column;
-    min-height: 100vh;
-  }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+}
 
-  /* Top Instrument Bar */
+body {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+/* Focus visible — instant, crisp ruby ring */
+button:focus-visible,
+input:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--ruby-bright);
+  outline-offset: 2px;
+}
+
+/* Top quiet header */
+.topbar {
+  width: 100%;
+  max-width: var(--measure);
+  margin: 0 auto;
+  padding: 22px 28px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.brand {
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.mode-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.mode-link {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 2px 0;
+  color: var(--ink-mute);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  cursor: pointer;
+  border-bottom: 1px solid transparent;
+  transition: color 140ms ease, border-color 140ms ease;
+}
+
+.mode-link:hover {
+  color: var(--ink);
+}
+
+.mode-link.active {
+  color: var(--ruby-bright);
+  border-bottom-color: var(--ruby);
+}
+
+.league-tag {
+  color: var(--ink-mute);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* Main two-column spacious workspace */
+.shell {
+  width: 100%;
+  max-width: var(--measure);
+  margin: 0 auto;
+  padding: 20px 28px 160px;
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 48px;
+  flex: 1;
+  position: relative;
+  z-index: 2;
+}
+
+/* Left minimal menu */
+.sidebar {
+  padding-top: 44px;
+}
+
+.nav-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.nav-btn {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 4px 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  color: var(--ink-mute);
+  cursor: pointer;
+  text-align: left;
+  transition: color 140ms ease;
+}
+
+.nav-btn:hover {
+  color: var(--ink);
+}
+
+.nav-btn.active {
+  color: var(--ruby-bright);
+}
+
+.sq {
+  width: 10px;
+  height: 10px;
+  background: var(--ruby-dim);
+  display: inline-block;
+  flex-shrink: 0;
+  transition: background 140ms ease;
+}
+
+.nav-btn.active .sq,
+.nav-btn:hover .sq {
+  background: var(--ruby-bright);
+}
+
+.sq-solid {
+  width: 10px;
+  height: 10px;
+  background: var(--ruby-bright);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.sq-null {
+  width: 10px;
+  height: 10px;
+  background: transparent;
+  border: 1px dashed var(--ink-mute);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+/* Center stage */
+.stage {
+  max-width: 720px;
+  min-width: 0;
+}
+
+/* Centered Wizard Portrait */
+.avatar-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 30px;
+}
+
+.avatar-frame {
+  width: 96px;
+  height: 96px;
+  border: 2px solid var(--ruby);
+  background: var(--bg);
+  padding: 2px;
+  overflow: hidden;
+  border-radius: var(--radius);
+}
+
+.avatar-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: pixelated;
+  display: block;
+}
+
+.avatar-name {
+  font-size: 13px;
+  color: var(--ruby-bright);
+}
+
+/* Views */
+.view {
+  display: none;
+}
+
+.view.active {
+  display: block;
+}
+
+/* Conversation stream */
+.user-line {
+  color: var(--ink-mute);
+  margin: 0 0 22px;
+  font-size: 14px;
+  overflow-wrap: break-word;
+}
+
+.tool-steps {
+  list-style: none;
+  margin: 0 0 22px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tool-step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ruby-bright);
+  font-size: 14px;
+}
+
+.tool-step.dim {
+  color: var(--ink-mute);
+}
+
+.tool-step .note {
+  color: var(--ink-mute);
+  font-size: 13px;
+}
+
+.reply-text {
+  color: var(--ink-soft);
+  font-size: 14.5px;
+  line-height: 1.7;
+  margin: 0 0 26px;
+  overflow-wrap: break-word;
+}
+
+.reply-text strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.reply-text .ruby-word {
+  color: var(--ruby-soft);
+}
+
+.action-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin: 18px 0 24px;
+}
+
+.btn {
+  appearance: none;
+  background: var(--surface);
+  border: 1px solid var(--ruby);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  padding: 8px 16px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.btn:hover {
+  background: var(--ruby-dim);
+}
+
+.btn-primary {
+  background: var(--ruby);
+  border-color: var(--ruby-bright);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.btn-primary:hover {
+  background: var(--ruby-bright);
+}
+
+.btn-quiet {
+  background: transparent;
+  border-color: var(--line-strong);
+  color: var(--ink-soft);
+}
+
+.btn-quiet:hover {
+  border-color: var(--ruby);
+  color: var(--ink);
+}
+
+.btn-done {
+  background: var(--surface);
+  border-color: var(--ruby);
+  color: var(--ruby-soft);
+  cursor: default;
+}
+
+/* Blinking block cursor */
+.cursor-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ruby-bright);
+  margin-top: 8px;
+}
+
+.cursor-block {
+  display: inline-block;
+  width: 9px;
+  height: 18px;
+  background: var(--ruby-bright);
+  animation: blink 1.1s steps(1, end) infinite;
+}
+
+@keyframes blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+/* Simple Filter Diff */
+.diff-list {
+  margin: 0 0 20px;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13.5px;
+  overflow-x: auto;
+}
+
+.diff-row {
+  padding: 2px 8px;
+  white-space: pre;
+}
+
+.diff-add {
+  color: var(--ruby-soft);
+  background: rgba(225, 29, 72, 0.11);
+}
+
+.diff-del {
+  color: var(--ink-mute);
+  text-decoration: line-through;
+}
+
+.diff-null {
+  color: var(--ink-soft);
+  border-left: 2px dashed var(--ink-mute);
+  padding-left: 10px;
+}
+
+/* Simple Upgrade List */
+.clean-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0 0 22px;
+  font-size: 13.5px;
+}
+
+.clean-table th {
+  text-align: left;
+  font-weight: 400;
+  color: var(--ink-mute);
+  padding: 10px 8px 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.clean-table td {
+  padding: 14px 8px 14px 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.clean-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.text-link {
+  color: var(--ruby-bright);
+  text-decoration: none;
+  border-bottom: 1px solid var(--ruby-dim);
+  background: none;
+  border-top: 0;
+  border-left: 0;
+  border-right: 0;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.text-link:hover {
+  border-bottom-color: var(--ruby-bright);
+}
+
+/* Simple Overlay Preview */
+.item-picks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 28px;
+  margin: 0 0 28px;
+}
+
+.item-pick {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  cursor: pointer;
+  text-align: left;
+  transition: color 140ms ease, border-color 140ms ease;
+}
+
+.item-pick:hover {
+  color: var(--ink);
+  border-bottom-color: var(--line-strong);
+}
+
+.item-pick.selected {
+  color: var(--ink);
+  border-bottom-color: var(--ruby-bright);
+}
+
+.item-pick .price {
+  color: var(--ruby-bright);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.item-pick .price.is-null {
+  color: var(--ink-mute);
+}
+
+.overlay-preview {
+  padding: 20px 0 8px;
+  border-top: 1px solid var(--ruby);
+}
+
+.overlay-price {
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  margin: 6px 0 4px;
+}
+
+.overlay-price.is-null {
+  color: var(--ink-mute);
+}
+
+.overlay-meta {
+  color: var(--ink-mute);
+  font-size: 13px;
+  margin-bottom: 16px;
+}
+
+/* Time Machine simple SVG chart */
+.chart-wrap {
+  margin: 12px 0 18px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.chart-wrap svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+/* Prompt bar */
+.prompt-wrap {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 52px;
+  z-index: 5;
+  display: flex;
+  justify-content: center;
+  padding: 0 24px;
+  pointer-events: none;
+}
+
+.prompt-form {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: rgba(9, 8, 9, 0.88);
+  border-bottom: 1px solid var(--ruby-dim);
+}
+
+.prompt-form:focus-within {
+  border-bottom-color: var(--ruby-bright);
+}
+
+.prompt-prefix {
+  color: var(--ruby-bright);
+  font-weight: 600;
+}
+
+.prompt-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  outline: none;
+}
+
+.prompt-input::placeholder {
+  color: var(--ink-mute);
+}
+
+/* Signature bottom ruby halftone dither */
+.dither-floor {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 150px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.dither-floor canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Responsive */
+@media (max-width: 780px) {
   .topbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 10px 16px;
-    background: var(--bg-deep);
-    border-bottom: 1px solid var(--line);
+    padding: 16px 18px 8px;
     flex-wrap: wrap;
   }
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-  .brand-mark {
-    width: 28px; height: 28px;
-    border: 1px solid var(--accent);
-    border-radius: var(--radius);
-    display: grid; place-items: center;
-    background: rgba(212, 167, 44, 0.08);
-    flex-shrink: 0;
-  }
-  .brand-title {
-    font-family: var(--mono);
-    font-size: 13px;
-    font-weight: 700;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--ink);
-  }
-  .brand-sub {
-    font-family: var(--mono);
-    font-size: 10px;
-    color: var(--mute);
-    letter-spacing: 0.06em;
-  }
-
-  .topbar-controls {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-  .chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 10px;
-    background: var(--panel-alt);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    font-size: 11px;
-    color: var(--ink);
-    white-space: nowrap;
-  }
-  .chip strong { font-weight: 600; color: var(--ink); }
-  .chip .sep { color: var(--line-bright); }
-
-  /* LLM Mode Switch */
-  .mode-switch {
-    display: inline-flex;
-    background: var(--panel-alt);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: 2px;
-  }
-  .mode-btn {
-    appearance: none;
-    background: transparent;
-    border: 0;
-    color: var(--mute);
-    font-family: var(--mono);
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    padding: 5px 9px;
-    border-radius: 4px;
-    cursor: pointer;
-    transition: background 140ms ease, color 140ms ease;
-    white-space: nowrap;
-  }
-  .mode-btn.active {
-    background: var(--panel-raised);
-    color: var(--accent);
-    box-shadow: inset 0 0 0 1px rgba(212, 167, 44, 0.55);
-  }
-  .mode-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-
-  .health-strip {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 5px 10px;
-    background: var(--panel-alt);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    font-family: var(--mono);
-    font-size: 10px;
-    color: var(--mute);
-  }
-  .health-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-  .dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
-  .dot-fresh { background: var(--signal); }
-  .dot-stale { background: var(--stale); }
-  .dot-lowliq { background: var(--lowliq); }
-  .dot-null { background: var(--null); }
-
-  /* Nav Bar */
-  .subnav {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 0 16px;
-    background: var(--panel-alt);
-    border-bottom: 1px solid var(--line);
-    overflow-x: auto;
-  }
-  .tabs {
-    display: flex;
-    gap: 2px;
-  }
-  .tab {
-    appearance: none;
-    background: transparent;
-    border: 0;
-    border-bottom: 2px solid transparent;
-    color: var(--mute);
-    font-family: var(--mono);
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.07em;
-    text-transform: uppercase;
-    padding: 10px 12px;
-    cursor: pointer;
-    white-space: nowrap;
-    transition: color 140ms ease, border-color 140ms ease;
-  }
-  .tab:hover { color: var(--ink); }
-  .tab.active {
-    color: var(--accent);
-    border-bottom-color: var(--accent);
-  }
-  .tab-badge {
-    display: inline-block;
-    margin-left: 5px;
-    padding: 1px 5px;
-    border-radius: 3px;
-    font-size: 9px;
-    background: rgba(212, 167, 44, 0.16);
-    color: var(--accent);
-  }
-  .budget-inline {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    font-family: var(--mono);
-    font-size: 10px;
-    color: var(--mute);
-    white-space: nowrap;
-    padding: 6px 0;
-  }
-  .budget-inline b { color: var(--ink); font-weight: 600; }
-  .budget-inline .vram-warn { color: var(--lowliq); }
-  .budget-inline .vram-ok { color: var(--signal); }
-
-  /* Main View Area */
-  main {
-    flex: 1;
-    padding: 14px 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
-  .view { display: none; }
-  .view.active { display: block; }
-
-  /* Status Badges */
-  .badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 2px 6px;
-    border-radius: 3px;
-    font-family: var(--mono);
-    font-size: 9.5px;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    border: 1px solid transparent;
-  }
-  .badge-fresh {
-    background: rgba(74, 222, 128, 0.11);
-    color: #86EFAC;
-    border-color: rgba(74, 222, 128, 0.35);
-  }
-  .badge-stale {
-    background: rgba(234, 179, 8, 0.12);
-    color: #FDE047;
-    border-color: rgba(234, 179, 8, 0.4);
-  }
-  .badge-lowliq {
-    background: rgba(249, 115, 22, 0.13);
-    color: #FDBA74;
-    border-color: rgba(249, 115, 22, 0.42);
-  }
-  .badge-null {
-    background: rgba(100, 116, 139, 0.22);
-    color: #CBD5E1;
-    border: 1px dashed rgba(148, 163, 184, 0.55);
-  }
-  .badge-gold {
-    background: rgba(212, 167, 44, 0.14);
-    color: #F2D27A;
-    border-color: rgba(212, 167, 44, 0.42);
-  }
-
-  /* Panels */
-  .panel {
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    overflow: hidden;
-  }
-  .panel-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 9px 12px;
-    background: var(--panel-alt);
-    border-bottom: 1px solid var(--line);
-  }
-  .panel-body { padding: 12px; }
-
-  /* Buttons */
-  .btn {
-    appearance: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    padding: 7px 12px;
-    border-radius: var(--radius);
-    font-family: var(--mono);
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    cursor: pointer;
-    border: 1px solid var(--line-bright);
-    background: var(--panel-raised);
-    color: var(--ink);
-    transition: background 120ms ease, border-color 120ms ease, transform 80ms ease;
-    white-space: nowrap;
-  }
-  .btn:hover { background: #1F3557; border-color: #496A9B; }
-  .btn:active { transform: translateY(1px); }
-  .btn-primary {
-    background: var(--accent);
-    color: #0B1220;
-    border-color: #E7BF52;
-  }
-  .btn-primary:hover { background: #E3B63D; border-color: #F2D27A; }
-  .btn-applied {
-    background: rgba(74, 222, 128, 0.16);
-    color: #86EFAC;
-    border-color: rgba(74, 222, 128, 0.55);
-    cursor: default;
-  }
-  .btn-sm { padding: 4px 8px; font-size: 10px; }
-
-  /* ==================== COWORK STUDIO ==================== */
-  .cowork-grid {
-    display: grid;
-    grid-template-columns: 265px minmax(320px, 1fr) 440px;
-    gap: 12px;
-    align-items: start;
-  }
-
-  .char-card {
-    padding: 10px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--bg);
-    margin-bottom: 10px;
-  }
-  .char-row { display: flex; justify-content: space-between; align-items: baseline; }
-  .res-grid {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 4px;
-    margin-top: 8px;
-  }
-  .res-cell {
-    background: var(--panel-alt);
-    border: 1px solid var(--line);
-    border-radius: 4px;
-    padding: 4px;
-    text-align: center;
-    font-family: var(--mono);
-    font-size: 10px;
-  }
-  .res-cell span { display: block; color: var(--mute); font-size: 8.5px; }
-  .res-cell b.warn { color: var(--lowliq); }
-  .res-cell b.ok { color: var(--signal); }
-
-  .skill-list { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
-  .skill-item {
-    width: 100%;
-    text-align: left;
-    background: var(--panel-alt);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: 8px 10px;
-    color: var(--ink);
-    cursor: pointer;
-    transition: border-color 120ms ease, background 120ms ease;
-  }
-  .skill-item:hover { border-color: var(--line-bright); }
-  .skill-item.active {
-    border-color: var(--accent);
-    background: rgba(212, 167, 44, 0.08);
-  }
-  .skill-name {
-    font-family: var(--mono);
-    font-size: 11px;
-    font-weight: 700;
-    color: var(--ink);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-  }
-  .skill-desc { font-size: 11px; color: var(--mute); margin-top: 2px; }
-
-  .queue-box {
-    margin-top: 12px;
-    padding: 9px 10px;
-    border: 1px dashed var(--line-bright);
-    border-radius: var(--radius);
-    background: rgba(11, 18, 32, 0.65);
-  }
-  .queue-item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 6px 0;
-    border-bottom: 1px solid rgba(36, 55, 84, 0.6);
-    font-size: 11px;
-  }
-  .queue-item:last-child { border-bottom: 0; padding-bottom: 0; }
-
-  /* Center Trace Pane */
-  .prompt-bar {
-    display: flex;
-    gap: 8px;
-    padding: 10px 12px;
-    border-bottom: 1px solid var(--line);
-    background: var(--bg);
-    align-items: center;
-  }
-  .prompt-text {
-    flex: 1;
-    font-size: 12px;
-    color: var(--ink);
-    background: var(--panel-alt);
-    border: 1px solid var(--line);
-    border-radius: 4px;
-    padding: 7px 10px;
-  }
-  .step-progress {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 10px;
-  }
-  .progress-track {
-    flex: 1;
-    height: 5px;
-    background: var(--bg);
-    border: 1px solid var(--line);
-    border-radius: 99px;
-    overflow: hidden;
-  }
-  .progress-fill {
-    height: 100%;
-    background: var(--accent);
-    width: 100%;
-    transition: width 240ms ease;
-  }
-  .trace-list { display: flex; flex-direction: column; gap: 8px; }
-  .trace-step {
-    border: 1px solid var(--line);
-    border-left: 3px solid var(--signal);
-    border-radius: 4px;
-    background: var(--panel-alt);
-    padding: 9px 11px;
-    transition: opacity 200ms ease, transform 200ms ease;
-  }
-  .trace-step.running { border-left-color: var(--accent); }
-  .trace-step.has-null { border-left-color: var(--null); }
-  .trace-step.pending { opacity: 0.35; border-left-color: var(--line-bright); }
-  .trace-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-  .trace-tool {
-    font-family: var(--mono);
-    font-size: 11px;
-    font-weight: 700;
-    color: var(--ink);
-  }
-  .trace-meta {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-family: var(--mono);
-    font-size: 10px;
-    color: var(--mute);
-  }
-  .trace-summary {
-    margin-top: 5px;
-    font-size: 11.5px;
-    color: #CBD5E1;
-  }
-  .trace-json {
-    margin-top: 6px;
-    padding: 6px 8px;
-    background: var(--bg);
-    border: 1px solid var(--line);
-    border-radius: 4px;
-    font-family: var(--mono);
-    font-size: 10px;
-    color: var(--mute);
-    overflow-x: auto;
-  }
-
-  /* Right Artifact Pane */
-  .validation-banner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 8px 10px;
-    border-radius: 4px;
-    background: rgba(74, 222, 128, 0.09);
-    border: 1px solid rgba(74, 222, 128, 0.35);
-    font-family: var(--mono);
-    font-size: 10.5px;
-    color: #A7F3D0;
-    margin-bottom: 10px;
-    flex-wrap: wrap;
-  }
-  .validation-banner.applied {
-    background: rgba(212, 167, 44, 0.12);
-    border-color: rgba(212, 167, 44, 0.45);
-    color: #F2D27A;
-  }
-  .diff-box {
-    border: 1px solid var(--line);
-    border-radius: 4px;
-    background: var(--bg-deep);
-    font-family: var(--mono);
-    font-size: 10.5px;
-    line-height: 1.55;
-    overflow-x: auto;
-  }
-  .diff-file {
-    padding: 5px 10px;
-    background: var(--panel-alt);
-    border-bottom: 1px solid var(--line);
-    color: var(--mute);
-    font-size: 10px;
-    display: flex;
-    justify-content: space-between;
-  }
-  .diff-line {
-    padding: 1px 10px;
-    white-space: pre;
-    display: flex;
-    gap: 10px;
-  }
-  .diff-line .ln { color: #475569; min-width: 24px; text-align: right; user-select: none; }
-  .diff-add { background: rgba(74, 222, 128, 0.09); color: #86EFAC; }
-  .diff-del { background: rgba(248, 113, 113, 0.09); color: #FCA5A5; }
-  .diff-null {
-    background-image: repeating-linear-gradient(
-      -45deg,
-      rgba(100, 116, 139, 0.14),
-      rgba(100, 116, 139, 0.14) 5px,
-      rgba(11, 18, 32, 0.5) 5px,
-      rgba(11, 18, 32, 0.5) 10px
-    );
-    color: #CBD5E1;
-  }
-  .diff-ctx { color: #94A3B8; }
-  .artifact-actions {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin-top: 10px;
-    flex-wrap: wrap;
-  }
-  .backup-note {
-    font-family: var(--mono);
-    font-size: 10px;
-    color: var(--mute);
-  }
-
-  /* Compact table inside artifact & arbitrage */
-  .data-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 11px;
-  }
-  .data-table th {
-    text-align: left;
-    font-family: var(--mono);
-    font-size: 9.5px;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--mute);
-    padding: 7px 8px;
-    border-bottom: 1px solid var(--line);
-    background: var(--panel-alt);
-    white-space: nowrap;
-  }
-  .data-table td {
-    padding: 7px 8px;
-    border-bottom: 1px solid rgba(36, 55, 84, 0.65);
-    vertical-align: middle;
-  }
-  .data-table tr:last-child td { border-bottom: 0; }
-  .data-table .num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-
-  /* ==================== OVERLAYS (MODE A / B) ==================== */
-  .overlay-layout {
-    display: grid;
-    grid-template-columns: 1fr 310px;
-    gap: 14px;
-    align-items: start;
-  }
-  .game-stage {
+  .prompt-wrap {
     position: relative;
-    min-height: 460px;
-    background:
-      radial-gradient(circle at 20% 20%, rgba(212, 167, 44, 0.05), transparent 40%),
-      linear-gradient(180deg, #090F1B 0%, #070B14 100%);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: 16px;
-    overflow: hidden;
+    bottom: auto;
+    padding: 0 18px 96px;
+    z-index: 2;
   }
-  .stage-bar {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 14px;
+  .shell {
+    grid-template-columns: 1fr;
+    gap: 24px;
+    padding: 12px 18px 24px;
+  }
+  .sidebar {
+    padding-top: 4px;
+  }
+  .nav-list {
+    flex-direction: row;
     flex-wrap: wrap;
+    gap: 12px 18px;
   }
-  .stash-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 10px;
-    max-width: 680px;
+  .item-picks {
+    grid-template-columns: 1fr;
   }
-  .stash-slot {
-    position: relative;
-    aspect-ratio: 1 / 0.88;
-    background: #0D1626;
-    border: 1px solid #20314D;
-    border-radius: 5px;
-    padding: 10px;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    cursor: pointer;
-    text-align: left;
-    color: var(--ink);
-    transition: border-color 120ms ease, background 120ms ease;
+  .dither-floor {
+    height: 92px;
   }
-  .stash-slot:hover { border-color: var(--line-bright); background: #111D31; }
-  .stash-slot.selected {
-    border-color: var(--accent);
-    box-shadow: inset 0 0 0 1px rgba(212, 167, 44, 0.5);
-  }
-  .slot-rarity {
-    font-family: var(--mono);
-    font-size: 9px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-  }
-  .r-unique { color: #F59E0B; }
-  .r-currency { color: #F2D27A; }
-  .r-rare { color: #FDE047; }
-  .r-gem { color: #38BDF8; }
-  .slot-name { font-size: 11px; font-weight: 600; line-height: 1.25; }
-  .slot-icon {
-    width: 26px; height: 26px;
-    display: grid; place-items: center;
-    border-radius: 4px;
-    background: rgba(20, 34, 56, 0.85);
-    border: 1px solid var(--line);
-  }
+}
 
-  /* Mode B Click-Through Price Pills — ZERO blur, ZERO animation */
-  .hud-pill {
-    position: absolute;
-    top: 6px; right: 6px;
-    padding: 1px 6px;
-    border-radius: 3px;
-    font-family: var(--mono);
-    font-size: 9.5px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    background: #0B1220;
-    border: 1px solid var(--signal);
-    color: var(--ink);
-    pointer-events: none;
-    display: none;
+@media (prefers-reduced-motion: reduce) {
+  .cursor-block {
+    animation: none;
+    opacity: 1;
   }
-  .hud-on .hud-pill { display: inline-block; }
-  .hud-pill.stale { border-color: var(--stale); color: #FDE047; }
-  .hud-pill.lowliq { border-color: var(--lowliq); color: #FDBA74; }
-  .hud-pill.null {
-    border: 1px dashed var(--null);
-    color: #CBD5E1;
+  * {
+    transition: none !important;
   }
-
-  .hud-toast {
-    position: absolute;
-    top: 52px; right: 14px;
-    background: #0B1220;
-    border: 1px solid var(--accent);
-    border-left: 3px solid var(--accent);
-    padding: 7px 10px;
-    border-radius: 4px;
-    font-family: var(--mono);
-    font-size: 10px;
-    color: var(--ink);
-    max-width: 260px;
-    pointer-events: none;
-    display: none;
-  }
-  .hud-on .hud-toast { display: block; }
-
-  /* Mode A overlay-card — ~280px compact, opaque, NO backdrop-filter */
-  .overlay-card {
-    background: #0E182A;
-    border: 1px solid var(--line-bright);
-    border-top: 2px solid var(--accent);
-    border-radius: var(--radius);
-    overflow: hidden;
-  }
-  .oc-head {
-    padding: 10px 12px;
-    background: #09111F;
-    border-bottom: 1px solid var(--line);
-    display: flex;
-    justify-content: space-between;
-    align-items: start;
-    gap: 8px;
-  }
-  .oc-title { font-size: 13px; font-weight: 700; color: var(--ink); }
-  .oc-base { font-family: var(--mono); font-size: 10px; color: var(--mute); }
-  .oc-price-grid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 6px;
-    padding: 10px 12px;
-    border-bottom: 1px solid var(--line);
-  }
-  .oc-curr {
-    padding: 7px 6px;
-    background: var(--panel-alt);
-    border: 1px solid var(--line);
-    border-radius: 4px;
-    text-align: center;
-  }
-  .oc-curr .val {
-    font-family: var(--mono);
-    font-size: 14px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    color: var(--ink);
-  }
-  .oc-curr.main .val { color: var(--accent); }
-  .oc-meta {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 8px 12px;
-    font-family: var(--mono);
-    font-size: 10px;
-    color: var(--mute);
-    border-bottom: 1px solid var(--line);
-    gap: 6px;
-  }
-  .oc-affixes {
-    padding: 10px 12px;
-    border-bottom: 1px solid var(--line);
-    display: none;
-  }
-  .overlay-card.pinned .oc-affixes { display: block; }
-  .affix-line {
-    font-family: var(--mono);
-    font-size: 10.5px;
-    color: #CBD5E1;
-    padding: 2px 0;
-  }
-  .oc-actions {
-    display: flex;
-    gap: 8px;
-    padding: 10px 12px;
-  }
-  .oc-actions .btn { flex: 1; }
-  .oc-flags {
-    margin-top: 10px;
-    padding: 9px 11px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--panel-alt);
-    font-family: var(--mono);
-    font-size: 10px;
-    color: var(--mute);
-    line-height: 1.6;
-  }
-
-  /* ==================== TIME MACHINE ==================== */
-  .tm-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-    margin-bottom: 12px;
-  }
-  .tm-chart-wrap {
-    background: var(--bg-deep);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: 12px;
-  }
-  .tm-chart-wrap svg { width: 100%; height: auto; display: block; }
-  .tm-stats {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 10px;
-    margin-top: 12px;
-  }
-  .stat-tile {
-    background: var(--panel-alt);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: 10px 12px;
-  }
-  .stat-val {
-    font-family: var(--mono);
-    font-size: 18px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    margin-top: 3px;
-  }
-
-  /* ==================== ARBITRAGE ==================== */
-  .arb-grid {
-    display: grid;
-    grid-template-columns: 1fr 310px;
-    gap: 12px;
-    align-items: start;
-  }
-  .score-bar {
-    width: 68px;
-    height: 6px;
-    background: var(--bg);
-    border: 1px solid var(--line);
-    border-radius: 99px;
-    overflow: hidden;
-    display: inline-block;
-    vertical-align: middle;
-    margin-right: 6px;
-  }
-  .score-fill { height: 100%; background: var(--accent); }
-  .audit-kpi {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 8px;
-    margin-bottom: 10px;
-  }
-
-  /* Footer Telemetry Bar */
-  .telemetry-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 7px 16px;
-    background: var(--bg-deep);
-    border-top: 1px solid var(--line);
-    font-family: var(--mono);
-    font-size: 10px;
-    color: var(--mute);
-    flex-wrap: wrap;
-  }
-  .telemetry-group { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-  .telemetry-group b { color: var(--ink); font-weight: 600; }
-
-  /* Responsive */
-  @media (max-width: 1120px) {
-    .cowork-grid { grid-template-columns: 1fr; }
-    .overlay-layout { grid-template-columns: 1fr; }
-    .arb-grid { grid-template-columns: 1fr; }
-  }
-  @media (max-width: 640px) {
-    .topbar { padding: 10px 12px; }
-    main { padding: 10px 12px; }
-    .subnav { padding: 0 8px; overflow-x: auto; }
-    .tabs { width: 100%; justify-content: space-between; gap: 0; }
-    .tab { padding: 10px 6px; font-size: 9.5px; letter-spacing: 0.04em; }
-    .budget-inline { display: none; }
-    .health-strip { width: 100%; justify-content: space-between; overflow-x: auto; }
-    .stash-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .tm-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .diff-box { font-size: 10px; }
-    .data-table { display: block; overflow-x: auto; }
-  }
+}
 </style>
 </head>
 <body>
-<div class="app">
 
-  <!-- TOP INSTRUMENT BAR -->
-  <header class="topbar">
-    <div class="brand">
-      <div class="brand-mark" aria-hidden="true">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-          <path d="M12 2L20 12L12 22L4 12L12 2Z" stroke="#D4A72C" stroke-width="1.8"/>
-          <path d="M12 6.5L15.5 12L12 17.5L8.5 12L12 6.5Z" fill="#D4A72C" fill-opacity="0.25" stroke="#E8EEF8" stroke-width="1"/>
-          <circle cx="12" cy="12" r="1.6" fill="#4ADE80"/>
-        </svg>
+<header class="topbar">
+  <div class="topbar-left">
+    <a class="brand" href="#mago" onclick="switchView('mago'); return false;">open atlas</a>
+    <div class="mode-inline" role="group" aria-label="Modo del mago">
+      <button class="mode-link active" id="modeLocal" onclick="setMode('local')">local</button>
+      <button class="mode-link" id="modeCloud" onclick="setMode('cloud')">nube</button>
+    </div>
+  </div>
+  <div class="league-tag" id="modeHint">Svalinn · nivel 78 · gratis en tu PC</div>
+</header>
+
+<div class="shell">
+  <aside class="sidebar" aria-label="Secciones">
+    <ul class="nav-list">
+      <li><button class="nav-btn active" data-view="mago" onclick="switchView('mago')"><span class="sq"></span>Mago</button></li>
+      <li><button class="nav-btn" data-view="filtro" onclick="switchView('filtro')"><span class="sq"></span>Filtro</button></li>
+      <li><button class="nav-btn" data-view="mejoras" onclick="switchView('mejoras')"><span class="sq"></span>Mejoras</button></li>
+      <li><button class="nav-btn" data-view="overlay" onclick="switchView('overlay')"><span class="sq"></span>Overlay</button></li>
+      <li><button class="nav-btn" data-view="mercado" onclick="switchView('mercado')"><span class="sq"></span>Mercado</button></li>
+    </ul>
+  </aside>
+
+  <main class="stage">
+    <!-- Wizard Portrait (shared across views for calm identity) -->
+    <div class="avatar-block">
+      <div class="avatar-frame">
+        <img src="avatar-mago.jpg" alt="Mago de Open Atlas" width="96" height="96">
       </div>
-      <div>
-        <div class="brand-title">Open Atlas</div>
-        <div class="brand-sub">TAURI V2 · RUST HARNESS · MOCKUP</div>
-      </div>
+      <div class="avatar-name">Mago</div>
     </div>
 
-    <div class="topbar-controls">
-      <div class="chip">
-        <span class="label">League</span>
-        <strong>Dawn of the Hunt</strong>
-        <span class="sep">|</span>
-        <span class="label">Char</span>
-        <strong>Svalinn · Lvl 78 Invoker</strong>
+    <!-- VIEW: MAGO (default) -->
+    <section class="view active" id="view-mago">
+      <p class="user-line" id="userPrompt">
+        Revisa mi filtro para resaltar divisas caras y dime qué mejorar con 40 exalted antes de mapas altos. No inventes precios que falten.
+      </p>
+
+      <ul class="tool-steps" id="toolSteps">
+        <li class="tool-step"><span class="sq-solid"></span><span>revisarPersonaje</span><span class="note">hielo 51%, caos -12%</span></li>
+        <li class="tool-step"><span class="sq-solid"></span><span>consultarPrecios</span><span class="note">1 objeto sin datos</span></li>
+        <li class="tool-step"><span class="sq-solid"></span><span>prepararFiltro</span><span class="note">copia lista</span></li>
+      </ul>
+
+      <p class="reply-text" id="replyText">
+        Tu mayor riesgo ahora es el <strong>daño de caos</strong> y el <strong>frío bajo</strong>. Preparé una mejora de tu filtro que resalta los <strong>Divine Orb</strong> y deja visibles los únicos sin precio conocido como <span class="ruby-word">Kaom's Heart</span> — nunca los escondo ni los marco como cero. Con <strong>40 exalted</strong> te alcanza para cerrar casi ambas resistencias.
+      </p>
+
+      <div class="action-row">
+        <button class="btn btn-primary" onclick="switchView('filtro')">Ver cambios del filtro</button>
+        <button class="btn btn-quiet" onclick="switchView('mejoras')">Ver mejoras</button>
       </div>
 
-      <div class="mode-switch" role="group" aria-label="LLM inference mode">
-        <button class="mode-btn active" id="btnModeLocal" data-mode="local" onclick="setLlmMode('local')">Local Qwen · $0</button>
-        <button class="mode-btn" id="btnModeCloud" data-mode="cloud" onclick="setLlmMode('cloud')">Cloud Credits · $4.82</button>
-      </div>
-
-      <div class="health-strip" title="Adapter Circuit Breaker Status">
-        <span class="health-item"><i class="dot dot-fresh"></i>poe.ninja 3m</span>
-        <span class="health-item"><i class="dot dot-fresh"></i>poe2scout 4m</span>
-        <span class="health-item"><i class="dot dot-stale"></i>GGG Exch 42m</span>
-        <span class="health-item"><i class="dot dot-null"></i>trade2 manual</span>
-      </div>
-    </div>
-  </header>
-
-  <!-- SUB-NAVIGATION -->
-  <nav class="subnav" aria-label="Primary windows">
-    <div class="tabs">
-      <button class="tab active" data-tab="cowork" onclick="switchTab('cowork')">Cowork Studio</button>
-      <button class="tab" data-tab="overlays" onclick="switchTab('overlays')">Overlays A/B</button>
-      <button class="tab" data-tab="timemachine" onclick="switchTab('timemachine')">Time Machine</button>
-      <button class="tab" data-tab="arbitrage" onclick="switchTab('arbitrage')">Arbitrage</button>
-    </div>
-    <div class="budget-inline tabular">
-      <span>RAM <b id="telRam">142 MB</b></span>
-      <span>VRAM <b id="telVram" class="vram-warn">+6.2 GB (Qwen)</b></span>
-      <span>LATENCY <b id="telLat">1.8s / step</b></span>
-      <span>INTEGRITY <b style="color:var(--signal)">NULL != 0</b></span>
-    </div>
-  </nav>
-
-  <!-- MAIN CONTENT -->
-  <main>
-
-    <!-- ============ VIEW 1: COWORK STUDIO ============ -->
-    <section class="view active" id="view-cowork">
-      <div class="cowork-grid">
-
-        <!-- Left Pane: Workspace & Skills -->
-        <aside class="panel">
-          <div class="panel-head">
-            <span class="label">Workspace &amp; Skills</span>
-            <span class="badge badge-gold">3 Installed</span>
-          </div>
-          <div class="panel-body">
-            <div class="char-card">
-              <div class="char-row">
-                <strong style="font-size:12px;">Svalinn</strong>
-                <span class="mono" style="font-size:10px;color:var(--mute);">Lvl 78 · Act VI Cruel</span>
-              </div>
-              <div class="mono" style="font-size:10px;color:var(--accent);margin-top:2px;">Budget: 40 EX · 2.1 DIV</div>
-              <div class="res-grid tabular">
-                <div class="res-cell"><span>FIRE</span><b class="ok">75%</b></div>
-                <div class="res-cell"><span>COLD</span><b class="warn">51%</b></div>
-                <div class="res-cell"><span>LGHT</span><b class="ok">76%</b></div>
-                <div class="res-cell"><span>CHAO</span><b class="warn">-12%</b></div>
-              </div>
-            </div>
-
-            <div class="label" style="margin-top:8px;">SKILL.md Playbooks</div>
-            <div class="skill-list">
-              <button class="skill-item active" id="skill-filter" onclick="selectSkill('filter')">
-                <div class="skill-name"><span>filter-editor.md</span><span class="badge badge-fresh">max 4</span></div>
-                <div class="skill-desc">Stage, validate, diff &amp; backup .filter</div>
-              </button>
-              <button class="skill-item" id="skill-upgrade" onclick="selectSkill('upgrade')">
-                <div class="skill-name"><span>upgrade-budget.md</span><span class="badge badge-fresh">max 5</span></div>
-                <div class="skill-desc">Gap analysis + trade2 links inside budget</div>
-              </button>
-              <button class="skill-item" id="skill-audit" onclick="selectSkill('audit')">
-                <div class="skill-name"><span>campaign-audit.md</span><span class="badge badge-fresh">max 4</span></div>
-                <div class="skill-desc">Client.txt deaths, pacing &amp; HUD tips</div>
-              </button>
-            </div>
-
-            <div class="queue-box">
-              <div class="label" style="display:flex;justify-content:space-between;">
-                <span>From Overlay Mode A</span>
-                <span id="queueCount" style="color:var(--accent);">1 queued</span>
-              </div>
-              <div id="queueList" style="margin-top:4px;"></div>
-            </div>
-          </div>
-        </aside>
-
-        <!-- Center Pane: Agentic Harness Trace -->
-        <section class="panel">
-          <div class="panel-head">
-            <span class="label">Rust Agentic Harness Trace</span>
-            <div style="display:flex;gap:6px;align-items:center;">
-              <span class="badge" id="harnessProviderBadge" style="background:rgba(249,115,22,0.14);color:#FDBA74;border-color:rgba(249,115,22,0.4);">LOCAL QWEN 14B</span>
-              <button class="btn btn-sm" onclick="replayTrace()">Replay Run</button>
-            </div>
-          </div>
-          <div class="prompt-bar">
-            <div class="prompt-text" id="missionPrompt">Highlight currency &gt; 5 EX, keep unknown-price uniques visible (never treat NULL as 0).</div>
-          </div>
-          <div class="panel-body">
-            <div class="step-progress">
-              <span class="label">Steps</span>
-              <div class="progress-track"><div class="progress-fill" id="traceProgressFill"></div></div>
-              <span class="mono tabular" id="traceStepCounter" style="font-size:11px;color:var(--accent);font-weight:700;">4 / 4</span>
-            </div>
-            <div class="trace-list" id="traceList"></div>
-          </div>
-        </section>
-
-        <!-- Right Pane: Actionable Artifact -->
-        <section class="panel">
-          <div class="panel-head">
-            <span class="label" id="artifactTitle">Artifact · FilterDiffArtifact</span>
-            <span class="badge badge-gold" id="artifactStatus">Validated</span>
-          </div>
-          <div class="panel-body" id="artifactBody"></div>
-        </section>
-
+      <div class="cursor-line">
+        <span class="sq-solid"></span>
+        <span id="cursorStatus">listo para tu siguiente pregunta</span>
+        <span class="cursor-block" aria-hidden="true"></span>
       </div>
     </section>
 
-    <!-- ============ VIEW 2: OVERLAYS A/B ============ -->
-    <section class="view" id="view-overlays">
-      <div class="overlay-layout">
-        <div class="game-stage hud-on" id="gameStage">
-          <div class="stage-bar">
-            <div>
-              <div class="label">Simulated PoE 2 Stash &amp; Inventory (WGC passive region)</div>
-              <div style="font-size:11px;color:var(--mute);">Click any item to inspect in Mode A (<span class="mono">overlay-card</span>). Toggle Mode B pills on/off.</div>
-            </div>
-            <div style="display:flex;gap:8px;align-items:center;">
-              <button class="btn btn-sm" id="btnToggleHud" onclick="toggleHud()">Mode B HUD: ON</button>
-            </div>
-          </div>
+    <!-- VIEW: FILTRO -->
+    <section class="view" id="view-filtro">
+      <p class="user-line">Cambios propuestos en tu filtro de botín. Tu archivo original no se toca hasta que lo apruebes.</p>
 
-          <div class="hud-toast">
-            <span style="color:var(--accent);font-weight:700;">PASSIVE · </span>
-            Act VI Chaos resistance warning (-12%). Click-through active.
-          </div>
+      <div class="diff-list">
+        <div class="diff-row diff-del">- BaseType == "Exalted Orb" "Chaos Orb"</div>
+        <div class="diff-row diff-add">+ BaseType == "Divine Orb"          # 118.4 exalted</div>
+        <div class="diff-row diff-add">+ SetBorderColor 225 29 72 255</div>
+        <div class="diff-row diff-add">+ SetFontSize 44</div>
+        <div class="diff-row diff-null">  Kaom's Heart se mantiene visible  # sin datos hoy</div>
+      </div>
 
-          <div class="stash-grid" id="stashGrid"></div>
+      <div class="action-row">
+        <button class="btn btn-primary" id="btnApply" onclick="applyFilter()">Aplicar y guardar copia</button>
+        <span class="league-tag" id="applyNote">sin cambios aplicados todavía</span>
+      </div>
+    </section>
 
-          <div style="margin-top:18px;display:flex;gap:14px;flex-wrap:wrap;font-family:var(--mono);font-size:10px;color:var(--mute);">
-            <span><i class="dot dot-fresh"></i> Fresh (&lt;10m)</span>
-            <span><i class="dot dot-stale"></i> Stale (&gt;30m)</span>
-            <span><i class="dot dot-lowliq"></i> Low liquidity (n&lt;5)</span>
-            <span><span class="badge badge-null">— NULL</span> Missing / excluded</span>
-          </div>
-        </div>
+    <!-- VIEW: MEJORAS -->
+    <section class="view" id="view-mejoras">
+      <p class="user-line">Plan de equipo dentro de <strong>40 exalted</strong>. Los objetos sin precio real quedan fuera de la suma.</p>
 
-        <!-- Mode A overlay-card (~280px compact, opaque, zero blur) -->
-        <div>
-          <div class="label" style="margin-bottom:6px;display:flex;justify-content:space-between;">
-            <span>Mode A · overlay-card</span>
-            <span style="color:var(--signal);">6.4 ms cache</span>
-          </div>
-          <div class="overlay-card pinned" id="overlayCard">
-            <div class="oc-head">
-              <div>
-                <div class="oc-title" id="ocTitle">Divine Orb</div>
-                <div class="oc-base" id="ocBase">Stackable Currency · ilvl —</div>
-              </div>
-              <span class="badge badge-fresh" id="ocBadge">FRESH 3m</span>
-            </div>
-            <div class="oc-price-grid">
-              <div class="oc-curr main">
-                <div class="label">EX</div>
-                <div class="val" id="ocEx">118.4</div>
-              </div>
-              <div class="oc-curr">
-                <div class="label">CH</div>
-                <div class="val" id="ocCh">24.8</div>
-              </div>
-              <div class="oc-curr">
-                <div class="label">DIV</div>
-                <div class="val" id="ocDiv">1.00</div>
-              </div>
-            </div>
-            <div class="oc-meta tabular">
-              <span id="ocDelta">24h: +4.2%</span>
-              <span id="ocSample">n=412</span>
-              <span id="ocSource">poe.ninja</span>
-            </div>
-            <div class="oc-affixes" id="ocAffixes"></div>
-            <div class="oc-actions">
-              <button class="btn btn-sm" id="btnPinCard" onclick="togglePin()">Unpin</button>
-              <button class="btn btn-primary btn-sm" onclick="sendCurrentItemToCowork()">Send to Cowork</button>
-            </div>
-          </div>
+      <table class="clean-table">
+        <thead>
+          <tr>
+            <th>Objeto</th>
+            <th>Qué resuelve</th>
+            <th class="num">Precio</th>
+            <th class="num">Buscar</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Anillo de zafiro</strong></td>
+            <td>frío +32%, caos +24%</td>
+            <td class="num">16 ex</td>
+            <td class="num"><button class="text-link" onclick="askPreset('¿Qué afijos priorizo en el anillo de zafiro?')">ver</button></td>
+          </tr>
+          <tr>
+            <td><strong>Cinturón de amatista</strong></td>
+            <td>caos +22%, vida +78</td>
+            <td class="num">12 ex</td>
+            <td class="num"><button class="text-link" onclick="askPreset('Muéstrame el cinturón de amatista ideal')">ver</button></td>
+          </tr>
+          <tr>
+            <td><strong>Joya elemental</strong></td>
+            <td>todas las resistencias +12%</td>
+            <td class="num">4.5 ex</td>
+            <td class="num"><button class="text-link" onclick="askPreset('¿Vale la pena la joya elemental de 4.5 ex?')">ver</button></td>
+          </tr>
+          <tr>
+            <td><span class="sq-null" style="margin-right:8px;vertical-align:middle;"></span>Oblivion Spine</td>
+            <td style="color:var(--ink-mute);">sin datos suficientes</td>
+            <td class="num" style="color:var(--ink-mute);">—</td>
+            <td class="num" style="color:var(--ink-mute);">manual</td>
+          </tr>
+        </tbody>
+      </table>
 
-          <div class="oc-flags">
-            <div><strong style="color:var(--ink);">Win32 flags:</strong> WS_EX_NOACTIVATE · WS_EX_TOOLWINDOW</div>
-            <div><strong style="color:var(--ink);">Mode B flags:</strong> + WS_EX_TRANSPARENT (click-through)</div>
-            <div><strong style="color:var(--ink);">GPU cost:</strong> No backdrop blur · No animations</div>
-            <div><strong style="color:var(--ink);">ToS guard:</strong> 1 human action = 1 query · Read-only</div>
-          </div>
+      <p class="reply-text">Total estimado: <strong>32.5 exalted</strong> de 40 disponibles.</p>
+    </section>
+
+    <!-- VIEW: OVERLAY -->
+    <section class="view" id="view-overlay">
+      <p class="user-line">Toca un objeto para ver cómo aparece la tarjeta rápida sin sacarte del juego.</p>
+
+      <div class="item-picks" id="itemPicks"></div>
+
+      <div class="overlay-preview" id="overlayPreview">
+        <div class="league-tag" id="ovType">Divisa</div>
+        <div class="overlay-price" id="ovPrice">118.4 exalted</div>
+        <div class="overlay-meta" id="ovMeta">24.8 chaos · 1.00 divine · actualizado hace 3 min</div>
+        <div class="action-row">
+          <button class="btn btn-primary" onclick="sendSelectedToMago()">Preguntar al mago</button>
+          <button class="btn btn-quiet" onclick="switchView('mercado')">Ver historial</button>
         </div>
       </div>
     </section>
 
-    <!-- ============ VIEW 3: TIME MACHINE ============ -->
-    <section class="view" id="view-timemachine">
-      <div class="panel">
-        <div class="panel-head">
-          <span class="label">Time Machine · Robust Median + MAD (Real NULL Gaps)</span>
-          <span class="badge badge-null">Hatched = No Samples (NULL)</span>
-        </div>
-        <div class="panel-body">
-          <div class="tm-toolbar">
-            <div style="display:flex;gap:6px;flex-wrap:wrap;" id="tmItemBtns">
-              <button class="btn btn-sm btn-primary" onclick="setTmItem('divine', this)">Divine Orb</button>
-              <button class="btn btn-sm" onclick="setTmItem('astramentis', this)">Astramentis</button>
-              <button class="btn btn-sm" onclick="setTmItem('kaom', this)">Kaom's Heart (NULL gap)</button>
-            </div>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-              <div class="mode-switch">
-                <button class="mode-btn active" data-unit="EX" onclick="setTmUnit('EX')">EX</button>
-                <button class="mode-btn" data-unit="CH" onclick="setTmUnit('CH')">CH</button>
-                <button class="mode-btn" data-unit="DIV" onclick="setTmUnit('DIV')">DIV</button>
-              </div>
-              <button class="btn btn-sm" id="btnMadToggle" onclick="toggleMad()">MAD Band: ON</button>
-            </div>
-          </div>
+    <!-- VIEW: MERCADO -->
+    <section class="view" id="view-mercado">
+      <p class="user-line">Historial real de precios. Cuando no hay datos, la línea se corta — nunca baja a cero.</p>
 
-          <div class="tm-chart-wrap">
-            <svg id="tmSvg" viewBox="0 0 920 280" role="img" aria-label="Historical price chart showing real NULL gaps"></svg>
-          </div>
-
-          <div class="tm-stats" id="tmStats"></div>
-        </div>
+      <div class="action-row" style="margin-top:0;">
+        <button class="mode-link active" id="mkDivine" onclick="setChart('divine')">Divine Orb</button>
+        <button class="mode-link" id="mkKaom" onclick="setChart('kaom')">Kaom's Heart</button>
       </div>
-    </section>
 
-    <!-- ============ VIEW 4: ARBITRAGE ============ -->
-    <section class="view" id="view-arbitrage">
-      <div class="arb-grid">
-        <div class="panel">
-          <div class="panel-head">
-            <span class="label">Arbitrage Engine · Post Gold-Fee &amp; Anti-Price-Fixing</span>
-            <span class="badge badge-fresh">Fresh Legs Only</span>
-          </div>
-          <div class="panel-body" style="padding:0;">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Route</th>
-                  <th>Type</th>
-                  <th class="num">Gross</th>
-                  <th class="num">Gold Fee</th>
-                  <th class="num">Net %</th>
-                  <th>Score</th>
-                  <th>State</th>
-                </tr>
-              </thead>
-              <tbody id="arbBody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <aside class="panel">
-          <div class="panel-head">
-            <span class="label">Signal Audit (T+1h → T+24h)</span>
-            <span class="badge badge-gold">No Survival Bias</span>
-          </div>
-          <div class="panel-body">
-            <div class="audit-kpi">
-              <div class="stat-tile">
-                <div class="label">Win Rate</div>
-                <div class="stat-val" style="color:var(--signal);">63.4%</div>
-              </div>
-              <div class="stat-tile">
-                <div class="label">Median Net</div>
-                <div class="stat-val" style="color:var(--accent);">+3.8%</div>
-              </div>
-              <div class="stat-tile">
-                <div class="label">Unverifiable</div>
-                <div class="stat-val" style="color:#CBD5E1;">11.2%</div>
-              </div>
-              <div class="stat-tile">
-                <div class="label">Audited (7d)</div>
-                <div class="stat-val">142</div>
-              </div>
-            </div>
-            <div style="font-size:11px;color:var(--mute);line-height:1.5;">
-              Illiquid checkpoints are persisted as <span class="mono" style="color:var(--ink);">NULL</span> — never counted as <span class="mono">0%</span>. Any route containing a <span class="badge badge-stale">Stale</span> or <span class="badge badge-null">NULL</span> leg is automatically rejected before scoring.
-            </div>
-          </div>
-        </aside>
+      <div class="chart-wrap">
+        <svg id="marketSvg" viewBox="0 0 680 210" role="img" aria-label="Gráfica de precios con huecos reales sin datos"></svg>
       </div>
-    </section>
 
+      <p class="reply-text" id="chartNote"></p>
+    </section>
   </main>
+</div>
 
-  <!-- FOOTER TELEMETRY -->
-  <footer class="telemetry-bar tabular">
-    <div class="telemetry-group">
-      <span>TRAY <b>31 MB RAM</b></span>
-      <span>SQLITE WAL <b>Batch 10s</b></span>
-      <span>TOKEN BUCKET <b style="color:var(--signal);">64% / 80% cap</b></span>
-      <span>MODE B CYCLE <b>118 ms (P95)</b></span>
-    </div>
-    <div class="telemetry-group">
-      <span id="footerModeText">PROVIDER: <b style="color:var(--lowliq);">localhost:11434/v1 (Qwen 14B)</b></span>
-      <span style="color:var(--accent);">MOCKUP · SIMULATED DATA</span>
-    </div>
-  </footer>
+<!-- Minimal bottom prompt -->
+<div class="prompt-wrap">
+  <form class="prompt-form" onsubmit="handlePrompt(event)">
+    <span class="prompt-prefix">&gt;</span>
+    <input
+      class="prompt-input"
+      id="promptInput"
+      type="text"
+      placeholder="Pregunta a tu mago..."
+      aria-label="Pregunta a tu mago"
+    >
+  </form>
+</div>
+
+<!-- Signature ruby halftone dither floor -->
+<div class="dither-floor" aria-hidden="true">
+  <canvas id="ditherCanvas"></canvas>
 </div>
 
 <script>
 const ITEMS = [
-  {
-    id: 'divine',
-    name: 'Divine Orb',
-    base: 'Stackable Currency · ilvl —',
-    rarity: 'currency',
-    rLabel: 'Currency',
-    ex: 118.4, ch: 24.8, div: 1.00,
-    delta: '+4.2%',
-    n: 412,
-    source: 'poe.ninja',
-    status: 'fresh',
-    age: '3m',
-    pill: '118.4 EX',
-    affixes: ['Modifies the values of explicit modifiers on an item', 'P25: 116.0 EX · Median: 118.4 EX · P75: 121.2 EX']
-  },
-  {
-    id: 'astramentis',
-    name: 'Astramentis',
-    base: 'Stellar Amulet · ilvl 81',
-    rarity: 'unique',
-    rLabel: 'Unique',
-    ex: 2480, ch: 519, div: 20.9,
-    delta: '-1.6%',
-    n: 19,
-    source: 'poe2scout',
-    status: 'fresh',
-    age: '4m',
-    pill: '20.9 DIV',
-    affixes: ['+14 to all Attributes (implicit)', '+88 to all Attributes', 'P25: 19.8 DIV · Median: 20.9 DIV · P75: 22.1 DIV']
-  },
-  {
-    id: 'ring-rare',
-    name: 'Woe Band',
-    base: 'Sapphire Ring · ilvl 79',
-    rarity: 'rare',
-    rLabel: 'Rare',
-    ex: 18.0, ch: 3.77, div: 0.15,
-    delta: '+9.1%',
-    n: 6,
-    source: 'GGG Exch',
-    status: 'stale',
-    age: '42m',
-    pill: '18 EX?',
-    affixes: ['+28% to Cold Resistance (implicit)', '+64 to maximum Life', '+31% to Chaos Resistance', 'Note: Cached snapshot older than 30m']
-  },
-  {
-    id: 'kaom',
-    name: "Kaom's Heart",
-    base: 'Conqueror Plate · ilvl 82',
-    rarity: 'unique',
-    rLabel: 'Unique',
-    ex: null, ch: null, div: null,
-    delta: '—',
-    n: 0,
-    source: 'poe2scout',
-    status: 'null',
-    age: '—',
-    pill: '— NULL',
-    affixes: ['+1000 to maximum Life', 'No Socketed Gems', 'UNAVAILABLE_NULL: 0 verified listings in last 4h']
-  },
-  {
-    id: 'exalted',
-    name: 'Exalted Orb',
-    base: 'Stackable Currency · ilvl —',
-    rarity: 'currency',
-    rLabel: 'Currency',
-    ex: 1.0, ch: 0.21, div: 0.008,
-    delta: '+0.4%',
-    n: 1840,
-    source: 'poe.ninja',
-    status: 'fresh',
-    age: '2m',
-    pill: '1.0 EX',
-    affixes: ['Augments a Rare item with a new random modifier', 'Primary reference unit for Dawn of the Hunt']
-  },
-  {
-    id: 'gem-20',
-    name: 'Ice Strike (20/20)',
-    base: 'Uncut Skill Gem · Lvl 20',
-    rarity: 'gem',
-    rLabel: 'Skill Gem',
-    ex: 64.0, ch: 13.4, div: 0.54,
-    delta: '+11.8%',
-    n: 2,
-    source: 'poe2scout',
-    status: 'lowliq',
-    age: '9m',
-    pill: '64 EX!',
-    affixes: ['Quality +20%', 'LOW_LIQUIDITY (n=2): Excluded from Arbitrage Engine']
-  },
-  {
-    id: 'chaos',
-    name: 'Chaos Orb',
-    base: 'Stackable Currency · ilvl —',
-    rarity: 'currency',
-    rLabel: 'Currency',
-    ex: 4.78, ch: 1.0, div: 0.04,
-    delta: '-0.9%',
-    n: 920,
-    source: 'poe.ninja',
-    status: 'fresh',
-    age: '3m',
-    pill: '4.78 EX',
-    affixes: ['Removes a random modifier and adds a new one', 'Cross-rate verified via CurrencyRateSnapshot']
-  },
-  {
-    id: 'wand-null',
-    name: 'Oblivion Spine',
-    base: 'Attuned Wand · ilvl 80',
-    rarity: 'rare',
-    rLabel: 'Rare',
-    ex: null, ch: null, div: null,
-    delta: '—',
-    n: 0,
-    source: 'trade2',
-    status: 'null',
-    age: 'manual',
-    pill: '— NULL',
-    affixes: ['+4 to Level of all Cold Spell Skills', '86% increased Spell Damage', 'Requires manual trade2 query (never scraped)']
-  }
+  { id: 'divine', name: 'Divine Orb', type: 'Divisa', price: '118.4 exalted', meta: '24.8 chaos · 1.00 divine · actualizado hace 3 min', isNull: false },
+  { id: 'astramentis', name: 'Astramentis', type: 'Amuleto único', price: '20.9 divine', meta: '2,480 exalted · 19 ofertas recientes', isNull: false },
+  { id: 'kaom', name: "Kaom's Heart", type: 'Armadura única', price: 'sin datos', meta: 'cero ofertas verificables hoy — no se asume cero', isNull: true },
+  { id: 'chaos', name: 'Chaos Orb', type: 'Divisa', price: '4.78 exalted', meta: '0.04 divine · actualizado hace 3 min', isNull: false },
+  { id: 'ring', name: 'Woe Band', type: 'Anillo raro', price: '18 exalted', meta: 'precio de hace 42 min · conviene revisar', isNull: false },
+  { id: 'wand', name: 'Oblivion Spine', type: 'Varita rara', price: 'sin datos', meta: 'búsqueda manual recomendada', isNull: true }
 ];
 
-const SKILLS = {
-  filter: {
-    prompt: 'Highlight currency > 5 EX, keep unknown-price uniques visible (never treat NULL as 0).',
-    artifactTitle: 'Artifact · FilterDiffArtifact',
-    steps: [
-      {
-        tool: 'filter_read_active',
-        dur: '14 ms',
-        badge: 'fresh',
-        badgeText: 'READ-ONLY',
-        summary: 'Loaded dawn_of_hunt_strict.filter (418 rules) into isolated staging buffer.',
-        json: '{"path":".../PoE2/dawn_of_hunt_strict.filter","sha256":"a9f1...4c02","rules":418}'
-      },
-      {
-        tool: 'market_price_bundle',
-        dur: '9 ms',
-        badge: 'null',
-        badgeText: 'NULL != 0',
-        summary: 'Fetched 42 currency & unique entries. 1 item returned UNAVAILABLE_NULL and was pinned visible.',
-        json: '{"ok":39,"stale":2,"low_liq":0,"unavailable_null":["Kaom\'s Heart"]}'
-      },
-      {
-        tool: 'filter_stage_and_validate',
-        dur: '31 ms',
-        badge: 'fresh',
-        badgeText: '0 ERRORS',
-        summary: 'Checked PoE 2 keywords, block balance, RGBA colors & rule shadowing before diff.',
-        json: '{"syntax_errors":0,"shadowed_rules":0,"null_guarded":1}'
-      },
-      {
-        tool: 'artifact_emit_diff',
-        dur: '6 ms',
-        badge: 'gold',
-        badgeText: 'STAGED',
-        summary: 'Emitted FilterDiffArtifact awaiting 1-click human approval with .bak rotation.',
-        json: '{"requires_hitl":true,"backup_target":"dawn_of_hunt_strict.20261226.bak"}'
-      }
-    ]
-  },
-  upgrade: {
-    prompt: '40 EX budget: close Cold & Chaos resistance gaps for Tier 10 maps without assuming NULL prices.',
-    artifactTitle: 'Artifact · UpgradePlanArtifact',
-    steps: [
-      {
-        tool: 'character_gap_analyzer',
-        dur: '11 ms',
-        badge: 'fresh',
-        badgeText: 'FRESH',
-        summary: 'Svalinn needs +24% Cold Res and +37% Chaos Res to meet T10 endgame threshold.',
-        json: '{"cold_gap":24,"chaos_gap":37,"fire_ok":true,"lightning_ok":true}'
-      },
-      {
-        tool: 'market_price_bundle',
-        dur: '16 ms',
-        badge: 'null',
-        badgeText: '1 NULL EXCL.',
-        summary: 'Evaluated 18 candidate bases. Oblivion Spine returned NULL and was excluded from sum.',
-        json: '{"budget_ex":40,"allocated_ex":32.5,"excluded_null":1}'
-      },
-      {
-        tool: 'trade2_link_builder',
-        dur: '4 ms',
-        badge: 'fresh',
-        badgeText: 'EXACT',
-        summary: 'Built 3 deterministic trade2 query URLs capped at 16 EX, 12 EX, and 4.5 EX.',
-        json: '{"links":3,"auto_trade":false,"tos_compliant":true}'
-      }
-    ]
-  },
-  audit: {
-    prompt: 'Summarize my last session from Client.txt and flag boss damage risks before Act VI final fight.',
-    artifactTitle: 'Artifact · CampaignAuditArtifact',
-    steps: [
-      {
-        tool: 'clientlog_session_summary',
-        dur: '8 ms',
-        badge: 'fresh',
-        badgeText: 'TAIL 4ms',
-        summary: 'Parsed 1,240 lines from Client.txt (read-only shared handle). 4 deaths in 3 zones.',
-        json: '{"zones":7,"deaths":4,"top_zone":"Drowned City (3 deaths)"}'
-      },
-      {
-        tool: 'character_gap_analyzer',
-        dur: '6 ms',
-        badge: 'lowliq',
-        badgeText: 'RISK HIGH',
-        summary: '3 of 4 deaths correlate with Chaos DoT ground effects while Chaos Res is -12%.',
-        json: '{"primary_risk":"chaos_dot","current_res":-12}'
-      },
-      {
-        tool: 'hud_note_enqueue',
-        dur: '3 ms',
-        badge: 'gold',
-        badgeText: 'MODE B READY',
-        summary: 'Queued 5-second passive reminder for overlay-hud on next zone entry.',
-        json: '{"ttl_sec":5,"click_through":true}'
-      }
-    ]
-  }
-};
-
-const TM_SERIES = {
+const CHARTS = {
   divine: {
-    name: 'Divine Orb',
     points: [108, 110, 112, 111, 114, 115, null, null, 117, 119, 118, 121, 120, 118.4],
-    mad: 2.1,
-    n: 412,
-    note: '2-hour poe.ninja outage plotted as true break, never 0.'
-  },
-  astramentis: {
-    name: 'Astramentis',
-    points: [2510, 2490, 2550, 2610, null, 2580, 2520, 2495, 2460, 2490, 2530, 2505, 2470, 2480],
-    mad: 48,
-    n: 19,
-    note: 'Low-sample window omitted cleanly; MAD ignores single spike.'
+    note: 'Las 2 horas sin lectura aparecen como un corte real. Precio actual: <strong>118.4 exalted</strong>.'
   },
   kaom: {
-    name: "Kaom's Heart",
     points: [620, 615, null, null, null, null, null, 598, 604, null, null, null, null, null],
-    mad: null,
-    n: 0,
-    note: 'Current state is UNAVAILABLE_NULL. Line breaks truthfully.'
+    note: 'Ahora mismo <strong>no hay ofertas verificables</strong>. El mago lo deja visible en tu filtro.'
   }
 };
 
-const ARB_ROUTES = [
-  { route: 'EX → CH → DIV → EX', type: 'Triangular', gross: '+5.4%', gold: '1,420 g', net: '+4.1%', score: 86, state: 'fresh', label: 'FRESH' },
-  { route: 'DIV → EX → CH → DIV', type: 'Triangular', gross: '+3.9%', gold: '1,180 g', net: '+2.6%', score: 71, state: 'fresh', label: 'FRESH' },
-  { route: 'EX ↔ CH (GGG vs Scout)', type: 'Direct', gross: '+2.2%', gold: '640 g', net: '+1.5%', score: 62, state: 'fresh', label: 'FRESH' },
-  { route: 'Ice Strike (20/20) flip', type: 'Direct', gross: '+14.0%', gold: '800 g', net: '—', score: 0, state: 'lowliq', label: 'EXCL. n=2' },
-  { route: 'Woe Band → DIV', type: 'Direct', gross: '—', gold: '—', net: '—', score: 0, state: 'stale', label: 'EXCL. STALE' },
-  { route: "Kaom's Heart → EX", type: 'Direct', gross: '—', gold: '—', net: '—', score: 0, state: 'null', label: 'EXCL. NULL' }
-];
+let selectedItem = ITEMS[0];
+let filterApplied = false;
+let currentMode = 'local';
 
-let state = {
-  llmMode: 'local',
-  activeSkill: 'filter',
-  filterApplied: false,
-  selectedItemId: 'divine',
-  hudOn: true,
-  pinned: true,
-  queuedItems: [{ name: 'Woe Band (Sapphire Ring)', note: '18 EX · STALE 42m' }],
-  tmItem: 'divine',
-  tmUnit: 'EX',
-  tmMad: true
-};
-
-const RATES = { EX: 1, CH: 0.209, DIV: 1 / 118.4 };
-
-function badgeClass(s) {
-  if (s === 'fresh') return 'badge-fresh';
-  if (s === 'stale') return 'badge-stale';
-  if (s === 'lowliq') return 'badge-lowliq';
-  if (s === 'gold') return 'badge-gold';
-  return 'badge-null';
+function switchView(name) {
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+  if (name === 'mercado') drawChart(document.getElementById('mkKaom').classList.contains('active') ? 'kaom' : 'divine');
 }
 
-function switchTab(id) {
-  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
-  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + id));
-  if (id === 'timemachine') renderTm();
-}
-
-function setLlmMode(mode) {
-  state.llmMode = mode;
-  document.getElementById('btnModeLocal').classList.toggle('active', mode === 'local');
-  document.getElementById('btnModeCloud').classList.toggle('active', mode === 'cloud');
-
-  const isCloud = mode === 'cloud';
-  document.getElementById('telRam').textContent = isCloud ? '128 MB' : '142 MB';
-  const vram = document.getElementById('telVram');
-  vram.textContent = isCloud ? '0 MB (Game Safe)' : '+6.2 GB (Qwen)';
-  vram.className = isCloud ? 'vram-ok' : 'vram-warn';
-  document.getElementById('telLat').textContent = isCloud ? '0.6s TTFB' : '1.8s / step';
-
-  const provBadge = document.getElementById('harnessProviderBadge');
-  provBadge.textContent = isCloud ? 'CLOUD GATEWAY · 0 VRAM' : 'LOCAL QWEN 14B';
-  provBadge.style.color = isCloud ? '#86EFAC' : '#FDBA74';
-  provBadge.style.borderColor = isCloud ? 'rgba(74,222,128,0.45)' : 'rgba(249,115,22,0.4)';
-  provBadge.style.background = isCloud ? 'rgba(74,222,128,0.12)' : 'rgba(249,115,22,0.14)';
-
-  document.getElementById('footerModeText').innerHTML = isCloud
-    ? 'PROVIDER: <b style="color:var(--signal);">Cloud Credits Gateway (stateless · $4.82)</b>'
-    : 'PROVIDER: <b style="color:var(--lowliq);">localhost:11434/v1 (Qwen 14B)</b>';
-}
-
-function renderQueue() {
-  document.getElementById('queueCount').textContent = state.queuedItems.length + ' queued';
-  document.getElementById('queueList').innerHTML = state.queuedItems.map(q =>
-    `<div class="queue-item"><span>${q.name}</span><span class="mono" style="font-size:9.5px;color:var(--mute);">${q.note}</span></div>`
-  ).join('');
-}
-
-function selectSkill(skillId) {
-  state.activeSkill = skillId;
-  document.querySelectorAll('.skill-item').forEach(el => el.classList.remove('active'));
-  document.getElementById('skill-' + skillId).classList.add('active');
-  renderCowork(false);
-}
-
-function renderCowork(animate) {
-  const skill = SKILLS[state.activeSkill];
-  document.getElementById('missionPrompt').textContent = skill.prompt;
-  document.getElementById('artifactTitle').textContent = skill.artifactTitle;
-
-  const list = document.getElementById('traceList');
-  list.innerHTML = skill.steps.map((st, idx) => `
-    <div class="trace-step ${st.badge === 'null' ? 'has-null' : ''} ${animate ? 'pending' : ''}" id="tstep-${idx}">
-      <div class="trace-head">
-        <span class="trace-tool">${idx + 1}. ${st.tool}</span>
-        <div class="trace-meta">
-          <span class="badge ${badgeClass(st.badge)}">${st.badgeText}</span>
-          <span class="tabular">${st.dur}</span>
-        </div>
-      </div>
-      <div class="trace-summary">${st.summary}</div>
-      <div class="trace-json">${st.json}</div>
-    </div>
-  `).join('');
-
-  const total = skill.steps.length;
-  if (!animate) {
-    document.getElementById('traceProgressFill').style.width = '100%';
-    document.getElementById('traceStepCounter').textContent = `${total} / ${total}`;
-  } else {
-    document.getElementById('traceProgressFill').style.width = '0%';
-    document.getElementById('traceStepCounter').textContent = `0 / ${total}`;
-    skill.steps.forEach((_, idx) => {
-      setTimeout(() => {
-        const el = document.getElementById('tstep-' + idx);
-        if (el) el.classList.remove('pending');
-        const pct = Math.round(((idx + 1) / total) * 100);
-        document.getElementById('traceProgressFill').style.width = pct + '%';
-        document.getElementById('traceStepCounter').textContent = `${idx + 1} / ${total}`;
-      }, 180 * (idx + 1));
-    });
-  }
-
-  renderArtifact();
-}
-
-function replayTrace() { renderCowork(true); }
-
-function renderArtifact() {
-  const body = document.getElementById('artifactBody');
-  const statusBadge = document.getElementById('artifactStatus');
-
-  if (state.activeSkill === 'filter') {
-    statusBadge.textContent = state.filterApplied ? 'Applied (.bak)' : 'Validated';
-    statusBadge.className = 'badge ' + (state.filterApplied ? 'badge-fresh' : 'badge-gold');
-    body.innerHTML = `
-      <div class="validation-banner ${state.filterApplied ? 'applied' : ''}">
-        <span>${state.filterApplied
-          ? 'ATOMIC COMMIT COMPLETE · Original saved to .bak'
-          : '0 syntax errors · 0 shadowed · 1 NULL-safe guard'}</span>
-        <span>PoE 2 v0.2</span>
-      </div>
-      <div class="diff-box">
-        <div class="diff-file"><span>dawn_of_hunt_strict.filter</span><span>+6 / -3</span></div>
-        <div class="diff-line diff-ctx"><span class="ln">112</span><span>Show</span></div>
-        <div class="diff-line diff-del"><span class="ln">113</span><span>-   BaseType == "Exalted Orb" "Chaos Orb"</span></div>
-        <div class="diff-line diff-add"><span class="ln">113</span><span>+   BaseType == "Divine Orb" # 118.4 EX (FRESH)</span></div>
-        <div class="diff-line diff-add"><span class="ln">114</span><span>+   SetBorderColor 212 167 44 255</span></div>
-        <div class="diff-line diff-add"><span class="ln">115</span><span>+   SetFontSize 44</span></div>
-        <div class="diff-line diff-ctx"><span class="ln">116</span><span></span></div>
-        <div class="diff-line diff-null"><span class="ln">117</span><span>!   # NULL != 0 GUARD: Kaom's Heart kept visible</span></div>
-        <div class="diff-line diff-add"><span class="ln">118</span><span>+   Show</span></div>
-        <div class="diff-line diff-add"><span class="ln">119</span><span>+   Rarity Unique</span></div>
-        <div class="diff-line diff-add"><span class="ln">120</span><span>+   BaseType == "Conqueror Plate" # UNAVAILABLE_NULL</span></div>
-      </div>
-      <div class="artifact-actions">
-        <span class="backup-note">${state.filterApplied
-          ? 'Backup: .20261226.bak'
-          : 'Staging only · live untouched'}</span>
-        <button class="btn ${state.filterApplied ? 'btn-applied' : 'btn-primary'}" id="btnApplyFilter" onclick="applyFilter()">
-          ${state.filterApplied ? 'Applied · .bak saved' : 'Apply with .bak Backup'}
-        </button>
-      </div>
-    `;
-  } else if (state.activeSkill === 'upgrade') {
-    statusBadge.textContent = '32.5 / 40 EX';
-    statusBadge.className = 'badge badge-gold';
-    body.innerHTML = `
-      <div class="validation-banner"><span>Budget verified · 1 NULL item excluded from total</span><span>3 links</span></div>
-      <table class="data-table">
-        <thead><tr><th>Slot / Item</th><th class="num">Est.</th><th>Gain</th><th>Link</th></tr></thead>
-        <tbody>
-          <tr><td><b>Sapphire Ring</b><br><span class="mono" style="font-size:9.5px;color:var(--mute);">+32% Cold / +24% Chaos</span></td><td class="num">16.0 EX</td><td><span class="badge badge-fresh">FRESH</span></td><td><span class="mono" style="color:var(--accent);">trade2 ↗</span></td></tr>
-          <tr><td><b>Amethyst Belt</b><br><span class="mono" style="font-size:9.5px;color:var(--mute);">+22% Chaos / +78 Life</span></td><td class="num">12.0 EX</td><td><span class="badge badge-fresh">FRESH</span></td><td><span class="mono" style="color:var(--accent);">trade2 ↗</span></td></tr>
-          <tr><td><b>Cold Res Jewel</b><br><span class="mono" style="font-size:9.5px;color:var(--mute);">+12% All Ele Res</span></td><td class="num">4.5 EX</td><td><span class="badge badge-stale">STALE</span></td><td><span class="mono" style="color:var(--accent);">trade2 ↗</span></td></tr>
-          <tr class="null-hatch"><td><b>Oblivion Spine</b><br><span class="mono" style="font-size:9.5px;">Excluded from sum</span></td><td class="num">—</td><td><span class="badge badge-null">NULL</span></td><td><span class="mono">manual</span></td></tr>
-        </tbody>
-      </table>
-      <div class="artifact-actions">
-        <span class="backup-note">No auto-whisper · opens official trade2 only</span>
-        <button class="btn btn-sm" onclick="selectSkill('filter')">Back to Filter Diff</button>
-      </div>
-    `;
-  } else {
-    statusBadge.textContent = '4 Deaths';
-    statusBadge.className = 'badge badge-lowliq';
-    body.innerHTML = `
-      <div class="validation-banner" style="border-color:rgba(249,115,22,0.45);background:rgba(249,115,22,0.1);color:#FDBA74;">
-        <span>Client.txt read-only tail · 1,240 lines parsed</span><span>Act VI</span>
-      </div>
-      <div style="display:flex;flex-direction:column;gap:8px;font-size:11.5px;">
-        <div class="trace-step has-null"><strong>Drowned City (3 deaths)</strong><br><span style="color:var(--mute);">Chaos DoT spikes detected. Current Chaos Res: <b style="color:var(--lowliq);">-12%</b>.</span></div>
-        <div class="trace-step"><strong>Leveling Pace</strong><br><span style="color:var(--mute);">Avg 14.2 min / zone (baseline: 16.5 min). Strong clear speed.</span></div>
-        <div class="trace-step running"><strong>HUD Reminder Queued</strong><br><span style="color:var(--mute);">5-second passive toast active in Mode B overlay.</span></div>
-      </div>
-      <div class="artifact-actions">
-        <span class="backup-note">Source: Client.txt (shared read handle)</span>
-        <button class="btn btn-primary btn-sm" onclick="switchTab('overlays')">Preview Mode B HUD</button>
-      </div>
-    `;
-  }
+function setMode(mode) {
+  currentMode = mode;
+  document.getElementById('modeLocal').classList.toggle('active', mode === 'local');
+  document.getElementById('modeCloud').classList.toggle('active', mode === 'cloud');
+  document.getElementById('modeHint').textContent = mode === 'cloud'
+    ? 'Svalinn · nivel 78 · nube ($4.82 · sin usar tu GPU)'
+    : 'Svalinn · nivel 78 · gratis en tu PC';
 }
 
 function applyFilter() {
-  if (state.filterApplied) return;
-  state.filterApplied = true;
-  renderArtifact();
+  if (filterApplied) return;
+  filterApplied = true;
+  const btn = document.getElementById('btnApply');
+  btn.textContent = 'Aplicado con copia';
+  btn.classList.remove('btn-primary');
+  btn.classList.add('btn-done');
+  document.getElementById('applyNote').textContent = 'respaldo guardado en tu carpeta de filtros';
 }
 
-/* Overlays */
-function renderStash() {
-  const grid = document.getElementById('stashGrid');
-  grid.innerHTML = ITEMS.map(it => {
-    const color = it.rarity === 'currency' ? '#F2D27A' : it.rarity === 'unique' ? '#F59E0B' : it.rarity === 'gem' ? '#38BDF8' : '#FDE047';
-    return `
-      <button class="stash-slot ${state.selectedItemId === it.id ? 'selected' : ''}" onclick="inspectItem('${it.id}')">
-        <span class="hud-pill ${it.status}">${it.pill}</span>
-        <div class="slot-icon">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-            <path d="M12 3L20 12L12 21L4 12L12 3Z" fill="${color}" fill-opacity="0.22" stroke="${color}" stroke-width="1.8"/>
-          </svg>
-        </div>
-        <div>
-          <div class="slot-rarity r-${it.rarity}">${it.rLabel}</div>
-          <div class="slot-name">${it.name}</div>
-        </div>
-      </button>
-    `;
-  }).join('');
+function renderItems() {
+  document.getElementById('itemPicks').innerHTML = ITEMS.map(it => `
+    <button class="item-pick ${it.id === selectedItem.id ? 'selected' : ''}" onclick="selectItem('${it.id}')">
+      <span>${it.name}</span>
+      <span class="price ${it.isNull ? 'is-null' : ''}">${it.isNull ? '—' : it.price}</span>
+    </button>
+  `).join('');
+  document.getElementById('ovType').textContent = selectedItem.type;
+  const p = document.getElementById('ovPrice');
+  p.textContent = selectedItem.price;
+  p.classList.toggle('is-null', selectedItem.isNull);
+  document.getElementById('ovMeta').textContent = selectedItem.meta;
 }
 
-function inspectItem(id) {
-  state.selectedItemId = id;
-  renderStash();
-  const it = ITEMS.find(x => x.id === id);
-  document.getElementById('ocTitle').textContent = it.name;
-  document.getElementById('ocBase').textContent = it.base;
-
-  const badge = document.getElementById('ocBadge');
-  badge.className = 'badge ' + badgeClass(it.status);
-  badge.textContent = it.status === 'null' ? '— NULL' : `${it.status.toUpperCase()} ${it.age}`;
-
-  document.getElementById('ocEx').textContent = it.ex === null ? '—' : it.ex;
-  document.getElementById('ocCh').textContent = it.ch === null ? '—' : it.ch;
-  document.getElementById('ocDiv').textContent = it.div === null ? '—' : it.div;
-  document.getElementById('ocDelta').textContent = '24h: ' + it.delta;
-  document.getElementById('ocSample').textContent = 'n=' + it.n;
-  document.getElementById('ocSource').textContent = it.source;
-  document.getElementById('ocAffixes').innerHTML = it.affixes.map(a => `<div class="affix-line">· ${a}</div>`).join('');
+function selectItem(id) {
+  selectedItem = ITEMS.find(i => i.id === id);
+  renderItems();
 }
 
-function toggleHud() {
-  state.hudOn = !state.hudOn;
-  document.getElementById('gameStage').classList.toggle('hud-on', state.hudOn);
-  document.getElementById('btnToggleHud').textContent = 'Mode B HUD: ' + (state.hudOn ? 'ON' : 'OFF');
+function sendSelectedToMago() {
+  const txt = selectedItem.isNull
+    ? `${selectedItem.name} no tiene datos verificables hoy, así que <strong>no lo escondo en tu filtro</strong> ni lo cuento como cero.`
+    : `${selectedItem.name} ronda <strong>${selectedItem.price}</strong>. ${selectedItem.meta}. ¿Quieres destacarlo en tu filtro?`;
+  document.getElementById('userPrompt').textContent = `Dime qué hago con ${selectedItem.name}.`;
+  document.getElementById('replyText').innerHTML = txt;
+  document.getElementById('cursorStatus').textContent = `revisado: ${selectedItem.name}`;
+  switchView('mago');
 }
 
-function togglePin() {
-  state.pinned = !state.pinned;
-  document.getElementById('overlayCard').classList.toggle('pinned', state.pinned);
-  document.getElementById('btnPinCard').textContent = state.pinned ? 'Unpin' : 'Pin';
+function askPreset(q) {
+  document.getElementById('promptInput').value = q;
+  handlePrompt({ preventDefault() {} });
 }
 
-function sendCurrentItemToCowork() {
-  const it = ITEMS.find(x => x.id === state.selectedItemId);
-  const priceNote = it.ex === null ? 'UNAVAILABLE_NULL' : `${it.ex} EX · ${it.status.toUpperCase()}`;
-  state.queuedItems.unshift({ name: it.name, note: priceNote });
-  if (state.queuedItems.length > 3) state.queuedItems.pop();
-  state.filterApplied = false;
-  state.activeSkill = 'filter';
-  renderQueue();
-  document.querySelectorAll('.skill-item').forEach(el => el.classList.remove('active'));
-  document.getElementById('skill-filter').classList.add('active');
-  switchTab('cowork');
-  renderCowork(true);
+function handlePrompt(e) {
+  e.preventDefault();
+  const input = document.getElementById('promptInput');
+  const q = input.value.trim();
+  if (!q) return;
+  document.getElementById('userPrompt').textContent = q;
+  document.getElementById('cursorStatus').textContent = currentMode === 'cloud'
+    ? 'respondido desde la nube sin usar tu gráfica'
+    : 'respondido en tu PC sin costo';
+  document.getElementById('replyText').innerHTML =
+    `Anotado. Crucé tu personaje con los precios actuales: prioriza cerrar <strong>caos</strong> primero y mantén visibles los únicos <strong>sin datos</strong> en tu filtro.`;
+  input.value = '';
+  switchView('mago');
 }
 
-/* Time Machine SVG */
-function setTmItem(id, btn) {
-  state.tmItem = id;
-  document.querySelectorAll('#tmItemBtns .btn').forEach(b => b.classList.remove('btn-primary'));
-  btn.classList.add('btn-primary');
-  renderTm();
+function setChart(id) {
+  document.getElementById('mkDivine').classList.toggle('active', id === 'divine');
+  document.getElementById('mkKaom').classList.toggle('active', id === 'kaom');
+  drawChart(id);
 }
 
-function setTmUnit(unit) {
-  state.tmUnit = unit;
-  document.querySelectorAll('#view-timemachine .mode-btn').forEach(b => b.classList.toggle('active', b.dataset.unit === unit));
-  renderTm();
-}
-
-function toggleMad() {
-  state.tmMad = !state.tmMad;
-  document.getElementById('btnMadToggle').textContent = 'MAD Band: ' + (state.tmMad ? 'ON' : 'OFF');
-  renderTm();
-}
-
-function renderTm() {
-  const raw = TM_SERIES[state.tmItem];
-  const factor = RATES[state.tmUnit];
-  const pts = raw.points.map(v => v === null ? null : v * factor);
+function drawChart(id) {
+  const data = CHARTS[id];
+  const pts = data.points;
   const valid = pts.filter(v => v !== null);
   const minV = Math.min(...valid) * 0.94;
   const maxV = Math.max(...valid) * 1.06;
-  const W = 920, H = 280, padL = 62, padR = 24, padT = 26, padB = 34;
-  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const W = 680, H = 210, padL = 48, padR = 16, padT = 18, padB = 28;
+  const pw = W - padL - padR, ph = H - padT - padB;
+  const xOf = i => padL + (i / (pts.length - 1)) * pw;
+  const yOf = v => padT + (1 - (v - minV) / (maxV - minV || 1)) * ph;
 
-  const xOf = i => padL + (i / (pts.length - 1)) * plotW;
-  const yOf = v => padT + (1 - (v - minV) / (maxV - minV || 1)) * plotH;
-
-  let out = `
-    <defs>
-      <pattern id="nullHatch" width="8" height="8" patternTransform="rotate(45)" patternUnits="userSpaceOnUse">
-        <line x1="0" y1="0" x2="0" y2="8" stroke="rgba(148,163,184,0.28)" stroke-width="3" />
-      </pattern>
-    </defs>
-  `;
-
-  // Horizontal grid lines
-  for (let g = 0; g <= 4; g++) {
-    const val = minV + (maxV - minV) * (g / 4);
+  let svg = '';
+  [0, 0.5, 1].forEach(t => {
+    const val = minV + (maxV - minV) * t;
     const y = yOf(val);
-    out += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#1E2F49" stroke-width="1"/>`;
-    out += `<text x="${padL - 8}" y="${y + 4}" fill="#8FA3BF" font-size="10" font-family="ui-monospace, monospace" text-anchor="end">${val >= 100 ? val.toFixed(0) : val.toFixed(val < 1 ? 3 : 1)}</text>`;
-  }
+    svg += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#2a181e" stroke-width="1"/>`;
+    svg += `<text x="${padL - 8}" y="${y + 4}" fill="#7c7175" font-size="11" font-family="ui-monospace, monospace" text-anchor="end">${val.toFixed(0)}</text>`;
+  });
 
-  // NULL gap vertical hatched regions
-  let inGap = false, gapStart = 0;
+  // Gap labels
+  let inGap = false, start = 0;
   for (let i = 0; i <= pts.length; i++) {
     const isNull = i < pts.length && pts[i] === null;
-    if (isNull && !inGap) { inGap = true; gapStart = i; }
+    if (isNull && !inGap) { inGap = true; start = i; }
     if (!isNull && inGap) {
       inGap = false;
-      const x1 = xOf(Math.max(0, gapStart - 0.35));
-      const x2 = xOf(Math.min(pts.length - 1, i - 0.65));
-      out += `<rect x="${x1}" y="${padT}" width="${Math.max(18, x2 - x1)}" height="${plotH}" fill="url(#nullHatch)" stroke="rgba(148,163,184,0.4)" stroke-dasharray="3 3"/>`;
-      out += `<text x="${(x1 + Math.max(x1 + 18, x2)) / 2}" y="${padT + 14}" fill="#CBD5E1" font-size="9" font-family="ui-monospace, monospace" text-anchor="middle">NULL</text>`;
+      const x1 = xOf(Math.max(0, start - 0.3));
+      const x2 = xOf(Math.min(pts.length - 1, i - 0.7));
+      svg += `<rect x="${x1}" y="${padT}" width="${Math.max(20, x2 - x1)}" height="${ph}" fill="rgba(225,29,72,0.05)" stroke="#4a1e2a" stroke-dasharray="4 4"/>`;
+      svg += `<text x="${(x1 + Math.max(x1 + 20, x2)) / 2}" y="${padT + 18}" fill="#7c7175" font-size="10" font-family="ui-monospace, monospace" text-anchor="middle">sin datos</text>`;
     }
   }
 
-  // Broken line segments (never bridges across NULL!)
+  // Segments broken on null
   let seg = [];
-  const flushSeg = () => {
-    if (seg.length === 0) return;
-    if (state.tmMad && raw.mad) {
-      const band = raw.mad * factor;
-      const top = seg.map(p => `${p.x.toFixed(1)},${yOf(p.v + band).toFixed(1)}`).join(' ');
-      const bot = [...seg].reverse().map(p => `${p.x.toFixed(1)},${yOf(p.v - band).toFixed(1)}`).join(' ');
-      out += `<polygon points="${top} ${bot}" fill="rgba(212,167,44,0.12)" stroke="none"/>`;
-    }
+  const flush = () => {
     if (seg.length > 1) {
       const d = seg.map((p, k) => `${k === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
-      out += `<path d="${d}" fill="none" stroke="#D4A72C" stroke-width="2.4" stroke-linejoin="round"/>`;
+      svg += `<path d="${d}" fill="none" stroke="#f43f5e" stroke-width="2.2" stroke-linejoin="round"/>`;
     }
     seg.forEach(p => {
-      out += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.2" fill="#0B1220" stroke="#4ADE80" stroke-width="1.8"/>`;
+      svg += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.2" fill="#090809" stroke="#fda4af" stroke-width="1.6"/>`;
     });
     seg = [];
   };
-  pts.forEach((v, i) => {
-    if (v === null) flushSeg();
-    else seg.push({ x: xOf(i), y: yOf(v), v });
-  });
-  flushSeg();
+  pts.forEach((v, i) => v === null ? flush() : seg.push({ x: xOf(i), y: yOf(v) }));
+  flush();
 
-  // X axis labels
-  for (let i = 0; i < pts.length; i += 2) {
-    out += `<text x="${xOf(i)}" y="${H - 12}" fill="#8FA3BF" font-size="10" font-family="ui-monospace, monospace" text-anchor="middle">-${(pts.length - 1 - i)}h</text>`;
+  for (let i = 0; i < pts.length; i += 3) {
+    svg += `<text x="${xOf(i)}" y="${H - 8}" fill="#7c7175" font-size="10" font-family="ui-monospace, monospace" text-anchor="middle">-${pts.length - 1 - i}h</text>`;
   }
 
-  document.getElementById('tmSvg').innerHTML = out;
-
-  const latest = pts[pts.length - 1];
-  const nullCount = pts.filter(v => v === null).length;
-  document.getElementById('tmStats').innerHTML = `
-    <div class="stat-tile"><div class="label">Latest (${state.tmUnit})</div><div class="stat-val" style="color:${latest === null ? '#CBD5E1' : 'var(--accent)'};">${latest === null ? '— NULL' : latest.toFixed(latest < 1 ? 3 : 1)}</div></div>
-    <div class="stat-tile"><div class="label">MAD Band</div><div class="stat-val">${raw.mad === null ? '—' : '±' + (raw.mad * factor).toFixed(raw.mad * factor < 1 ? 3 : 1)}</div></div>
-    <div class="stat-tile"><div class="label">Sample Size</div><div class="stat-val">${raw.n}</div></div>
-    <div class="stat-tile"><div class="label">NULL Windows</div><div class="stat-val" style="color:#CBD5E1;">${nullCount} / ${pts.length}</div></div>
-  `;
+  document.getElementById('marketSvg').innerHTML = svg;
+  document.getElementById('chartNote').innerHTML = data.note;
 }
 
-/* Arbitrage */
-function renderArb() {
-  document.getElementById('arbBody').innerHTML = ARB_ROUTES.map(r => {
-    const excluded = r.score === 0;
-    return `
-      <tr class="${excluded ? 'null-hatch' : ''}">
-        <td class="mono" style="font-weight:600;">${r.route}</td>
-        <td style="color:var(--mute);">${r.type}</td>
-        <td class="num">${r.gross}</td>
-        <td class="num" style="color:var(--mute);">${r.gold}</td>
-        <td class="num" style="color:${excluded ? '#CBD5E1' : 'var(--signal)'};font-weight:700;">${r.net}</td>
-        <td style="white-space:nowrap;">
-          ${excluded ? '<span class="mono" style="color:#94A3B8;">—</span>'
-            : `<span class="score-bar"><span class="score-fill" style="width:${r.score}%"></span></span><span class="mono tabular">${r.score}</span>`}
-        </td>
-        <td><span class="badge ${badgeClass(r.state)}">${r.label}</span></td>
-      </tr>
-    `;
-  }).join('');
+/* Signature bottom ruby halftone / Bayer dither wave */
+function drawDither() {
+  const canvas = document.getElementById('ditherCanvas');
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, w, h);
+
+  const cell = 6;
+  const bayer4 = [
+    [0, 8, 2, 10],
+    [12, 4, 14, 6],
+    [3, 11, 1, 9],
+    [15, 7, 13, 5]
+  ];
+
+  const cols = Math.ceil(w / cell);
+  const rows = Math.ceil(h / cell);
+  for (let y = 0; y < rows; y++) {
+    const t = y / (rows - 1);
+    const density = Math.pow(t, 2.35) * 0.92;
+    for (let x = 0; x < cols; x++) {
+      const wave = 0.08 * Math.sin(x * 0.17) + 0.05 * Math.cos(x * 0.07);
+      const threshold = (bayer4[y % 4][x % 4] + 0.5) / 16;
+      if (density + wave > threshold) {
+        const bright = t > 0.78 && (x + y) % 2 === 0;
+        ctx.fillStyle = bright ? '#f43f5e' : t > 0.45 ? '#e11d48' : '#9f1239';
+        ctx.fillRect(x * cell, y * cell, cell - 2, cell - 2);
+      }
+    }
+  }
 }
 
-/* Init */
-renderQueue();
-renderCowork(false);
-renderStash();
-inspectItem('divine');
-renderArb();
-renderTm();
+window.addEventListener('resize', drawDither);
+renderItems();
+drawChart('divine');
+drawDither();
 </script>
 </body>
 </html>
