@@ -25,7 +25,7 @@
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
   --radius: 2px;
-  --measure: 1200px;
+  --measure: 1320px;
 }
 
 * {
@@ -125,8 +125,8 @@ a:focus-visible {
   margin: 0 auto;
   padding: 20px 28px 160px;
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
-  gap: 48px;
+  grid-template-columns: 168px minmax(0, 1fr) 304px;
+  gap: 40px;
   flex: 1;
   position: relative;
   z-index: 2;
@@ -203,8 +203,192 @@ a:focus-visible {
 
 /* Center stage */
 .stage {
-  max-width: 720px;
+  max-width: 680px;
   min-width: 0;
+  margin: 0 auto;
+  width: 100%;
+}
+
+/* Right Character Paper-Doll ("Muñeco") */
+.char-panel {
+  padding-top: 28px;
+  min-width: 0;
+}
+
+.char-card {
+  border-left: 1px solid var(--line);
+  padding-left: 20px;
+}
+
+.char-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 14px;
+}
+
+.char-mini {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--ruby);
+  background: var(--surface);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border-radius: var(--radius);
+  color: var(--ruby-bright);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.char-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.3;
+}
+
+.char-sub {
+  font-size: 12px;
+  color: var(--ink-mute);
+  line-height: 1.35;
+}
+
+/* Equipped gear grid — symmetric PoE 2 silhouette */
+.doll-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.gear-slot {
+  appearance: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 8px 6px;
+  min-height: 58px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  text-align: left;
+  cursor: pointer;
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+
+.gear-slot:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.gear-slot.selected {
+  border-color: var(--ruby-bright);
+  color: var(--ink);
+}
+
+.gear-slot.tall {
+  min-height: 76px;
+}
+
+.gear-slot.empty {
+  border-style: dashed;
+  color: var(--ink-mute);
+}
+
+.gear-slot.warn {
+  border-color: var(--ruby);
+}
+
+.slot-k {
+  font-size: 10px;
+  color: var(--ink-mute);
+  line-height: 1.2;
+}
+
+.slot-v {
+  font-size: 11px;
+  color: var(--ink);
+  line-height: 1.25;
+  overflow-wrap: break-word;
+  width: 100%;
+}
+
+.gear-slot.empty .slot-v {
+  color: var(--ink-mute);
+}
+
+.gear-slot.warn .slot-v {
+  color: var(--ruby-soft);
+}
+
+.doll-detail {
+  padding: 10px 0 12px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.doll-detail strong {
+  color: var(--ink);
+  display: block;
+  margin-bottom: 2px;
+}
+
+.doll-res {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-bottom: 12px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.res-item {
+  color: var(--ink-mute);
+}
+
+.res-item b {
+  display: block;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.res-item.low b {
+  color: var(--ruby-bright);
+}
+
+.oauth-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--ink-mute);
+}
+
+.ggg-disclaimer {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 8px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--ink-soft);
+  background: rgba(9, 8, 9, 0.9);
+  padding: 2px 10px;
+  z-index: 4;
+  pointer-events: none;
+  white-space: nowrap;
 }
 
 /* Centered Wizard Portrait */
@@ -605,6 +789,23 @@ a:focus-visible {
 }
 
 /* Responsive */
+@media (max-width: 1080px) {
+  .shell {
+    grid-template-columns: 150px minmax(0, 1fr);
+  }
+  .char-panel {
+    grid-column: 1 / -1;
+    padding-top: 8px;
+  }
+  .char-card {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    padding-left: 0;
+    padding-top: 20px;
+    max-width: 440px;
+  }
+}
+
 @media (max-width: 780px) {
   .topbar {
     padding: 16px 18px 8px;
@@ -613,13 +814,18 @@ a:focus-visible {
   .prompt-wrap {
     position: relative;
     bottom: auto;
-    padding: 0 18px 96px;
+    padding: 0 18px 24px;
     z-index: 2;
   }
   .shell {
     grid-template-columns: 1fr;
     gap: 24px;
     padding: 12px 18px 24px;
+  }
+  .ggg-disclaimer {
+    position: relative;
+    bottom: auto;
+    padding: 0 18px 86px;
   }
   .sidebar {
     padding-top: 4px;
@@ -773,7 +979,7 @@ a:focus-visible {
 
     <!-- VIEW: OVERLAY -->
     <section class="view" id="view-overlay">
-      <p class="user-line">Toca un objeto para ver cómo aparece la tarjeta rápida sin sacarte del juego.</p>
+      <p class="user-line">Una pulsación de tecla = una lectura. Toca un objeto para ver la tarjeta rápida sin salir del juego.</p>
 
       <div class="item-picks" id="itemPicks"></div>
 
@@ -804,6 +1010,40 @@ a:focus-visible {
       <p class="reply-text" id="chartNote"></p>
     </section>
   </main>
+
+  <!-- Right Column: Equipped Character Paper-Doll ("Muñeco") -->
+  <aside class="char-panel" aria-label="Equipo del personaje">
+    <div class="char-card">
+      <div class="char-head">
+        <div class="char-mini" aria-hidden="true">SV</div>
+        <div>
+          <div class="char-name">Svalinn</div>
+          <div class="char-sub">Nivel 78 Invoker</div>
+          <div class="char-sub">Dawn of the Hunt</div>
+        </div>
+      </div>
+
+      <div class="doll-grid" id="dollGrid"></div>
+
+      <div class="doll-res">
+        <div class="res-item">fuego<b>75%</b></div>
+        <div class="res-item low">frío<b>51%</b></div>
+        <div class="res-item">rayo<b>76%</b></div>
+        <div class="res-item low">caos<b>-12%</b></div>
+      </div>
+
+      <div class="doll-detail" id="dollDetail"></div>
+
+      <div class="oauth-row">
+        <span id="oauthState">modo local (sin cuenta)</span>
+        <button class="text-link" id="oauthBtn" onclick="toggleOauth()">conectar GGG</button>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<div class="ggg-disclaimer">
+  This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
 </div>
 
 <!-- Minimal bottom prompt -->
@@ -1023,7 +1263,64 @@ function drawDither() {
   }
 }
 
+const GEAR = [
+  { id: 'weapon', label: 'arma', name: 'Bastón helado', info: '+3 gemas de hielo, 78% daño', cls: 'tall' },
+  { id: 'helm', label: 'casco', name: 'Corona astral', info: '62 vida, +28% fuego', cls: '' },
+  { id: 'offhand', label: 'mano 2', name: 'vacío', info: 'espacio libre por usar arma a dos manos', cls: 'tall empty' },
+  { id: 'amulet', label: 'amuleto', name: 'Astramentis', info: '+88 a todos los atributos (20.9 divine)', cls: '' },
+  { id: 'chest', label: 'pechera', name: 'Coraza real', info: '110 vida, +34% rayo, sin caos', cls: 'tall' },
+  { id: 'ring1', label: 'anillo', name: 'Woe Band', info: 'frío +28%, caos +31% (dato antiguo 42m)', cls: 'warn' },
+  { id: 'gloves', label: 'guantes', name: 'Puño ágil', info: 'velocidad de ataque +14%', cls: '' },
+  { id: 'belt', label: 'cinturón', name: 'Faja vieja', info: 'prioridad de mejora (falta caos)', cls: 'warn' },
+  { id: 'boots', label: 'botas', name: 'Paso ligero', info: '25% velocidad de movimiento', cls: '' },
+  { id: 'flask1', label: 'frasco', name: 'Vida III', info: 'recuperación instantánea', cls: '' },
+  { id: 'ring2', label: 'anillo 2', name: 'Sello gris', info: 'sin precio verificable hoy', cls: 'empty' },
+  { id: 'flask2', label: 'frasco', name: 'Maná II', info: 'cargas al golpear', cls: '' }
+];
+
+let selectedGear = GEAR[5];
+let oauthConnected = false;
+
+function renderDoll() {
+  document.getElementById('dollGrid').innerHTML = GEAR.map(g => `
+    <button class="gear-slot ${g.cls} ${selectedGear.id === g.id ? 'selected' : ''}" onclick="selectGear('${g.id}')">
+      <span class="slot-k">${g.label}</span>
+      <span class="slot-v">${g.name}</span>
+    </button>
+  `).join('');
+
+  document.getElementById('dollDetail').innerHTML = `
+    <strong>${selectedGear.name}</strong>
+    ${selectedGear.info}
+    <div style="margin-top:6px;">
+      <button class="text-link" onclick="askGear()">preguntar al mago sobre esto</button>
+    </div>
+  `;
+}
+
+function selectGear(id) {
+  selectedGear = GEAR.find(g => g.id === id);
+  renderDoll();
+}
+
+function askGear() {
+  document.getElementById('userPrompt').textContent = `Revisa mi ${selectedGear.label}: ${selectedGear.name}.`;
+  document.getElementById('replyText').innerHTML =
+    `En tu ranura de <strong>${selectedGear.label}</strong> llevas <strong>${selectedGear.name}</strong> (${selectedGear.info}). Te recomiendo compararlo en <strong>Mejoras</strong> antes de gastar tus 40 exalted.`;
+  document.getElementById('cursorStatus').textContent = `revisando ${selectedGear.name}`;
+  switchView('mago');
+}
+
+function toggleOauth() {
+  oauthConnected = !oauthConnected;
+  document.getElementById('oauthState').textContent = oauthConnected
+    ? 'GGG OAuth · equipo sincronizado'
+    : 'modo local (sin cuenta)';
+  document.getElementById('oauthBtn').textContent = oauthConnected ? 'desconectar' : 'conectar GGG';
+}
+
 window.addEventListener('resize', drawDither);
+renderDoll();
 renderItems();
 drawChart('divine');
 drawDither();
