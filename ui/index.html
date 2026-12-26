@@ -56,7 +56,13 @@
     overflow-x: clip;
     -webkit-font-smoothing: antialiased;
     font-variant-numeric: tabular-nums;
+    color-scheme: dark;
+    scrollbar-color: var(--line-strong) var(--bg);
   }
+
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 2px; }
 
   body {
     min-height: 100vh;
@@ -65,12 +71,12 @@
     position: relative;
   }
 
-  button, input {
+  button, input, textarea {
     font-family: inherit;
     font-size: inherit;
   }
 
-  button:focus-visible, input:focus-visible, a:focus-visible {
+  button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible {
     outline: 2px solid var(--accent-bright);
     outline-offset: 2px;
   }
@@ -146,12 +152,13 @@
     width: 100%;
     max-width: var(--measure);
     margin: 0 auto;
-    padding: 20px 24px 140px;
+    padding: 20px 24px 48px;
     display: grid;
     grid-template-columns: 200px minmax(0, 1fr) 316px;
     gap: 24px;
     position: relative;
     z-index: 3;
+    flex: 1 0 auto;
   }
 
   /* Left Navigation */
@@ -258,21 +265,24 @@
   /* Prompt form */
   .prompt-form {
     display: flex;
-    gap: 8px;
-    padding: 8px 10px;
+    align-items: flex-end;
+    gap: 10px;
+    padding: 10px 12px;
     background: var(--surface);
     border: 1px solid var(--line-strong);
     border-bottom: 2px solid var(--accent-dim);
     margin-bottom: 14px;
   }
 
-  .prompt-form input {
+  .prompt-form textarea {
     flex: 1;
     min-width: 0;
     min-height: 44px;
     background: transparent;
     border: 0;
     color: var(--ink);
+    resize: vertical;
+    line-height: 1.45;
   }
 
   .btn-primary {
@@ -482,28 +492,49 @@
   /* SVG Chart */
   .chart-svg {
     width: 100%;
-    height: 180px;
+    height: auto;
+    aspect-ratio: 600 / 210;
     display: block;
     background: var(--bg);
     border: 1px solid var(--line);
   }
 
-  /* Legal footer */
+  .trade-link-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+  }
+
+  .trade-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--accent-soft);
+    text-decoration: none;
+    word-break: break-all;
+    font-size: 12px;
+  }
+
+  /* Legal footer — static in-flow so it never obscures cards */
   .disclaimer {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 4;
+    position: relative;
+    z-index: 3;
     background: rgba(9, 8, 9, 0.94);
     border-top: 1px solid var(--line);
-    padding: 8px 20px calc(8px + env(safe-area-inset-bottom));
+    padding: 12px 24px calc(12px + env(safe-area-inset-bottom));
     font-size: 12px;
     color: var(--ink-mute);
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
     gap: 8px;
+    margin-top: auto;
   }
 
   .dither-floor {
@@ -511,9 +542,10 @@
     left: 0;
     right: 0;
     bottom: env(safe-area-inset-bottom);
-    height: 120px;
+    height: 110px;
     pointer-events: none;
     z-index: 1;
+    opacity: 0.72;
   }
 
   .dither-floor canvas {
@@ -524,21 +556,38 @@
 
   @media (max-width: 980px) {
     .topbar {
-      padding: 12px 14px;
-      gap: 10px;
+      padding: 10px 14px;
+      gap: 8px;
+    }
+    .topbar-left {
+      gap: 8px;
+    }
+    .topbar-right {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .topbar-right .seg-btn {
+      padding: 6px 6px;
+      text-align: center;
     }
     .workspace {
       grid-template-columns: 1fr;
-      padding: 14px 14px 36px;
+      padding: 12px 14px 28px;
       gap: 14px;
     }
     .nav-col {
+      display: flex;
       flex-direction: row;
-      overflow-x: auto;
+      flex-wrap: wrap;
+      gap: 6px;
       padding-bottom: 8px;
       border-bottom: 1px solid var(--line);
     }
     .nav-btn {
+      flex: 1 1 auto;
+      padding: 8px 10px;
       white-space: nowrap;
       border: 1px solid var(--line);
       border-left: 1px solid var(--line);
@@ -547,13 +596,18 @@
     .nav-btn.active {
       border-bottom-color: var(--accent);
     }
+    .prompt-form {
+      flex-direction: column;
+      align-items: stretch;
+    }
     .guild-step {
       grid-template-columns: 1fr;
       gap: 4px;
     }
+    .hide-sm {
+      display: none;
+    }
     .disclaimer {
-      position: static;
-      z-index: 3;
       padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
     }
   }
@@ -573,9 +627,9 @@
       <span class="league-pill" id="rateBadge">GGG 80% Cap: —</span>
     </div>
     <div class="topbar-right">
-      <button type="button" class="seg-btn active" id="btnLocal">Local Qwen · $0</button>
-      <button type="button" class="seg-btn" id="btnCloud">Cloud Credits · $4.82</button>
-      <button type="button" class="seg-btn" id="btnTheme">Tema: Obsidian Ruby</button>
+      <button type="button" class="seg-btn active" id="btnLocal">Local · $0</button>
+      <button type="button" class="seg-btn" id="btnCloud">Cloud · $4.82</button>
+      <button type="button" class="seg-btn" id="btnTheme">Tema: Ruby</button>
     </div>
   </header>
 
@@ -632,7 +686,7 @@
         </div>
 
         <form class="prompt-form" id="missionForm">
-          <input id="missionInput" type="text" value="Cerrar Caos -12% en Waystone T11 con 42 Ex y proteger Goldshaper SIN_DATOS en .filter" aria-label="Instrucción para El Gremio" />
+          <textarea id="missionInput" rows="2" aria-label="Instrucción para El Gremio">Cerrar Caos -12% en Waystone T11 con 42 Ex y proteger Goldshaper SIN_DATOS en .filter</textarea>
           <button type="submit" class="btn-primary" id="runMissionBtn">Ejecutar Gremio</button>
         </form>
 
@@ -717,7 +771,7 @@
               <span class="controls-row" id="tmUnitRow"></span>
             </div>
           </div>
-          <svg class="chart-svg" id="timeMachineSvg" viewBox="0 0 600 180" preserveAspectRatio="none" aria-label="Gráfica Time Machine con huecos NULL"></svg>
+          <svg class="chart-svg" id="timeMachineSvg" viewBox="0 0 600 210" preserveAspectRatio="xMidYMid meet" aria-label="Gráfica Time Machine con huecos NULL"></svg>
         </div>
 
         <div class="panel">
@@ -725,7 +779,7 @@
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>Ítem</th><th>Exalted</th><th>Chaos</th><th>Divine</th><th>Muestra</th><th>Estado</th></tr>
+                <tr><th>Ítem</th><th>Ex</th><th class="hide-sm">Ch</th><th class="hide-sm">Div</th><th>n</th><th>Estado</th></tr>
               </thead>
               <tbody id="marketBody"></tbody>
             </table>
@@ -743,7 +797,7 @@
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>Fuente</th><th>Breaker</th><th>Tokens / Cap 80%</th><th>Límite GGG</th><th>Latencia</th><th>Estado</th></tr>
+                <tr><th>Fuente</th><th>Breaker</th><th>Tokens / Cap 80%</th><th class="hide-sm">Límite</th><th class="hide-sm">Lat.</th><th>Estado</th></tr>
               </thead>
               <tbody id="sourceHealthBody"></tbody>
             </table>
@@ -817,7 +871,7 @@
 
       document.getElementById("btnLocal").classList.toggle("active", data.llm_mode === "local");
       document.getElementById("btnCloud").classList.toggle("active", data.llm_mode === "cloud");
-      document.getElementById("btnCloud").textContent = `Cloud Credits · $${data.llm_credits_usd.toFixed(2)}`;
+      document.getElementById("btnCloud").textContent = `Cloud · $${data.llm_credits_usd.toFixed(2)}`;
 
       renderCharacter(data.character);
       renderFilterDiff(data.filter_preview);
@@ -880,11 +934,17 @@
       renderUpgrades(m.upgrades || []);
     }
 
+    function shortWorkspacePath(p) {
+      if (!p) return "";
+      const parts = p.split(/[\\/]/).filter(Boolean);
+      return parts.slice(-2).join("/");
+    }
+
     function renderFilterDiff(diff) {
       if (!diff) return;
       document.getElementById("filterMeta").textContent =
-        `Estado: ${diff.stage_state} · Reglas: ${diff.affected_rules} · Staging: ${diff.staged_path}` +
-        (diff.backup_path ? ` · Backup: ${diff.backup_path}` : "");
+        `Estado: ${diff.stage_state} · Reglas: ${diff.affected_rules} · Staging: ${shortWorkspacePath(diff.staged_path)}` +
+        (diff.backup_path ? ` · Respaldo: ${shortWorkspacePath(diff.backup_path)}` : "");
       document.getElementById("diffBox").innerHTML = diff.diff_lines
         .map(l => `<div class="diff-line ${l.kind}">${escapeHtml(l.text)}</div>`)
         .join("");
@@ -896,13 +956,23 @@
           `<div style="color:var(--ink-mute); font-size:12px;">Ejecuta El Gremio para generar enlaces deterministas de trade2.</div>`;
         return;
       }
-      document.getElementById("upgradesList").innerHTML = upgrades.map(u => `
-        <div class="slot-row ${u.price_state === "NULL" ? "null-hatch" : ""}" style="padding:8px;">
+      document.getElementById("upgradesList").innerHTML = upgrades.map((u, i) => `
+        <div class="slot-row ${u.price_state === "NULL" ? "null-hatch" : ""}" style="padding:10px;">
           <div><strong>${u.slot}</strong> · ${u.target_item} · <strong>${u.est_exalted ? u.est_exalted + " Ex" : "— NULL (SIN_DATOS)"}</strong></div>
-          <div style="color:var(--ink-soft);">${u.reason}</div>
-          <div style="color:var(--ink-mute); font-size:12px; margin-top:4px;">${u.trade2_url}</div>
+          <div style="color:var(--ink-soft); margin-top:4px;">${u.reason}</div>
+          <div class="trade-link-row">
+            <a class="trade-link" href="${u.trade2_url}" target="_blank" rel="noopener noreferrer">Abrir en trade2 ↗</a>
+            <button type="button" class="seg-btn" data-copy-url="${u.trade2_url}">Copiar URL</button>
+          </div>
         </div>
       `).join("");
+      document.querySelectorAll("[data-copy-url]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const url = btn.dataset.copyUrl;
+          try { await navigator.clipboard.writeText(url); } catch (_) {}
+          btn.textContent = "Copiado ✓";
+        });
+      });
     }
 
     function renderClientEvents(events) {
@@ -918,9 +988,9 @@
           <tr class="${isNull ? "null-hatch" : ""}">
             <td>${it.name}</td>
             <td>${fmtNum(it.price.exalted, 1)}</td>
-            <td>${fmtNum(it.price.chaos, 1)}</td>
-            <td>${fmtNum(it.price.divine, 2)}</td>
-            <td>n=${it.price.sample_size}</td>
+            <td class="hide-sm">${fmtNum(it.price.chaos, 1)}</td>
+            <td class="hide-sm">${fmtNum(it.price.divine, 2)}</td>
+            <td>${it.price.sample_size}</td>
             <td><span class="status-pill ${it.price.state}">${it.price.state}</span></td>
           </tr>
         `;
@@ -945,9 +1015,9 @@
         <tr>
           <td>${s.source}</td>
           <td>${s.breaker}</td>
-          <td>${s.available_tokens.toFixed(0)} / ${s.effective_cap_80pct}</td>
-          <td>${s.reported_limit}</td>
-          <td>${s.latency_ms ? s.latency_ms + " ms" : "—"}</td>
+          <td>${s.available_tokens.toFixed(0)}/${s.effective_cap_80pct}</td>
+          <td class="hide-sm">${s.reported_limit}</td>
+          <td class="hide-sm">${s.latency_ms ? s.latency_ms + " ms" : "—"}</td>
           <td><span class="status-pill ${s.freshness}">${s.freshness}</span></td>
         </tr>
       `).join("");
@@ -959,7 +1029,7 @@
       const points = FEATURES.tripleCurrencyUnitSwitch
         ? convertSeriesUnit(rawPoints, currentTmUnit, snapshot?.rates)
         : rawPoints.map(p => ({ ...p, display_value: p.median_exalted, display_mad: p.mad_exalted }));
-      const w = 600, h = 180, pad = 24;
+      const w = 600, h = 210, padL = 56, padR = 24, padT = 22, padB = 30;
       const vals = points.map(p => p.display_value).filter(v => v !== null && v !== undefined);
       if (!vals.length) {
         svg.innerHTML = `
@@ -971,20 +1041,30 @@
       const span = Math.max(0.05, Math.max(...vals) - Math.min(...vals));
       const minV = Math.min(...vals) - span * 0.25;
       const maxV = Math.max(...vals) + span * 0.25;
-      const xStep = (w - pad * 2) / Math.max(1, points.length - 1);
-      const yFor = v => h - pad - ((v - minV) / Math.max(0.0001, maxV - minV)) * (h - pad * 2);
+      const midV = (minV + maxV) / 2;
+      const dec = currentTmUnit === "DIV" ? 2 : 1;
+      const xStep = (w - padL - padR) / Math.max(1, points.length - 1);
+      const yFor = v => h - padB - ((v - minV) / Math.max(0.0001, maxV - minV)) * (h - padT - padB);
 
       let parts = [];
+      // Y-axis ticks & labels
+      [maxV, midV, minV].forEach(val => {
+        const y = yFor(val);
+        parts.push(`<line x1="${padL}" y1="${y.toFixed(1)}" x2="${w - padR}" y2="${y.toFixed(1)}" stroke="var(--line)" stroke-dasharray="2 4"/>`);
+        parts.push(`<text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="var(--ink-mute)" font-size="12">${val.toFixed(dec)}</text>`);
+      });
+      parts.push(`<text x="${padL - 8}" y="14" text-anchor="end" fill="var(--ink-soft)" font-size="12">${currentTmUnit}</text>`);
+
       let seg = [];
       points.forEach((p, idx) => {
-        const x = pad + idx * xStep;
+        const x = padL + idx * xStep;
         if (p.display_value === null || p.display_value === undefined) {
           if (seg.length > 1) {
             parts.push(`<polyline fill="none" stroke="var(--accent-bright)" stroke-width="2" points="${seg.join(" ")}" />`);
           }
           seg = [];
-          parts.push(`<rect x="${x - 16}" y="${pad}" width="32" height="${h - pad * 2}" fill="rgba(251,191,36,0.12)" stroke="var(--warn)" stroke-dasharray="3 3" />`);
-          parts.push(`<text x="${x}" y="${h / 2}" text-anchor="middle" fill="var(--warn)" font-size="12">NULL</text>`);
+          parts.push(`<rect x="${x - 22}" y="${padT}" width="44" height="${h - padT - padB}" fill="rgba(251,191,36,0.12)" stroke="var(--warn)" stroke-dasharray="3 3" />`);
+          parts.push(`<text x="${x}" y="${(padT + h - padB) / 2 + 4}" text-anchor="middle" fill="var(--warn)" font-size="12">NULL</text>`);
         } else {
           const y = yFor(p.display_value);
           if (showMadBand && p.display_mad !== null && p.display_mad !== undefined) {
@@ -995,7 +1075,7 @@
           seg.push(`${x.toFixed(1)},${y.toFixed(1)}`);
           parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="var(--accent-bright)" />`);
         }
-        parts.push(`<text x="${x.toFixed(1)}" y="${h - 6}" text-anchor="middle" fill="var(--ink-mute)" font-size="12">${p.timestamp}</text>`);
+        parts.push(`<text x="${x.toFixed(1)}" y="${h - 8}" text-anchor="middle" fill="var(--ink-mute)" font-size="12">${p.timestamp}</text>`);
       });
       if (seg.length > 1) {
         parts.push(`<polyline fill="none" stroke="var(--accent-bright)" stroke-width="2" points="${seg.join(" ")}" />`);
@@ -1018,7 +1098,7 @@
 
     document.getElementById("btnTheme").addEventListener("click", () => {
       const inst = document.body.classList.toggle("theme-instrument");
-      document.getElementById("btnTheme").textContent = inst ? "Tema: Instrument Panel" : "Tema: Obsidian Ruby";
+      document.getElementById("btnTheme").textContent = inst ? "Tema: Panel" : "Tema: Ruby";
     });
 
     document.getElementById("btnLocal").addEventListener("click", async () => {
@@ -1062,6 +1142,14 @@
       }
     });
 
+    document.getElementById("missionInput").addEventListener("keydown", async (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        const prompt = e.target.value.trim();
+        if (prompt) await launchMission(prompt, false);
+      }
+    });
+
     document.getElementById("missionForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const prompt = document.getElementById("missionInput").value.trim();
@@ -1094,12 +1182,13 @@
       });
     }
 
-    // Retina DPR-aware static Bayer dither floor (zero blur, zero continuous loop)
+    // Retina DPR-aware static Bayer dither floor (zero blur, zero stretch, zero continuous loop)
     function drawStaticDither() {
       const canvas = document.getElementById("ditherCanvas");
       const dpr = Math.min(window.devicePixelRatio || 1, 3);
-      const cssW = window.innerWidth;
-      const cssH = 120;
+      const rect = canvas.getBoundingClientRect();
+      const cssW = Math.round(rect.width) || window.innerWidth;
+      const cssH = Math.round(rect.height) || 110;
       canvas.width = Math.round(cssW * dpr);
       canvas.height = Math.round(cssH * dpr);
       const ctx = canvas.getContext("2d");

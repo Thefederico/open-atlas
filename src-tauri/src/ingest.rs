@@ -215,15 +215,17 @@ pub fn parse_client_log_lines(content: &str) -> Vec<ClientLogEvent> {
                 detail: "Character slain in encounter".to_string(),
             });
         } else if trimmed.contains("is now level ") {
+            let detail = trimmed
+                .split("] ")
+                .last()
+                .unwrap_or(trimmed)
+                .trim_start_matches(|c: char| c == ':' || c.is_whitespace())
+                .to_string();
             events.push(ClientLogEvent {
                 timestamp: ts,
                 kind: "level_up".to_string(),
                 zone: "Campaign/Atlas".to_string(),
-                detail: trimmed
-                    .split("] ")
-                    .last()
-                    .unwrap_or(trimmed)
-                    .to_string(),
+                detail,
             });
         }
     }
