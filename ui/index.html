@@ -258,8 +258,8 @@
           <label class="inline-field config-field">
             <span>Formato API</span>
             <select id="provFormat">
-              <option value="openai">OpenAI-compatible (/chat/completions)</option>
-              <option value="anthropic">Anthropic (/messages)</option>
+              <option value="openai">OpenAI-compatible</option>
+              <option value="anthropic">Anthropic</option>
             </select>
           </label>
 
@@ -282,6 +282,11 @@
         <label class="config-check">
           <input type="checkbox" id="provEnabled" checked>
           <span>Habilitado en la selección de modelos</span>
+        </label>
+
+        <label class="config-check" id="provClearKeyWrap" style="display:none;">
+          <input type="checkbox" id="provClearApiKey">
+          <span>Borrar API key guardada al guardar</span>
         </label>
 
         <div class="action-row">
@@ -328,6 +333,7 @@
           placeholder="Pregunta a tu mago..."
           aria-label="Pregunta a tu mago"
         >
+        <button type="submit" class="btn btn-quiet prompt-send-btn" id="btnPromptSend">Enviar</button>
       </div>
       <div class="model-bar">
         <label class="model-bar-label" for="activeModelSelect">modelo</label>

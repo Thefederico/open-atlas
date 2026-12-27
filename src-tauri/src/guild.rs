@@ -103,6 +103,16 @@ fn normalize_v1_base(base_url: &str) -> String {
     }
 }
 
+/// Normalizes OpenAI-compatible chat completions URLs so bare local Ollama endpoints (`http://127.0.0.1:11434`)
+/// route to `/v1/chat/completions` identically to probing.
+pub fn openai_chat_completions_url(base_url: &str, locality: ProviderLocality) -> String {
+    let base = match locality {
+        ProviderLocality::Local => normalize_v1_base(base_url),
+        ProviderLocality::Cloud => base_url.trim().trim_end_matches('/').to_string(),
+    };
+    format!("{base}/chat/completions")
+}
+
 /// Optional live probe to Local Ollama or Cloud provider (OpenAI-compatible or Anthropic).
 /// Runs with bounded timeout and returns None cleanly when offline or unconfigured.
 pub fn call_provider_inference(
@@ -162,7 +172,7 @@ pub fn call_provider_inference(
                 .find(|t| !t.trim().is_empty())
         }
         ProviderApiFormat::OpenAi => {
-            let url = format!("{}/chat/completions", provider.base_url.trim_end_matches('/'));
+            let url = openai_chat_completions_url(&provider.base_url, provider.locality);
             let body = OpenAiChatRequest {
                 model,
                 temperature: 0.1,
@@ -269,7 +279,10 @@ pub fn probe_ai_provider_endpoint(
             }
         }
         ProviderApiFormat::OpenAi => {
-            let models_url = format!("{trimmed}/models");
+            let models_url = match locality {
+                ProviderLocality::Local => format!("{}/models", normalize_v1_base(trimmed)),
+                ProviderLocality::Cloud => format!("{trimmed}/models"),
+            };
             let mut req = agent.get(&models_url);
             if !api_key.trim().is_empty() {
                 req = req.set("Authorization", &format!("Bearer {}", api_key.trim()));

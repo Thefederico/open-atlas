@@ -86,6 +86,46 @@ pub fn resolve_safe_ui_asset(canon_root: &Path, request_path: &str) -> Option<Pa
     }
 }
 
+fn validate_mutating_request(req: &Request, port: &str) -> Result<(), (u16, &'static str)> {
+    let expected_host_ip = format!("127.0.0.1:{port}");
+    let expected_host_lh = format!("localhost:{port}");
+    let expected_origin_ip = format!("http://127.0.0.1:{port}");
+    let expected_origin_lh = format!("http://localhost:{port}");
+
+    let mut content_type: Option<String> = None;
+    for h in req.headers() {
+        let name = h.field.as_str().as_str().to_ascii_lowercase();
+        let val = h.value.as_str().trim();
+        match name.as_str() {
+            "content-type" => content_type = Some(val.to_ascii_lowercase()),
+            "host" => {
+                let low = val.to_ascii_lowercase();
+                if low != expected_host_ip && low != expected_host_lh {
+                    return Err((403, "Invalid Host header"));
+                }
+            }
+            "origin" => {
+                let low = val.to_ascii_lowercase();
+                if low != expected_origin_ip && low != expected_origin_lh {
+                    return Err((403, "Cross-origin requests are forbidden"));
+                }
+            }
+            "sec-fetch-site" => {
+                let low = val.to_ascii_lowercase();
+                if low != "same-origin" && low != "none" {
+                    return Err((403, "Cross-site requests are forbidden"));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    match content_type {
+        Some(ct) if ct.starts_with("application/json") => Ok(()),
+        _ => Err((415, "Content-Type must be application/json")),
+    }
+}
+
 fn main() {
     let port = std::env::var("PORT").unwrap_or_else(|_| "4173".to_string());
     let addr = format!("127.0.0.1:{port}");
@@ -106,11 +146,18 @@ fn main() {
     for req in server.incoming_requests() {
         let state = Arc::clone(&state);
         let canon_root = canon_root.clone();
-        std::thread::spawn(move || handle_request(req, &state, &canon_root));
+        let port = port.clone();
+        std::thread::spawn(move || handle_request(req, &state, &canon_root, &port));
     }
 }
 
-fn handle_request(mut req: Request, state: &AppState, canon_root: &Path) {
+fn handle_request(mut req: Request, state: &AppState, canon_root: &Path, port: &str) {
+    if !matches!(req.method(), Method::Get | Method::Head) {
+        if let Err((status, msg)) = validate_mutating_request(&req, port) {
+            let _ = req.respond(json_error(status, msg));
+            return;
+        }
+    }
     let raw_url = req.url().to_string();
     let (url, query) = match raw_url.split_once('?') {
         Some((u, q)) => (u.to_string(), q.to_string()),

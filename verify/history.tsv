@@ -89,3 +89,17 @@ ts	id	event	commit	hash	note	result
 2026-12-26T23:49:45Z	null-not-zero-arbitrage	run	67b0af4	0b835f8911b3c8c9	exit 0, 0.2 s	holds
 2026-12-26T23:49:45Z	ui-currency-null-honesty	run	67b0af4	54174b120fadba2c	exit 0, 0 s	holds
 2026-12-26T23:49:45Z	ai-provider-key-mask-and-fallback	run	67b0af4	fc9a0247690d04f0	exit 0, 0.2 s	holds
+2026-12-27T00:16:32Z	guild-max-retries	run	6eed4a8	3844978f0a45e12a	exit 0, 1.9 s	holds
+2026-12-27T00:16:34Z	token-bucket-80pct	run	6eed4a8	62b23f6ba91aae81	exit 0, 0.3 s	holds
+2026-12-27T00:16:35Z	filter-atomic-bak	run	6eed4a8	0ac2ecd1b8653401	exit 0, 0.2 s	holds
+2026-12-27T00:16:35Z	null-not-zero-arbitrage	run	6eed4a8	aa2abe22dfbc25e5	exit 0, 0.2 s	holds
+2026-12-27T00:16:35Z	ui-currency-null-honesty	run	6eed4a8	54174b120fadba2c	exit 0, 0 s	holds
+2026-12-27T00:16:35Z	ai-provider-key-mask-and-fallback	run	6eed4a8	d0e1a4f07633c2e3	exit 0, 0.2 s	holds
+2026-12-27T00:16:48Z	ai-provider-key-mask-and-fallback	sync	6eed4a8	d0e1a4f07633c2e3	Round 3 added same_url_origin key retention guard and verified clear_api_key/probe cross-origin blocking	holds
+2026-12-27T00:16:48Z	filter-atomic-bak	sync	6eed4a8	0ac2ecd1b8653401	Round 3 synced last_mission.filter_diff on apply/rollback and enforced same_url_origin in probe_ai_provider; atomic .bak invariants unchanged	holds
+2026-12-27T00:16:48Z	null-not-zero-arbitrage	sync	6eed4a8	aa2abe22dfbc25e5	Round 3 fixed active_char ID, bounded scribe_memory compaction, added 0600 perms and apply_live_economy_rates; NULL!=0 arbitrage unchanged	holds
+2026-12-27T00:16:48Z	token-bucket-80pct	sync	6eed4a8	62b23f6ba91aae81	Round 3 added optional PoE 2 live economy parser gated by TokenBucket and strict positive_finite checks; 80% cap and NULL!=0 unchanged	holds
+2026-12-27T00:16:48Z	guild-max-retries	sync	6eed4a8	3844978f0a45e12a	Round 3 normalized local Ollama /v1 URL in guild.rs; Guardián audit and max-3-retry invariants unchanged and verified	holds
+2026-12-27T00:17:01Z	token-bucket-80pct	sync	6eed4a8	62b23f6ba91aae81	Round 3 added PoE 2 economy parser with positive_finite checks; 80% cap and NULL!=0 unchanged	holds
+2026-12-27T00:17:01Z	filter-atomic-bak	sync	6eed4a8	0ac2ecd1b8653401	Round 3 synced last_mission.filter_diff and added same_url_origin probe guard; atomic .bak unchanged	holds
+2026-12-27T00:17:01Z	null-not-zero-arbitrage	sync	6eed4a8	aa2abe22dfbc25e5	Round 3 fixed active_char ID, bounded scribe_memory compaction, 0600 perms, and live rates; NULL!=0 unchanged	holds

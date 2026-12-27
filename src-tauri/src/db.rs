@@ -3,7 +3,10 @@ use std::path::Path;
 use chrono::Utc;
 use rusqlite::{params, Connection};
 
-use crate::ingest::{normalize_triple_price, parse_client_log_lines, read_client_log_tail, TokenBucket};
+use crate::ingest::{
+    normalize_triple_price, parse_client_log_lines, read_client_log_tail, LiveEconomyRates,
+    TokenBucket,
+};
 use crate::knowledge::validate_skill_manifest;
 use crate::models::{
     AiProviderRecord, AiProviderUpsert, AiProviderView, ArbitrageRoute, BreakerState,
@@ -35,6 +38,7 @@ impl AtlasDb {
         let db = Self { conn };
         db.init_schema()?;
         db.seed_if_empty()?;
+        enforce_owner_only_permissions(path);
         Ok(db)
     }
 
@@ -791,12 +795,15 @@ impl AtlasDb {
         let saved_record = if let Some(existing_id) = target_id {
             if let Some(idx) = providers.iter().position(|p| p.id == existing_id) {
                 let prev_key = providers[idx].api_key.clone();
+                let same_origin = same_url_origin(&base_url, &providers[idx].base_url);
                 let next_key = if input.clear_api_key {
                     String::new()
                 } else if let Some(k) = input.api_key.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                     k.to_string()
-                } else {
+                } else if same_origin {
                     prev_key
+                } else {
+                    String::new()
                 };
                 providers[idx] = AiProviderRecord {
                     id: existing_id.to_string(),
@@ -1209,11 +1216,52 @@ impl AtlasDb {
         let json = serde_json::to_string(&profile).map_err(|e| e.to_string())?;
         self.conn
             .execute(
-                "UPDATE character_profile SET payload_json = ?1 WHERE id = ?2",
-                params![json, "vespera_lich"],
+                "INSERT OR REPLACE INTO character_profile (id, league_id, payload_json) VALUES ('active_char', 'conquerors_1_0', ?1)",
+                params![json],
             )
             .map_err(|e| e.to_string())?;
         Ok(profile)
+    }
+
+    /// Applies verified live PoE 2 currency rates into SQLite WAL without fabricating NULL items.
+    pub fn apply_live_economy_rates(&self, live: &LiveEconomyRates) -> Result<bool, String> {
+        let div = live.divine_in_exalted.filter(|v| v.is_finite() && *v > 0.0);
+        let chaos = live.chaos_in_exalted.filter(|v| v.is_finite() && *v > 0.0);
+        if div.is_none() && chaos.is_none() {
+            return Ok(false);
+        }
+        let now = Utc::now().to_rfc3339();
+        let prev = self.get_rates();
+        let next_div = div.or(prev.divine_in_exalted);
+        let next_chaos = chaos.or(prev.chaos_in_exalted);
+        let next_div_in_chaos = match (next_div, next_chaos) {
+            (Some(d), Some(c)) if d.is_finite() && d > 0.0 && c.is_finite() && c > 0.0 => {
+                Some(((d / c) * 100.0).round() / 100.0)
+            }
+            _ => None,
+        };
+        self.conn
+            .execute(
+                "INSERT INTO currency_rate_snapshot (league_id, divine_in_exalted, chaos_in_exalted, divine_in_chaos, state, timestamp_utc)
+                 VALUES ('conquerors_1_0', ?1, ?2, ?3, 'FRESH', ?4)",
+                params![next_div, next_chaos, next_div_in_chaos, now],
+            )
+            .map_err(|e| e.to_string())?;
+
+        if let Some(div_ex) = div {
+            let samples = [div_ex; 6];
+            let norm = normalize_triple_price(&samples, Some(div_ex), next_chaos, Some(1), &live.source_label);
+            self.conn
+                .execute(
+                    "UPDATE market_price_snapshot
+                     SET price_exalted = ?1, price_chaos = ?2, price_divine = ?3, state = 'FRESH', sample_size = ?4, age_minutes = 1, source = ?5, timestamp_utc = ?6
+                     WHERE item_id = 'divine_orb'",
+                    params![norm.exalted, norm.chaos, norm.divine, norm.sample_size as i64, live.source_label, now],
+                )
+                .map_err(|e| e.to_string())?;
+        }
+        self.set_config("market_feed_mode", "live")?;
+        Ok(true)
     }
 
     pub fn get_recent_scribe_memory(&self, limit: usize) -> Vec<String> {
@@ -1304,44 +1352,153 @@ impl AtlasDb {
             )
             .map_err(|e| e.to_string())?;
 
-        // Real bounded rolling compaction: keep at most 6 entries in scribe_memory.
-        let count: i64 = self
+        // Strictly bounded rolling compaction: at most 5 recent missions + 1 capped `compact_window` row.
+        let non_compact_count: i64 = self
             .conn
-            .query_row("SELECT COUNT(*) FROM scribe_memory", [], |r| r.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM scribe_memory WHERE key != 'compact_window'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap_or(0);
-        if count > 6 {
+        if non_compact_count > 5 {
+            let excess = non_compact_count - 5;
             let mut old_stmt = self
                 .conn
-                .prepare("SELECT id, summary FROM scribe_memory ORDER BY id ASC LIMIT ?1")
+                .prepare("SELECT id, summary FROM scribe_memory WHERE key != 'compact_window' ORDER BY id ASC LIMIT ?1")
                 .map_err(|e| e.to_string())?;
-            let excess = count - 5;
             let olds: Vec<(i64, String)> = old_stmt
                 .query_map(params![excess], |r| Ok((r.get(0)?, r.get(1)?)))
                 .map_err(|e| e.to_string())?
                 .filter_map(Result::ok)
                 .collect();
             if !olds.is_empty() {
-                let compacted = format!(
-                    "Resumen compactado ({} misiones previas): {}",
-                    olds.len(),
-                    olds.iter().map(|(_, s)| s.as_str()).collect::<Vec<_>>().join(" | ")
-                );
+                let existing_compact: String = self
+                    .conn
+                    .query_row(
+                        "SELECT summary FROM scribe_memory WHERE key = 'compact_window' ORDER BY id DESC LIMIT 1",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .unwrap_or_default();
+                let mut parts: Vec<String> = Vec::new();
+                let prev_body = strip_compact_prefix(&existing_compact);
+                if !prev_body.is_empty() {
+                    parts.push(truncate_chars(prev_body, 140));
+                }
+                for (_, s) in &olds {
+                    let clean = strip_compact_prefix(s);
+                    if !clean.is_empty() {
+                        parts.push(truncate_chars(clean, 64));
+                    }
+                }
+                let joined = parts.join(" · ");
+                let tail = keep_last_chars(&joined, 280);
+                let compacted = format!("Resumen compactado: {tail}");
                 let max_old_id = olds.iter().map(|(id, _)| *id).max().unwrap_or(0);
                 self.conn
-                    .execute("DELETE FROM scribe_memory WHERE id <= ?1", params![max_old_id])
+                    .execute(
+                        "DELETE FROM scribe_memory WHERE key != 'compact_window' AND id <= ?1",
+                        params![max_old_id],
+                    )
+                    .map_err(|e| e.to_string())?;
+                self.conn
+                    .execute("DELETE FROM scribe_memory WHERE key = 'compact_window'", [])
                     .map_err(|e| e.to_string())?;
                 self.conn
                     .execute(
-                        "INSERT INTO scribe_memory (key, summary, updated_utc) VALUES (?1, ?2, ?3)",
-                        params![format!("compact_{}", mission.mission_id), compacted, now],
+                        "INSERT INTO scribe_memory (key, summary, updated_utc) VALUES ('compact_window', ?1, ?2)",
+                        params![compacted, now],
                     )
                     .map_err(|e| e.to_string())?;
+                let _ = self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
             }
         }
 
         Ok(())
     }
 }
+
+fn strip_compact_prefix(s: &str) -> &str {
+    let mut cur = s.trim();
+    loop {
+        if let Some(rest) = cur.strip_prefix("Resumen compactado:") {
+            cur = rest.trim();
+        } else if cur.starts_with("Resumen compactado (") {
+            if let Some(idx) = cur.find("):") {
+                cur = cur[idx + 2..].trim();
+            } else {
+                break;
+            }
+        } else {
+            break;
+        }
+    }
+    cur
+}
+
+fn truncate_chars(s: &str, max_chars: usize) -> String {
+    let single = s.replace(['\r', '\n'], " ");
+    let mut iter = single.chars();
+    let collected: String = iter.by_ref().take(max_chars).collect();
+    if iter.next().is_some() {
+        let shortened: String = collected.chars().take(max_chars.saturating_sub(1)).collect();
+        format!("{shortened}…")
+    } else {
+        collected
+    }
+}
+
+fn keep_last_chars(s: &str, max_chars: usize) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    if chars.len() <= max_chars {
+        s.to_string()
+    } else {
+        chars[chars.len() - max_chars..].iter().collect()
+    }
+}
+
+/// Returns true only when both URLs use `http`/`https` and share the exact same scheme + host[:port].
+pub fn same_url_origin(a: &str, b: &str) -> bool {
+    match (extract_origin(a), extract_origin(b)) {
+        (Some(oa), Some(ob)) => oa == ob,
+        _ => false,
+    }
+}
+
+fn extract_origin(url: &str) -> Option<(String, String)> {
+    let trimmed = url.trim();
+    let (scheme, rest) = if let Some(r) = trimmed.strip_prefix("https://") {
+        ("https", r)
+    } else if let Some(r) = trimmed.strip_prefix("http://") {
+        ("http", r)
+    } else {
+        return None;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("").trim();
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    Some((scheme.to_string(), authority.to_lowercase()))
+}
+
+#[cfg(unix)]
+fn enforce_owner_only_permissions(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    for suffix in ["", "-wal", "-shm"] {
+        let mut os = path.as_os_str().to_os_string();
+        if !suffix.is_empty() {
+            os.push(suffix);
+        }
+        let target = std::path::PathBuf::from(os);
+        if target.exists() {
+            let _ = std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o600));
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn enforce_owner_only_permissions(_path: &Path) {}
 
 pub fn parse_price_state(s: &str) -> PriceState {
     match s.to_uppercase().as_str() {

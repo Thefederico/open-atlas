@@ -300,3 +300,95 @@ pub fn probe_live_currency_feed(bucket: &mut TokenBucket, url: &str) -> Result<S
         }
     }
 }
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LiveEconomyRates {
+    pub divine_in_exalted: Option<f64>,
+    pub chaos_in_exalted: Option<f64>,
+    pub source_label: String,
+}
+
+fn positive_finite(val: &serde_json::Value) -> Option<f64> {
+    val.as_f64().filter(|v| v.is_finite() && *v > 0.0)
+}
+
+/// Parses read-only PoE 2 economy responses from poe2scout (`items`) or poe.ninja (`lines`).
+/// Strictly preserves NULL != 0: missing, zero, negative, or non-finite values stay `None`.
+pub fn parse_live_poe2_economy_json(body: &str, source_label: &str) -> Option<LiveEconomyRates> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let mut divine_in_exalted: Option<f64> = None;
+    let mut chaos_in_exalted: Option<f64> = None;
+
+    if let Some(items) = v.get("items").and_then(|x| x.as_array()) {
+        for item in items {
+            let api_id = item
+                .get("apiId")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_lowercase();
+            let text = item
+                .get("text")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_lowercase();
+            let price = item
+                .get("currentPrice")
+                .and_then(positive_finite)
+                .or_else(|| {
+                    item.get("priceLogs")
+                        .and_then(|x| x.as_array())
+                        .and_then(|arr| arr.iter().rev().find_map(|p| p.get("price").and_then(positive_finite)))
+                });
+            if api_id == "divine" || text == "divine orb" {
+                divine_in_exalted = divine_in_exalted.or(price);
+            } else if api_id == "chaos" || text == "chaos orb" {
+                chaos_in_exalted = chaos_in_exalted.or(price);
+            }
+        }
+    }
+
+    if let Some(lines) = v.get("lines").and_then(|x| x.as_array()) {
+        for line in lines {
+            let id = line
+                .get("id")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_lowercase();
+            let name = line
+                .get("currencyTypeName")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_lowercase();
+            let price = line
+                .get("exaltedValue")
+                .and_then(positive_finite)
+                .or_else(|| line.get("primaryValue").and_then(positive_finite))
+                .or_else(|| line.get("chaosEquivalent").and_then(positive_finite));
+            if id == "divine" || name == "divine orb" {
+                divine_in_exalted = divine_in_exalted.or(price);
+            } else if id == "chaos" || name == "chaos orb" {
+                chaos_in_exalted = chaos_in_exalted.or(price);
+            }
+        }
+    }
+
+    if divine_in_exalted.is_none() && chaos_in_exalted.is_none() {
+        return None;
+    }
+    Some(LiveEconomyRates {
+        divine_in_exalted,
+        chaos_in_exalted,
+        source_label: source_label.to_string(),
+    })
+}
+
+/// Fetches live read-only PoE 2 currency rates gated by TokenBucket 80% + CircuitBreaker.
+pub fn fetch_live_poe2_economy(
+    bucket: &mut TokenBucket,
+    url: &str,
+    source_label: &str,
+) -> Result<LiveEconomyRates, String> {
+    let body = probe_live_currency_feed(bucket, url)?;
+    parse_live_poe2_economy_json(&body, source_label)
+        .ok_or_else(|| format!("Feed {source_label} returned no valid positive PoE 2 currency rates"))
+}

@@ -441,7 +441,7 @@ function renderSnapshot(data) {
     `Sistema: ${data.platform.os}. ${data.platform.mode_a_rule}. ${data.platform.ggg_tos_note}.`;
 
   if (data.last_mission) {
-    renderMission(data.last_mission);
+    renderMission(data.last_mission, { syncFilterDiff: false });
   }
 }
 
@@ -513,6 +513,10 @@ function applyProviderPreset(presetKey) {
   document.getElementById("providerFormTitle").textContent = "Agregar proveedor de IA";
   document.getElementById("btnSaveProvider").textContent = "Agregar proveedor";
   document.getElementById("btnCancelProvider").style.display = "none";
+  const clearKey = document.getElementById("provClearApiKey");
+  const clearWrap = document.getElementById("provClearKeyWrap");
+  if (clearKey) clearKey.checked = false;
+  if (clearWrap) clearWrap.style.display = "none";
   updateApiKeyHint(preset.locality, false, "");
 }
 
@@ -540,6 +544,10 @@ function resetProviderForm() {
   document.getElementById("providerFormTitle").textContent = "Agregar proveedor de IA";
   document.getElementById("btnSaveProvider").textContent = "Agregar proveedor";
   document.getElementById("btnCancelProvider").style.display = "none";
+  const clearKey = document.getElementById("provClearApiKey");
+  const clearWrap = document.getElementById("provClearKeyWrap");
+  if (clearKey) clearKey.checked = false;
+  if (clearWrap) clearWrap.style.display = "none";
   updateApiKeyHint("cloud", false, "");
 }
 
@@ -552,6 +560,10 @@ function editProviderInForm(p) {
   document.getElementById("provApiKey").value = "";
   document.getElementById("provModels").value = (p.models || []).join(", ");
   document.getElementById("provEnabled").checked = Boolean(p.enabled);
+  const clearKey = document.getElementById("provClearApiKey");
+  const clearWrap = document.getElementById("provClearKeyWrap");
+  if (clearKey) clearKey.checked = false;
+  if (clearWrap) clearWrap.style.display = p.has_api_key ? "inline-flex" : "none";
   document.getElementById("providerFormTitle").textContent = `Editar proveedor: ${p.name}`;
   document.getElementById("btnSaveProvider").textContent = "Guardar cambios";
   document.getElementById("btnCancelProvider").style.display = "inline-flex";
@@ -773,15 +785,14 @@ function renderDoll(c) {
   }
 }
 
-function renderMission(m) {
+function renderMission(m, { syncFilterDiff = true } = {}) {
   document.getElementById("userPrompt").textContent = m.prompt;
   document.getElementById("toolSteps").innerHTML = m.steps
     .map((st) => {
       const sqCls = st.data_status === "NULL" || st.vetoed ? "sq-null" : "sq-solid";
       return `
         <li class="tool-step ${st.vetoed ? "vetoed" : ""}">
-          <span class="${sqCls}"></span>
-          <span>${escapeHtml(st.role)} / ${escapeHtml(st.action)}</span>
+          <span class="step-head"><span class="${sqCls}"></span><span>${escapeHtml(st.role)} / ${escapeHtml(st.action)}</span></span>
           <span class="note">${escapeHtml(st.summary)}</span>
         </li>`;
     })
@@ -796,7 +807,7 @@ function renderMission(m) {
   document.getElementById("cursorStatus").textContent =
     `estado ${m.state} (${m.retries}/${m.max_retries} vetos del guardián · ${mModel})`;
 
-  if (m.filter_diff) {
+  if (syncFilterDiff && m.filter_diff) {
     renderFilterDiff(m.filter_diff);
   }
   renderUpgrades(m.upgrades || []);
@@ -925,6 +936,17 @@ function renderOverlayItems(items) {
 }
 
 function renderMarket(data) {
+  const demoTag = document.getElementById("marketDemoTag");
+  if (demoTag) {
+    const hasLive = (data.market_items || []).some((it) => {
+      const src = (it.price?.source || "").toLowerCase();
+      return src.includes("(live)") || src.includes("en vivo");
+    });
+    demoTag.textContent = hasLive
+      ? "EN VIVO (parcial) · SQLite WAL"
+      : "DEMO OFFLINE · precios seed en SQLite WAL";
+  }
+
   document.getElementById("marketBody").innerHTML = data.market_items
     .map((it) => {
       const isNull = it.price.state === "NULL";
@@ -1349,7 +1371,7 @@ function wireControls() {
           api_format,
           base_url,
           api_key: apiKeyRaw || null,
-          clear_api_key: false,
+          clear_api_key: Boolean(document.getElementById("provClearApiKey")?.checked),
           models,
           enabled,
         });

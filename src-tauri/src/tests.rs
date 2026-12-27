@@ -4,15 +4,19 @@ mod tests {
     use tempfile::TempDir;
 
     use crate::commands::AppState;
-    use crate::db::AtlasDb;
-    use crate::guild::{guardian_audit, run_guild_mission, ForgeOutput, MAX_GUARDIAN_RETRIES};
+    use crate::db::{same_url_origin, AtlasDb};
+    use crate::guild::{
+        guardian_audit, openai_chat_completions_url, run_guild_mission, ForgeOutput,
+        MAX_GUARDIAN_RETRIES,
+    };
     use crate::ingest::{
-        normalize_triple_price, parse_client_log_lines, trimmed_median, RequestPriority, TokenBucket,
+        normalize_triple_price, parse_client_log_lines, parse_live_poe2_economy_json,
+        trimmed_median, RequestPriority, TokenBucket,
     };
     use crate::knowledge::validate_skill_manifest;
     use crate::models::{
         AiProviderUpsert, BreakerState, FilterStageState, GuildRunState, PriceState,
-        ProviderApiFormat, ProviderLocality,
+        ProviderApiFormat, ProviderLocality, ProviderProbeRequest,
     };
     use crate::platform::{apply_staged_filter_atomic, stage_filter_proposal, validate_poe2_filter};
 
@@ -349,5 +353,223 @@ mod tests {
         assert!(!snap7.providers.iter().any(|p| p.id == anth.id));
         assert_eq!(snap7.active_provider_id, "ollama_local");
         assert_eq!(snap7.llm_mode, "local");
+    }
+
+    #[test]
+    fn probe_and_upsert_block_cross_origin_key_exfiltration() {
+        assert!(same_url_origin("https://api.openai.com/v1", "https://api.openai.com/v2/models"));
+        assert!(same_url_origin("http://127.0.0.1:11434", "http://127.0.0.1:11434/v1"));
+        assert!(!same_url_origin("https://api.openai.com/v1", "http://127.0.0.1:9999/v1"));
+        assert!(!same_url_origin("https://api.openai.com/v1", "https://evil.example/v1"));
+        assert!(!same_url_origin("https://user:pass@api.openai.com/v1", "https://api.openai.com/v1"));
+
+        let tmp = TempDir::new().unwrap();
+        let state = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        state
+            .upsert_ai_provider(AiProviderUpsert {
+                id: Some("openai_cloud".into()),
+                name: "OpenAI".into(),
+                locality: ProviderLocality::Cloud,
+                api_format: ProviderApiFormat::OpenAi,
+                base_url: "https://api.openai.com/v1".into(),
+                api_key: Some("sk-secret-do-not-leak-4444".into()),
+                clear_api_key: false,
+                models: vec!["gpt-4o-mini".into()],
+                enabled: true,
+            })
+            .unwrap();
+
+        // Spawn a local trap HTTP server and verify probe NEVER forwards the stored OpenAI key.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let trap_port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let done_srv = std::sync::Arc::clone(&done);
+        let server_thread = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            while !done_srv.load(std::sync::atomic::Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let mut buf = [0u8; 2048];
+                        let n = stream.read(&mut buf).unwrap_or(0);
+                        let req_text = String::from_utf8_lossy(&buf[..n]).to_string();
+                        let _ = stream.write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\n\r\n{\"data\":[]}",
+                        );
+                        return req_text;
+                    }
+                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    Err(_) => break,
+                }
+            }
+            String::new()
+        });
+
+        let probe = state.probe_ai_provider(ProviderProbeRequest {
+            provider_id: Some("openai_cloud".into()),
+            locality: Some(ProviderLocality::Cloud),
+            api_format: Some(ProviderApiFormat::OpenAi),
+            base_url: Some(format!("http://127.0.0.1:{trap_port}/v1")),
+            api_key: None,
+        });
+        assert!(!probe.ok, "cloud probe without key on foreign origin must fail");
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        let captured = server_thread.join().unwrap_or_default();
+        assert!(
+            !captured.contains("sk-secret-do-not-leak-4444"),
+            "probe must NOT forward stored API key to a different origin: {captured}"
+        );
+        // Because stored key wasn't forwarded and caller passed no key, probe returns error before or without auth
+        assert!(
+            captured.is_empty() || !captured.to_lowercase().contains("authorization:"),
+            "probe must not send Authorization header to foreign origin"
+        );
+
+        // Changing base_url origin on upsert without supplying a new key MUST drop the previous key.
+        let snap_changed = state
+            .upsert_ai_provider(AiProviderUpsert {
+                id: Some("openai_cloud".into()),
+                name: "OpenAI".into(),
+                locality: ProviderLocality::Cloud,
+                api_format: ProviderApiFormat::OpenAi,
+                base_url: "https://other.example/v1".into(),
+                api_key: None,
+                clear_api_key: false,
+                models: vec!["gpt-4o-mini".into()],
+                enabled: true,
+            })
+            .unwrap();
+        let changed = snap_changed.providers.iter().find(|p| p.id == "openai_cloud").unwrap();
+        assert!(!changed.has_api_key);
+
+        // clear_api_key: true clears even when origin stays the same.
+        state
+            .upsert_ai_provider(AiProviderUpsert {
+                id: Some("openai_cloud".into()),
+                name: "OpenAI".into(),
+                locality: ProviderLocality::Cloud,
+                api_format: ProviderApiFormat::OpenAi,
+                base_url: "https://api.openai.com/v1".into(),
+                api_key: Some("sk-readded-8888".into()),
+                clear_api_key: false,
+                models: vec!["gpt-4o-mini".into()],
+                enabled: true,
+            })
+            .unwrap();
+        let snap_cleared = state
+            .upsert_ai_provider(AiProviderUpsert {
+                id: Some("openai_cloud".into()),
+                name: "OpenAI".into(),
+                locality: ProviderLocality::Cloud,
+                api_format: ProviderApiFormat::OpenAi,
+                base_url: "https://api.openai.com/v1".into(),
+                api_key: None,
+                clear_api_key: true,
+                models: vec!["gpt-4o-mini".into()],
+                enabled: true,
+            })
+            .unwrap();
+        let cleared = snap_cleared.providers.iter().find(|p| p.id == "openai_cloud").unwrap();
+        assert!(!cleared.has_api_key);
+    }
+
+    #[test]
+    fn character_profile_patch_persists_in_sqlite() {
+        std::env::set_var("OPEN_ATLAS_DISABLE_OLLAMA", "1");
+        let tmp = TempDir::new().unwrap();
+        let state = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        let updated = state.update_character_profile(150.0, 60).unwrap();
+        assert!((updated.budget_exalted - 150.0).abs() < 0.01);
+        assert_eq!(updated.res_chaos, 60);
+
+        let snap = state.snapshot();
+        assert!((snap.character.budget_exalted - 150.0).abs() < 0.01);
+        assert_eq!(snap.character.res_chaos, 60);
+
+        // Survives full SQLite reload from disk.
+        let reloaded = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        let snap2 = reloaded.snapshot();
+        assert!((snap2.character.budget_exalted - 150.0).abs() < 0.01);
+        assert_eq!(snap2.character.res_chaos, 60);
+    }
+
+    #[test]
+    fn scribe_memory_compaction_stays_bounded_across_many_missions() {
+        std::env::set_var("OPEN_ATLAS_DISABLE_OLLAMA", "1");
+        let tmp = TempDir::new().unwrap();
+        let state = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        for i in 0..20 {
+            let prompt = format!("Misión #{i}: revisar waystones tier 15 y anillo con resistencia al caos y filtros");
+            let _ = state.execute_mission(&prompt, false).unwrap();
+        }
+        let db = state.db.lock().expect("db lock");
+        let rows = db.get_recent_scribe_memory(20);
+        assert!(rows.len() <= 6, "expected <= 6 rows, got {}", rows.len());
+        for (idx, row) in rows.iter().enumerate() {
+            let len = row.chars().count();
+            assert!(
+                len <= 320,
+                "scribe_memory row {idx} exceeded 320 chars ({len}): {row}"
+            );
+            assert!(
+                !row.contains("Resumen compactado ("),
+                "old recursive prefix must never remain: {row}"
+            );
+        }
+    }
+
+    #[test]
+    fn live_poe2_economy_parser_and_ollama_v1_normalization() {
+        assert_eq!(
+            openai_chat_completions_url("http://127.0.0.1:11434", ProviderLocality::Local),
+            "http://127.0.0.1:11434/v1/chat/completions"
+        );
+        assert_eq!(
+            openai_chat_completions_url("http://127.0.0.1:11434/v1/", ProviderLocality::Local),
+            "http://127.0.0.1:11434/v1/chat/completions"
+        );
+        assert_eq!(
+            openai_chat_completions_url("https://api.openai.com/v1", ProviderLocality::Cloud),
+            "https://api.openai.com/v1/chat/completions"
+        );
+
+        let scout_json = r#"{
+            "items": [
+                {"apiId": "divine", "text": "Divine Orb", "currentPrice": 124.5},
+                {"apiId": "chaos", "text": "Chaos Orb", "currentPrice": 3.5},
+                {"apiId": "zero_bad", "text": "Zero Bad", "currentPrice": 0}
+            ]
+        }"#;
+        let parsed = parse_live_poe2_economy_json(scout_json, "poe2scout (live)").unwrap();
+        assert_eq!(parsed.divine_in_exalted, Some(124.5));
+        assert_eq!(parsed.chaos_in_exalted, Some(3.5));
+
+        let ninja_json = r#"{
+            "lines": [
+                {"currencyTypeName": "Divine Orb", "exaltedValue": 130.0},
+                {"id": "chaos", "primaryValue": 0.0}
+            ]
+        }"#;
+        let parsed_ninja = parse_live_poe2_economy_json(ninja_json, "poe.ninja (live)").unwrap();
+        assert_eq!(parsed_ninja.divine_in_exalted, Some(130.0));
+        assert_eq!(parsed_ninja.chaos_in_exalted, None, "0.0 must stay None");
+
+        assert!(parse_live_poe2_economy_json(r#"{"items":[{"text":"Divine Orb","currentPrice":0}]}"#, "x").is_none());
+
+        let db = AtlasDb::open_in_memory().unwrap();
+        assert!(db.apply_live_economy_rates(&parsed).unwrap());
+        let rates = db.get_rates();
+        assert_eq!(rates.divine_in_exalted, Some(124.5));
+        assert_eq!(rates.chaos_in_exalted, Some(3.5));
+        let items = db.get_market_items();
+        let divine = items.iter().find(|i| i.id == "divine_orb").unwrap();
+        assert_eq!(divine.price.exalted, Some(124.5));
+        assert_eq!(divine.price.source, "poe2scout (live)");
+        // Unverified NULL item must stay NULL!
+        let null_item = items.iter().find(|i| i.id == "goldshaper_new").unwrap();
+        assert_eq!(null_item.price.state, PriceState::Null);
+        assert!(null_item.price.exalted.is_none());
     }
 }

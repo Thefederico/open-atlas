@@ -286,9 +286,17 @@ body.is-thinking .avatar-frame {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 6px 10px;
   color: var(--ruby-bright);
   font-size: 13.5px;
+}
+
+.step-head {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: nowrap;
+  min-width: 0;
 }
 
 .tool-step.vetoed { color: var(--warn); }
@@ -984,6 +992,13 @@ body.is-thinking .prompt-form { border-bottom-color: #fb923c; }
 }
 
 .prompt-input::placeholder { color: var(--ink-mute); }
+
+.prompt-send-btn {
+  min-height: 44px;
+  padding: 0 14px;
+  flex-shrink: 0;
+  font-size: 13px;
+}
 
 .ggg-disclaimer {
   position: relative;

@@ -24,11 +24,15 @@ PORT=4173 cargo run --manifest-path src-tauri/Cargo.toml --bin preview_server
 cargo run --manifest-path src-tauri/Cargo.toml
 ```
 
-> **Note:** Set `OPEN_ATLAS_FILTER_PATH` to target a specific `.filter` file (otherwise Open Atlas auto-detects `Documents/My Games/Path of Exile 2/OpenAtlas.filter` if present, or its app-data directory). Set `OPEN_ATLAS_CLIENT_TXT` to tail a real PoE 2 `Client.txt`.
+> **Environment variables:**
+> - `OPEN_ATLAS_DATA_DIR`: override the local SQLite WAL / backups directory.
+> - `OPEN_ATLAS_FILTER_PATH`: target a specific `.filter` file (otherwise auto-detects `Documents/My Games/Path of Exile 2/OpenAtlas.filter` if present, or app data).
+> - `OPEN_ATLAS_CLIENT_TXT`: tail a real PoE 2 `Client.txt` in read-only mode.
+> - `OPEN_ATLAS_MARKET_FEED_URL`: override the read-only PoE 2 currency feed (defaults to `poe2scout.com`; set `OPEN_ATLAS_DISABLE_LIVE_MARKET=1` to force offline seed mode).
 
 ## Honest Limits
 
 - **Windows Overlays & WGC/OCR:** Win32 `WS_EX_NOACTIVATE`, `WS_EX_TOOLWINDOW`, `WS_EX_TRANSPARENT`, and Windows Graphics Capture OCR currently expose platform capability stubs (`false`) pending a native Windows CI/hardware test pass.
-- **Market Feeds & `Client.txt`:** `Client.txt` log tailing reads `OPEN_ATLAS_CLIENT_TXT` when set; live GGG quota probes consume the persistent 80% token bucket with measured latency while market prices/items use local SQLite demo fixtures offline.
-- **LLM Inference:** Local mode probes Ollama/LM Studio (`http://127.0.0.1:11434/v1`, 5s timeout) and falls back cleanly to Guardián-verified Rust synthesis when offline.
+- **Market Feeds & `Client.txt`:** Refreshing market sources probes GGG's public leagues endpoint (recording measured latency and consuming the persistent 80% token bucket) and attempts a read-only `poe2scout` currency rate fetch into SQLite WAL while preserving strict `NULL != 0` for unverified items; when offline, prices fall back cleanly to local `DEMO OFFLINE` seed fixtures.
+- **LLM Inference & Multi-Provider Config:** Configure local providers (**Ollama** / **LM Studio**, auto-normalizing `/v1`, `6s` timeout) and BYOK cloud providers (**OpenAI**, **Anthropic**, **OpenRouter**, **Groq**, **Custom**, `12s` timeout) directly in the **Config** tab. API keys are masked in UI responses, stored in owner-only (`0600`) SQLite, never sent cross-origin on URL changes, and can be cleared anytime. When offline or unconfigured, El Gremio falls back cleanly to Guardián-verified Rust synthesis.
 - **Legal:** This product isn't affiliated with or endorsed by Grinding Gear Games in any way.

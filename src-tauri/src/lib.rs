@@ -20,7 +20,7 @@ use tauri::{
 use crate::commands::AppState;
 use crate::models::{
     AiProviderUpsert, CharacterProfile, FilterDiff, GuildMissionResult, LibraryRuleDto,
-    ProviderProbeRequest, ProviderProbeResult, SkillEntry, TimeMachinePoint, WorkspaceSnapshot,
+    ProviderProbeRequest, ProviderProbeResult, TimeMachinePoint, WorkspaceSnapshot,
 };
 
 #[tauri::command]
@@ -104,17 +104,6 @@ async fn refresh_market_sources_cmd(state: State<'_, Arc<AppState>>) -> Result<W
     tauri::async_runtime::spawn_blocking(move || st.refresh_market_sources())
         .await
         .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn validate_skill_cmd(
-    state: State<'_, Arc<AppState>>,
-    id: String,
-    name: String,
-    allowed_tools: Vec<String>,
-    body: String,
-) -> Result<SkillEntry, String> {
-    state.validate_skill(&id, &name, allowed_tools, &body)
 }
 
 #[tauri::command]
@@ -218,7 +207,6 @@ pub fn run() {
             rollback_filter_from_bak,
             get_library_facts,
             refresh_market_sources_cmd,
-            validate_skill_cmd,
             set_character_profile_cmd,
             toggle_window
         ])

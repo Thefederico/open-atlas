@@ -2,14 +2,14 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Instant;
 
-use crate::db::{locality_str, AtlasDb};
+use crate::db::{locality_str, same_url_origin, AtlasDb};
 use crate::guild::{build_poe2_filter_text, probe_ai_provider_endpoint, run_guild_mission};
-use crate::ingest::{probe_live_currency_feed, TokenBucket};
-use crate::knowledge::{poe2_verified_facts, validate_skill_manifest};
+use crate::ingest::{fetch_live_poe2_economy, probe_live_currency_feed, TokenBucket};
+use crate::knowledge::poe2_verified_facts;
 use crate::models::{
     AiProviderUpsert, CharacterProfile, FilterDiff, FilterStageState, GuildMissionResult,
     LibraryRuleDto, ProviderApiFormat, ProviderLocality, ProviderProbeRequest, ProviderProbeResult,
-    SkillEntry, WorkspaceSnapshot,
+    WorkspaceSnapshot,
 };
 use crate::platform::{apply_staged_filter_atomic, detect_capabilities, stage_filter_proposal};
 
@@ -204,10 +204,21 @@ impl AppState {
             .api_format
             .or_else(|| stored.as_ref().map(|p| p.api_format))
             .unwrap_or(ProviderApiFormat::OpenAi);
+        // Never attach stored api_key when caller overrides base_url to a different origin.
+        let stored_key_allowed = stored
+            .as_ref()
+            .map(|p| same_url_origin(&base_url, &p.base_url))
+            .unwrap_or(false);
         let api_key = req
             .api_key
             .filter(|s| !s.trim().is_empty())
-            .or_else(|| stored.as_ref().map(|p| p.api_key.clone()))
+            .or_else(|| {
+                if stored_key_allowed {
+                    stored.as_ref().map(|p| p.api_key.clone())
+                } else {
+                    None
+                }
+            })
             .unwrap_or_default();
 
         probe_ai_provider_endpoint(&base_url, locality, api_format, &api_key)
@@ -245,6 +256,9 @@ impl AppState {
         let current = self.staged_diff.lock().expect("diff lock").clone();
         let applied = apply_staged_filter_atomic(&self.filter_target, &self.backup_dir, &current)?;
         *self.staged_diff.lock().expect("diff lock") = applied.clone();
+        if let Some(m) = self.last_mission.lock().expect("mission lock").as_mut() {
+            m.filter_diff = Some(applied.clone());
+        }
         Ok(applied)
     }
 
@@ -271,6 +285,9 @@ impl AppState {
         restored.stage_state = FilterStageState::Unstaged;
         restored.backup_path = find_latest_backup(&self.backup_dir).map(|p| p.display().to_string());
         *self.staged_diff.lock().expect("diff lock") = restored.clone();
+        if let Some(m) = self.last_mission.lock().expect("mission lock").as_mut() {
+            m.filter_diff = Some(restored.clone());
+        }
         Ok(restored)
     }
 
@@ -319,31 +336,37 @@ impl AppState {
             Err(err) => bucket.to_health(Some(measured_ms), Some(err)),
         };
         drop(bucket);
+
+        // Attempt optional read-only PoE 2 economy feed ingestion (poe2scout or OPEN_ATLAS_MARKET_FEED_URL).
+        let mut live_note: Option<String> = None;
+        let disable_live = std::env::var("OPEN_ATLAS_DISABLE_LIVE_MARKET")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+        if !disable_live {
+            let feed_url = std::env::var("OPEN_ATLAS_MARKET_FEED_URL")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| {
+                    "https://poe2scout.com/api/items/currency/currency?league=Standard".to_string()
+                });
+            let mut eco_bucket = TokenBucket::new("poe2scout", 20);
+            if let Ok(live) = fetch_live_poe2_economy(&mut eco_bucket, &feed_url, "poe2scout (live)") {
+                let db = self.db.lock().expect("db lock");
+                if db.apply_live_economy_rates(&live).unwrap_or(false) {
+                    live_note = Some("poe2scout en vivo aplicado".to_string());
+                }
+            }
+        }
+
+        let mut health = health;
+        if let Some(note) = live_note {
+            health.last_error = Some(format!("GGG OK · {note}"));
+        }
         {
             let db = self.db.lock().expect("db lock");
             let _ = db.upsert_source_health(&health);
         }
         self.snapshot()
-    }
-
-    pub fn validate_skill(
-        &self,
-        id: &str,
-        name: &str,
-        allowed_tools: Vec<String>,
-        body: &str,
-    ) -> Result<SkillEntry, String> {
-        let sha = validate_skill_manifest(id, name, &allowed_tools, body)?;
-        Ok(SkillEntry {
-            id: id.to_string(),
-            name: name.to_string(),
-            version: "1.0.1".to_string(),
-            model_profile: "fast".to_string(),
-            max_steps: 6,
-            allowed_tools,
-            sha256: sha,
-            verified: true,
-        })
     }
 }
 
