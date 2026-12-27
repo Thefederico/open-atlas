@@ -4,7 +4,8 @@ use std::time::Instant;
 
 use crate::db::{locality_str, same_url_origin, AtlasDb};
 use crate::guild::{
-    build_poe2_filter_text, probe_ai_provider_endpoint, run_guild_mission, tool_trade2_link_builder,
+    build_poe2_filter_text, load_mission_inputs, probe_ai_provider_endpoint, run_guild_mission,
+    run_guild_mission_with_inputs, tool_character_gap_analyzer, tool_trade2_link_builder,
 };
 use crate::ingest::{fetch_live_poe2_economy, probe_live_currency_feed, TokenBucket};
 use crate::knowledge::poe2_verified_facts;
@@ -259,18 +260,25 @@ impl AppState {
         simulate_flaw_first: bool,
     ) -> Result<GuildMissionResult, String> {
         let prev_bak = self.staged_diff.lock().expect("diff lock").backup_path.clone();
-        let result = {
+        // Acquire SQLite lock briefly to read inputs, then release before any HTTP LLM inference.
+        let (llm_mode, inputs) = {
             let db = self.db.lock().expect("db lock");
             let llm_mode = db.get_config("llm_mode", "local");
-            run_guild_mission(
-                &db,
-                prompt,
-                &llm_mode,
-                &self.filter_target,
-                &self.staging_dir,
-                if simulate_flaw_first { 1 } else { 0 },
-            )
+            let inputs = load_mission_inputs(&db, &llm_mode);
+            (llm_mode, inputs)
         };
+        let result = run_guild_mission_with_inputs(
+            inputs,
+            prompt,
+            &llm_mode,
+            &self.filter_target,
+            &self.staging_dir,
+            if simulate_flaw_first { 1 } else { 0 },
+        );
+        {
+            let db = self.db.lock().expect("db lock");
+            let _ = db.log_mission_and_memory(&result);
+        }
         if let Some(mut diff) = result.filter_diff.clone() {
             if diff.backup_path.is_none() {
                 diff.backup_path = prev_bak;
@@ -330,6 +338,15 @@ impl AppState {
         let market_items = db.get_market_items();
         if let Some(m) = self.last_mission.lock().expect("mission lock").as_mut() {
             m.upgrades = tool_trade2_link_builder(&profile, &market_items, &m.prompt);
+            let gap = tool_character_gap_analyzer(&profile);
+            for st in m.steps.iter_mut() {
+                if st.action == "character_gap_analyzer" {
+                    st.summary = format!(
+                        "[perfil actualizado] {gap} Presupuesto: {:.0} Exalted.",
+                        profile.budget_exalted
+                    );
+                }
+            }
             let _ = db.update_mission_result(m);
         }
         Ok(profile)

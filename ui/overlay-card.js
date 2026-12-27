@@ -72,4 +72,11 @@ sendBtn.addEventListener("click", async () => {
   }
 });
 
+window.addEventListener("message", (ev) => {
+  if (ev.origin !== window.location.origin) return;
+  if (ev.data?.type === "open-atlas:theme") {
+    document.body.classList.toggle("theme-instrument", ev.data.theme === "panel");
+  }
+});
+
 hydrate();

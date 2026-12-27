@@ -442,23 +442,61 @@ pub fn tool_trade2_link_builder(
             PriceState::Stale => "Dato desactualizado (>75m): refrescar en trade2 antes de comprar.".to_string(),
             PriceState::Fresh => {
                 let est = item.price.exalted.unwrap_or(0.0);
-                if char_profile.res_chaos >= 75 {
-                    format!(
-                        "Caos ya está en tope ({}%). Solo evaluar si buscas más IIR o resistencias elementales.",
-                        char_profile.res_chaos
-                    )
-                } else {
-                    let target_chaos = (char_profile.res_chaos + 38).min(75);
-                    if est > char_profile.budget_exalted {
-                        format!(
-                            "Excede presupuesto ({:.1} Ex > {:.0} Ex disponibles). Subiría Caos de {}% a {}%.",
-                            est, char_profile.budget_exalted, char_profile.res_chaos, target_chaos
-                        )
-                    } else {
-                        format!(
-                            "Cierra resistencia de Caos ({}% → {}%) dentro de {:.0} Exalted disponibles.",
-                            char_profile.res_chaos, target_chaos, char_profile.budget_exalted
-                        )
+                let over_budget = est > char_profile.budget_exalted;
+                match item.id.as_str() {
+                    "svalinn_shield" => {
+                        if over_budget {
+                            format!(
+                                "Excede presupuesto ({:.1} Ex > {:.0} Ex disponibles). Escudo único Lucky Block (no aporta resistencia de Caos).",
+                                est, char_profile.budget_exalted
+                            )
+                        } else {
+                            format!(
+                                "Escudo único Lucky Block dentro de {:.0} Exalted disponibles (no aporta resistencia de Caos).",
+                                char_profile.budget_exalted
+                            )
+                        }
+                    }
+                    "amethyst_ring_t11" => {
+                        if char_profile.res_chaos >= 75 {
+                            if over_budget {
+                                format!(
+                                    "Excede presupuesto ({:.1} Ex > {:.0} Ex disponibles). Caos ya está en tope ({}%).",
+                                    est, char_profile.budget_exalted, char_profile.res_chaos
+                                )
+                            } else {
+                                format!(
+                                    "Caos ya está en tope ({}%). Solo evaluar si buscas más IIR o resistencias elementales.",
+                                    char_profile.res_chaos
+                                )
+                            }
+                        } else {
+                            let target_chaos = (char_profile.res_chaos + 38).min(75);
+                            if over_budget {
+                                format!(
+                                    "Excede presupuesto ({:.1} Ex > {:.0} Ex disponibles). Subiría Caos de {}% a {}%.",
+                                    est, char_profile.budget_exalted, char_profile.res_chaos, target_chaos
+                                )
+                            } else {
+                                format!(
+                                    "Cierra resistencia de Caos ({}% → {}%) dentro de {:.0} Exalted disponibles.",
+                                    char_profile.res_chaos, target_chaos, char_profile.budget_exalted
+                                )
+                            }
+                        }
+                    }
+                    _ => {
+                        if over_budget {
+                            format!(
+                                "Excede presupuesto ({:.1} Ex > {:.0} Ex disponibles).",
+                                est, char_profile.budget_exalted
+                            )
+                        } else {
+                            format!(
+                                "Dentro de {:.0} Exalted disponibles (verificar afijos en trade2).",
+                                char_profile.budget_exalted
+                            )
+                        }
                     }
                 }
             }
@@ -573,19 +611,16 @@ pub fn guardian_audit(
     Ok(())
 }
 
-/// Runs the full 6-role El Gremio pipeline inside Rust (Capa 2.5).
-pub fn run_guild_mission(
-    db: &AtlasDb,
-    prompt: &str,
-    llm_mode: &str,
-    filter_target: &Path,
-    staging_dir: &Path,
-    simulate_flawed_attempts: u8,
-) -> GuildMissionResult {
-    let mission_id = format!("mission_{}", Utc::now().timestamp_millis());
-    let mut steps: Vec<CouncilStep> = Vec::new();
-    let mut step_idx: u32 = 1;
+/// Snapshot of DB inputs needed to execute a guild mission without holding SQLite's Mutex during HTTP LLM calls.
+pub struct MissionInputs {
+    pub active_selection: Option<(AiProviderRecord, String)>,
+    pub prior_memory: Vec<String>,
+    pub char_profile: CharacterProfile,
+    pub all_items: Vec<MarketItem>,
+    pub client_events: Vec<ClientLogEvent>,
+}
 
+pub fn load_mission_inputs(db: &AtlasDb, llm_mode: &str) -> MissionInputs {
     let desired_locality = if llm_mode == "cloud" {
         ProviderLocality::Cloud
     } else {
@@ -603,6 +638,50 @@ pub fn run_guild_mission(
                     (p, m)
                 })
         });
+    MissionInputs {
+        active_selection,
+        prior_memory: db.get_recent_scribe_memory(2),
+        char_profile: db.get_character(),
+        all_items: db.get_market_items(),
+        client_events: db.get_client_events(),
+    }
+}
+
+/// Runs the full 6-role El Gremio pipeline inside Rust (Capa 2.5) while keeping DB access decoupled from LLM HTTP I/O.
+pub fn run_guild_mission(
+    db: &AtlasDb,
+    prompt: &str,
+    llm_mode: &str,
+    filter_target: &Path,
+    staging_dir: &Path,
+    simulate_flawed_attempts: u8,
+) -> GuildMissionResult {
+    let inputs = load_mission_inputs(db, llm_mode);
+    let result = run_guild_mission_with_inputs(
+        inputs,
+        prompt,
+        llm_mode,
+        filter_target,
+        staging_dir,
+        simulate_flawed_attempts,
+    );
+    let _ = db.log_mission_and_memory(&result);
+    result
+}
+
+pub fn run_guild_mission_with_inputs(
+    inputs: MissionInputs,
+    prompt: &str,
+    llm_mode: &str,
+    filter_target: &Path,
+    staging_dir: &Path,
+    simulate_flawed_attempts: u8,
+) -> GuildMissionResult {
+    let mission_id = format!("mission_{}", Utc::now().timestamp_millis());
+    let mut steps: Vec<CouncilStep> = Vec::new();
+    let mut step_idx: u32 = 1;
+
+    let active_selection = inputs.active_selection;
 
     let (eff_mode, endpoint, provider_name, model_name) = match &active_selection {
         Some((p, m)) => (
@@ -638,7 +717,7 @@ pub fn run_guild_mission(
         prompt.trim().to_string()
     };
 
-    let prior_memory = db.get_recent_scribe_memory(2);
+    let prior_memory = inputs.prior_memory;
     let intent = classify_intent(&clean_prompt);
 
     // 1. El Estratega — Plan & route using Scribe memory
@@ -657,15 +736,29 @@ pub fn run_guild_mission(
     step_idx += 1;
 
     // 2. El Explorador — Read-only retrieval via market_price_bundle + clientlog_session_summary + La Biblioteca
-    let char_profile = db.get_character();
-    let market_items = tool_market_price_bundle(db, &clean_prompt);
-    let all_items = db.get_market_items();
+    let char_profile = inputs.char_profile;
+    let all_items = inputs.all_items;
+    let lower_q = clean_prompt.to_lowercase();
+    let market_items: Vec<MarketItem> = if lower_q.is_empty() {
+        all_items.clone()
+    } else {
+        let matched: Vec<MarketItem> = all_items
+            .iter()
+            .filter(|m| {
+                lower_q.contains(&m.name.to_lowercase())
+                    || m.name.to_lowercase().split_whitespace().any(|w| w.len() > 3 && lower_q.contains(w))
+                    || m.price.state != PriceState::Fresh
+            })
+            .cloned()
+            .collect();
+        if matched.is_empty() { all_items.clone() } else { matched }
+    };
     let restricted_names: Vec<String> = all_items
         .iter()
         .filter(|m| m.price.state != PriceState::Fresh)
         .map(|m| m.name.clone())
         .collect();
-    let client_events = db.get_client_events();
+    let client_events = inputs.client_events;
     let session_summary = tool_clientlog_session_summary(&client_events);
     let facts = poe2_verified_facts();
 
@@ -859,7 +952,6 @@ pub fn run_guild_mission(
         memory_note,
     };
 
-    let _ = db.log_mission_and_memory(&result);
     result
 }
 

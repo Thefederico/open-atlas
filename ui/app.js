@@ -351,6 +351,8 @@ function switchView(name) {
   document.querySelectorAll(".view").forEach((v) => {
     v.classList.toggle("active", v.id === `view-${name}`);
   });
+  const stageEl = document.querySelector(".stage");
+  if (stageEl) stageEl.scrollTop = 0;
   if (name === "mercado" && snapshot) {
     loadAndDrawTimeMachine(currentTmItem);
   }
@@ -798,10 +800,14 @@ function renderMission(m, { syncFilterDiff = true } = {}) {
     })
     .join("");
 
+  const budget = snapshot?.character?.budget_exalted ?? Infinity;
+  const inBudgetCount = (m.upgrades || []).filter(
+    (u) => u.price_state !== "NULL" && u.est_exalted != null && u.est_exalted <= budget
+  ).length;
   document.getElementById("replyText").textContent =
     m.state === "ESCALATED"
       ? m.answer_summary
-      : `Resumen final (${m.state}): ${m.filter_diff ? `${m.filter_diff.affected_rules} reglas revisadas` : "sin filtro"} · ${(m.upgrades || []).length} sugerencias en presupuesto.`;
+      : `Resumen final (${m.state}): ${m.filter_diff ? `${m.filter_diff.affected_rules} reglas revisadas` : "sin filtro"} · ${inBudgetCount} de ${(m.upgrades || []).length} sugerencias dentro de presupuesto.`;
   const mLoc = m.llm_mode === "cloud" ? "nube" : "local";
   const mModel = m.llm_model ? `${m.llm_model} · ${mLoc}` : mLoc;
   document.getElementById("cursorStatus").textContent =
@@ -860,17 +866,21 @@ function renderUpgrades(upgrades) {
     tbody.innerHTML = `<tr><td colspan="4" style="color:var(--ink-mute);">Ejecuta al mago para generar recomendaciones dentro del presupuesto.</td></tr>`;
     return;
   }
-  let knownSum = 0;
+  const budget = snapshot?.character?.budget_exalted ?? Infinity;
+  let inBudgetSum = 0;
+  let overBudgetCount = 0;
   tbody.innerHTML = upgrades
-    .map((u, idx) => {
+    .map((u) => {
       const isNull = u.price_state === "NULL" || u.est_exalted == null;
-      if (!isNull) knownSum += u.est_exalted;
+      const isOver = !isNull && u.est_exalted > budget;
+      if (!isNull && !isOver) inBudgetSum += u.est_exalted;
+      if (isOver) overBudgetCount += 1;
       const safeUrl = safeHttpsUrl(u.trade2_url);
       return `
         <tr class="${isNull ? "is-null" : ""}">
           <td><strong>${escapeHtml(u.target_item)}</strong><div style="color:var(--ink-mute); font-size:12px;">${escapeHtml(u.slot)}</div></td>
           <td style="color:var(--ink-soft);">${escapeHtml(u.reason)}</td>
-          <td class="num">${isNull ? "—" : `${u.est_exalted.toFixed(1)} ex`}</td>
+          <td class="num">${isNull ? "—" : `${u.est_exalted.toFixed(1)} ex${isOver ? " (>presupuesto)" : ""}`}</td>
           <td class="num">
             <a class="text-link" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">abrir trade2</a>
           </td>
@@ -878,8 +888,9 @@ function renderUpgrades(upgrades) {
     })
     .join("");
 
+  const overNote = overBudgetCount > 0 ? `, ${overBudgetCount} fuera de presupuesto` : "";
   document.getElementById("upgradesTotal").textContent =
-    `Total verificable: ${knownSum.toFixed(1)} exalted (objetos sin datos excluidos de la suma).`;
+    `Total verificable en presupuesto: ${inBudgetSum.toFixed(1)} exalted (objetos sin datos${overNote} excluidos de la suma).`;
 }
 
 function renderClientEvents(events) {
@@ -1026,7 +1037,8 @@ function renderTimeMachineChart(rawPoints) {
   const maxV = Math.max(...vals) + span * 0.25;
   const midV = (minV + maxV) / 2;
   const dec = currentTmUnit === "DIV" ? 2 : 1;
-  const xStep = (W - padL - padR) / Math.max(1, points.length - 1);
+  const xStep = points.length > 1 ? (W - padL - padR) / (points.length - 1) : 0;
+  const xFor = (idx) => (points.length > 1 ? padL + idx * xStep : (padL + W - padR) / 2);
   const yFor = (v) => H - padB - ((v - minV) / Math.max(0.0001, maxV - minV)) * (H - padT - padB);
 
   let out = [];
@@ -1046,7 +1058,7 @@ function renderTimeMachineChart(rawPoints) {
   };
 
   points.forEach((p, idx) => {
-    const x = padL + idx * xStep;
+    const x = xFor(idx);
     if (p.display_value === null || p.display_value === undefined) {
       flush();
       out.push(`<rect x="${(x - 22).toFixed(1)}" y="${padT}" width="44" height="${H - padT - padB}" fill="rgba(225,29,72,0.06)" stroke="var(--warn)" stroke-dasharray="4 4" />`);
@@ -1059,7 +1071,10 @@ function renderTimeMachineChart(rawPoints) {
         out.push(`<line x1="${x.toFixed(1)}" y1="${yTop.toFixed(1)}" x2="${x.toFixed(1)}" y2="${yBot.toFixed(1)}" stroke="var(--ruby-soft)" stroke-width="5" stroke-opacity="0.24"/>`);
       }
       seg.push(`${x.toFixed(1)},${y.toFixed(1)}`);
-      out.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.2" fill="var(--bg)" stroke="var(--ruby-soft)" stroke-width="1.6"/>`);
+      out.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6" fill="var(--bg)" stroke="var(--ruby-soft)" stroke-width="1.8"/>`);
+      if (points.length === 1) {
+        out.push(`<text x="${x.toFixed(1)}" y="${(y - 10).toFixed(1)}" text-anchor="middle" fill="var(--ink)" font-size="12">${p.display_value.toFixed(dec)} ${escapeHtml(currentTmUnit)}</text>`);
+      }
     }
     out.push(`<text x="${x.toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="var(--ink-mute)" font-size="12">${escapeHtml(p.timestamp)}</text>`);
   });

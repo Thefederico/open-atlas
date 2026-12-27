@@ -506,17 +506,26 @@ mod tests {
         assert!(ring.reason.contains("60%"), "expected updated Chaos 60% in reason: {}", ring.reason);
         assert!(ring.reason.contains("150 Exalted"), "expected updated budget 150 in reason: {}", ring.reason);
 
-        // Over-budget & already-capped Chaos 75% must print honest copy (no fake deficit).
+        // Over-budget & already-capped Chaos 75% must STILL flag over-budget honestly AND reject invalid inputs!
+        assert!(reloaded.update_character_profile(-5.0, 0).is_err());
+        assert!(reloaded.update_character_profile(10.0, 999).is_err());
         reloaded.update_character_profile(10.0, 75).unwrap();
-        let ring_cap = reloaded
-            .snapshot()
-            .last_mission
-            .unwrap()
+        let m_cap = reloaded.snapshot().last_mission.unwrap();
+        let ring_cap = m_cap
             .upgrades
             .into_iter()
             .find(|u| u.target_item.contains("Amethyst Ring"))
             .unwrap();
         assert!(ring_cap.reason.contains("tope"), "expected capped Chaos copy: {}", ring_cap.reason);
+        assert!(ring_cap.reason.contains("Excede presupuesto"), "expected over-budget even when Chaos capped: {}", ring_cap.reason);
+        let mago_step = m_cap.steps.into_iter().find(|s| s.action == "character_gap_analyzer").unwrap();
+        assert!(mago_step.summary.contains("10 Exalted"), "expected refreshed Mago step budget: {}", mago_step.summary);
+
+        // Svalinn must never claim to add Chaos resistance
+        let sval_mission = reloaded.execute_mission("Evalúa Svalinn escudo", false).unwrap();
+        let sval = sval_mission.upgrades.into_iter().find(|u| u.target_item.contains("Svalinn")).unwrap();
+        assert!(sval.reason.contains("Lucky Block") && sval.reason.contains("no aporta resistencia de Caos"), "{}", sval.reason);
+        assert!(sval.reason.contains("Excede presupuesto"), "{}", sval.reason);
 
         reloaded.update_character_profile(10.0, 20).unwrap();
         let ring_over = reloaded
@@ -619,6 +628,16 @@ mod tests {
         // Cross-rate recomputed for existing Fresh non-divine items (e.g., Amethyst Ring 16.25 Ex)
         let ring = items.iter().find(|i| i.id == "amethyst_ring_t11").unwrap();
         assert!(ring.price.chaos.unwrap() < 2.0, "expected recomputed chaos ratio against 15.04 Ex/Ch, got {:?}", ring.price.chaos);
+
+        // Time Machine divine_orb candles must reflect live divine_in_exalted (never stale 112 Ex seed!)
+        let tm_div = db.get_time_machine("divine_orb");
+        assert_eq!(tm_div.len(), 1);
+        assert_eq!(tm_div[0].median_exalted, Some(377.3));
+
+        // Seeded +4.35% arbitrage route must be cleared under live market feed mode
+        let arb0 = db.get_arbitrage_routes().into_iter().find(|r| r.id == "arb_tri_ex_ch_div").unwrap();
+        assert!(arb0.net_profit_pct.is_none());
+        assert!(arb0.excluded_reason.is_some());
 
         // Tail-seek handles files larger than 64 KiB + invalid UTF-8 bytes without panicking or stalling
         let tmp = TempDir::new().unwrap();

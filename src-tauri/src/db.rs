@@ -1212,11 +1212,15 @@ impl AtlasDb {
     }
 
     pub fn update_character_profile_patch(&self, budget_exalted: f64, res_chaos: i32) -> Result<CharacterProfile, String> {
-        let mut profile = self.get_character();
-        if budget_exalted.is_finite() && budget_exalted >= 0.0 {
-            profile.budget_exalted = budget_exalted;
+        if !budget_exalted.is_finite() || budget_exalted < 0.0 {
+            return Err("Presupuesto debe ser >= 0 y resistencia de Caos entre -100% y 90%.".to_string());
         }
-        profile.res_chaos = res_chaos.clamp(-100, 90) as i16;
+        if !(-100..=90).contains(&res_chaos) {
+            return Err("Presupuesto debe ser >= 0 y resistencia de Caos entre -100% y 90%.".to_string());
+        }
+        let mut profile = self.get_character();
+        profile.budget_exalted = budget_exalted;
+        profile.res_chaos = res_chaos as i16;
         let json = serde_json::to_string(&profile).map_err(|e| e.to_string())?;
         self.conn
             .execute(
@@ -1299,6 +1303,51 @@ impl AtlasDb {
                     .map_err(|e| e.to_string())?;
             }
         }
+
+        // Prevent mixing stale 112 Ex seed candles with a live divine_in_exalted divisor (which plotted ~0.30 DIV for 1 Divine Orb).
+        if let Some(div_ex) = div {
+            let was_seed = self.get_config("market_feed_mode", "seed") != "live";
+            let bucket_ts = Utc::now().format("%H:%M").to_string();
+            if was_seed {
+                self.conn
+                    .execute(
+                        "DELETE FROM aggregated_candle WHERE item_id = 'divine_orb'",
+                        [],
+                    )
+                    .map_err(|e| e.to_string())?;
+            }
+            self.conn
+                .execute(
+                    "DELETE FROM aggregated_candle WHERE item_id = 'divine_orb' AND bucket_ts = ?1",
+                    params![bucket_ts],
+                )
+                .map_err(|e| e.to_string())?;
+            self.conn
+                .execute(
+                    "INSERT INTO aggregated_candle (league_id, item_id, granularity, bucket_ts, median_exalted, mad_exalted, sample_size, state)
+                     VALUES ('conquerors_1_0', 'divine_orb', 'live', ?1, ?2, NULL, ?3, ?4)",
+                    params![
+                        bucket_ts,
+                        (div_ex * 100.0).round() / 100.0,
+                        honest_sample_size,
+                        honest_state
+                    ],
+                )
+                .map_err(|e| e.to_string())?;
+        }
+
+        // Never show stale demo +4.35% arbitrage profit under a live market banner.
+        self.conn
+            .execute(
+                "UPDATE arbitrage_opportunity
+                 SET net_profit_pct = NULL,
+                     opportunity_score = NULL,
+                     excluded_reason = 'Sin orderbook multi-leg en vivo: verificar spreads reales manualmente en Currency Exchange.'
+                 WHERE id = 'arb_tri_ex_ch_div'",
+                [],
+            )
+            .map_err(|e| e.to_string())?;
+
         self.set_config("market_feed_mode", "live")?;
         Ok(true)
     }
