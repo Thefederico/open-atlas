@@ -13,6 +13,41 @@ use crate::models::{
 use crate::platform::{stage_filter_proposal, validate_poe2_filter};
 
 pub const MAX_GUARDIAN_RETRIES: u8 = 3;
+pub const LOCAL_CONTEXT_WINDOW_TOKENS: usize = 64_564;
+pub const LOCAL_MAX_OUTPUT_TOKENS: usize = 512;
+pub const LOCAL_CONTEXT_RESERVE_TOKENS: usize = 512;
+pub const LOCAL_MAX_PROMPT_TOKENS: usize =
+    LOCAL_CONTEXT_WINDOW_TOKENS - LOCAL_MAX_OUTPUT_TOKENS - LOCAL_CONTEXT_RESERVE_TOKENS;
+
+/// Bounds context text to a conservative token budget (`~3 chars/token`) on a safe UTF-8 boundary
+/// so local models never overflow their configured context window (`64564` tokens).
+pub fn bound_context_to_token_budget(text: &str, max_tokens: usize) -> String {
+    const CONSERVATIVE_CHARS_PER_TOKEN: usize = 3;
+    const SUFFIX: &str = "\n[contexto acotado al límite de tokens]";
+
+    let max_chars = max_tokens.saturating_mul(CONSERVATIVE_CHARS_PER_TOKEN);
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+    let suffix_chars = SUFFIX.chars().count();
+    let keep_chars = max_chars.saturating_sub(suffix_chars);
+    if keep_chars == 0 {
+        return String::new();
+    }
+    let mut end_byte = 0;
+    let mut last_newline_byte = None;
+    for (idx, ch) in text.char_indices().take(keep_chars) {
+        if ch == '\n' {
+            last_newline_byte = Some(idx);
+        }
+        end_byte = idx + ch.len_utf8();
+    }
+    let cut = last_newline_byte.unwrap_or(end_byte);
+    let mut out = String::with_capacity(cut + SUFFIX.len());
+    out.push_str(&text[..cut]);
+    out.push_str(SUFFIX);
+    out
+}
 
 #[derive(Debug, Clone)]
 pub struct ForgeOutput {
@@ -35,13 +70,18 @@ struct OpenAiChoice {
 
 #[derive(Debug, Clone, Deserialize)]
 struct OpenAiMessage {
-    content: String,
+    #[serde(default)]
+    content: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 struct OpenAiChatRequest<'a> {
     model: &'a str,
     temperature: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_tokens: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_effort: Option<&'a str>,
     messages: Vec<OpenAiReqMessage<'a>>,
 }
 
@@ -103,6 +143,53 @@ fn normalize_v1_base(base_url: &str) -> String {
     }
 }
 
+/// Strips reasoning `<think>...</think>` blocks (case-insensitive ASCII tags)
+/// from model output in a single linear pass while preserving UTF-8 boundaries.
+pub fn sanitize_llm_output(raw: &str) -> Option<String> {
+    const OPEN_TAG: &str = "<think>";
+    const CLOSE_TAG: &str = "</think>";
+
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if !lower.contains(OPEN_TAG) {
+        return Some(trimmed.to_string());
+    }
+
+    let mut out = String::with_capacity(trimmed.len());
+    let mut cursor = 0usize;
+
+    while let Some(rel_start) = lower[cursor..].find(OPEN_TAG) {
+        let start = cursor + rel_start;
+        out.push_str(&trimmed[cursor..start]);
+        let after_open = start + OPEN_TAG.len();
+        if let Some(rel_end) = lower[after_open..].find(CLOSE_TAG) {
+            cursor = after_open + rel_end + CLOSE_TAG.len();
+        } else {
+            cursor = trimmed.len();
+            break;
+        }
+    }
+    out.push_str(&trimmed[cursor..]);
+
+    let cleaned = out.trim();
+    if cleaned.is_empty() {
+        None
+    } else {
+        Some(cleaned.to_string())
+    }
+}
+
+fn is_local_qwen3_model(locality: ProviderLocality, model: &str) -> bool {
+    if locality != ProviderLocality::Local {
+        return false;
+    }
+    let m = model.to_ascii_lowercase();
+    m.contains("qwen3") || m.contains("qwen-3")
+}
+
 /// Normalizes OpenAI-compatible chat completions URLs so bare local Ollama endpoints (`http://127.0.0.1:11434`)
 /// route to `/v1/chat/completions` identically to probing.
 pub fn openai_chat_completions_url(base_url: &str, locality: ProviderLocality) -> String {
@@ -133,12 +220,19 @@ pub fn call_provider_inference(
         return None;
     }
 
-    let system_prompt = "Eres El Mago de Open Atlas (PoE 2 v1.0.1). Reglas estrictas: NULL != 0 (jamás asumas 0 para SIN_DATOS), campaña de 6 Actos, Exalted es base y Divine refugio, no existe account:stashes. Responde en 2 frases humanas y directas en español sin HTML.";
-    let user_msg = format!("Contexto:\n{context_summary}\n\nConsulta:\n{user_prompt}");
+    let system_prompt = "Eres El Mago de Open Atlas (PoE 2 v1.0.1). Responde SOLO con datos presentes en Contexto; no inventes mecánicas, requisitos ni errores de sistema. Reglas estrictas: NULL != 0 (jamás asumas 0 para SIN_DATOS); campaña de 6 Actos; Exalted es base y Divine refugio; Chaos Res 75% es objetivo de supervivencia en T11+ (no desbloquea mapas); Show en .filter solo mantiene visible el botín sin datos (no evita corrupción); no existe account:stashes. Responde en 2 frases humanas y directas en español sin HTML.";
+    let bounded_ctx = if provider.locality == ProviderLocality::Local {
+        let prompt_overhead = (system_prompt.chars().count() + user_prompt.chars().count()) / 3 + 64;
+        let budget = LOCAL_MAX_PROMPT_TOKENS.saturating_sub(prompt_overhead);
+        bound_context_to_token_budget(context_summary, budget)
+    } else {
+        context_summary.to_string()
+    };
+    let user_msg = format!("Contexto:\n{bounded_ctx}\n\nConsulta:\n{user_prompt}");
 
     let (connect_ms, total_ms) = match provider.locality {
-        ProviderLocality::Local => (600, 6000),
-        ProviderLocality::Cloud => (2500, 12000),
+        ProviderLocality::Local => (1000, 60_000),
+        ProviderLocality::Cloud => (2500, 12_000),
     };
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(std::time::Duration::from_millis(connect_ms))
@@ -169,13 +263,16 @@ pub fn call_provider_inference(
                 .content
                 .into_iter()
                 .map(|b| b.text)
-                .find(|t| !t.trim().is_empty())
+                .find_map(|t| sanitize_llm_output(&t))
         }
         ProviderApiFormat::OpenAi => {
             let url = openai_chat_completions_url(&provider.base_url, provider.locality);
             let body = OpenAiChatRequest {
                 model,
                 temperature: 0.1,
+                max_tokens: (provider.locality == ProviderLocality::Local)
+                    .then_some(LOCAL_MAX_OUTPUT_TOKENS as u32),
+                reasoning_effort: is_local_qwen3_model(provider.locality, model).then_some("none"),
                 messages: vec![
                     OpenAiReqMessage {
                         role: "system",
@@ -193,7 +290,11 @@ pub fn call_provider_inference(
             }
             let resp = req.send_json(serde_json::to_value(&body).ok()?).ok()?;
             let parsed: OpenAiChatResponse = resp.into_json().ok()?;
-            parsed.choices.into_iter().next().map(|c| c.message.content)
+            parsed
+                .choices
+                .into_iter()
+                .next()
+                .and_then(|c| c.message.content.as_deref().and_then(sanitize_llm_output))
         }
     }
 }
@@ -287,6 +388,7 @@ pub fn probe_ai_provider_endpoint(
             if !api_key.trim().is_empty() {
                 req = req.set("Authorization", &format!("Bearer {}", api_key.trim()));
             }
+            let mut v1_empty_ok = false;
             match req.call() {
                 Ok(resp) => {
                     let models: Vec<String> = resp
@@ -303,6 +405,18 @@ pub fn probe_ai_provider_endpoint(
                             discovered_models: models,
                         };
                     }
+                    v1_empty_ok = true;
+                }
+                Err(ureq::Error::Status(code, _))
+                    if locality == ProviderLocality::Local && (code == 401 || code == 403) =>
+                {
+                    return ProviderProbeResult {
+                        ok: false,
+                        message: format!(
+                            "Servidor local respondió HTTP {code}: requiere API token (pega el token en API Key o desactiva Require Authentication)."
+                        ),
+                        discovered_models: vec![],
+                    };
                 }
                 Err(ureq::Error::Status(code, _)) if locality == ProviderLocality::Cloud => {
                     return ProviderProbeResult {
@@ -339,11 +453,21 @@ pub fn probe_ai_provider_endpoint(
                         discovered_models: models,
                     }
                 }
-                Err(e) => ProviderProbeResult {
-                    ok: false,
-                    message: format!("No se detectó servidor local en {trimmed}: {e}"),
-                    discovered_models: vec![],
-                },
+                Err(e) => {
+                    if v1_empty_ok {
+                        ProviderProbeResult {
+                            ok: true,
+                            message: "Servidor local conectado (0 modelos cargados).".to_string(),
+                            discovered_models: vec![],
+                        }
+                    } else {
+                        ProviderProbeResult {
+                            ok: false,
+                            message: format!("No se detectó servidor local en {trimmed}: {e}"),
+                            discovered_models: vec![],
+                        }
+                    }
+                }
             }
         }
     }
@@ -870,10 +994,39 @@ pub fn run_guild_mission_with_inputs(
 
     // 3. El Mago — Read-only Reasoning via character_gap_analyzer (+ active local or cloud provider)
     let gap_summary = tool_character_gap_analyzer(&char_profile);
-    let compacted_ctx = format!(
-        "{gap_summary}\n{session_summary}\nMemoria: {}",
-        prior_memory.first().map(|s| s.as_str()).unwrap_or("ninguna")
+    let market_ctx = all_items
+        .iter()
+        .map(|m| {
+            let price_txt = match (m.price.state, m.price.exalted) {
+                (PriceState::Fresh, Some(ex)) => format!("{ex:.1} Ex (FRESH)"),
+                (PriceState::LowLiquidity, Some(ex)) => format!("{ex:.1} Ex (BAJA_LIQUIDEZ)"),
+                (PriceState::Stale, Some(ex)) => format!("{ex:.1} Ex (STALE)"),
+                _ => "SIN_DATOS (NULL)".to_string(),
+            };
+            format!("- {}: {}", m.name, price_txt)
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let library_ctx = facts
+        .iter()
+        .map(|f| format!("- [{}] {}", f.domain, f.rule))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mem_ctx = if prior_memory.is_empty() {
+        "ninguna".to_string()
+    } else {
+        prior_memory
+            .iter()
+            .take(2)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" | ")
+    };
+    let raw_ctx = format!(
+        "{gap_summary}\nPresupuesto: {:.0} Exalted\n{session_summary}\nÍtems consultados (NULL != 0):\n{market_ctx}\nReglas verificadas ({LIBRARY_VERSION}):\n{library_ctx}\nMemoria: {mem_ctx}",
+        char_profile.budget_exalted
     );
+    let compacted_ctx = bound_context_to_token_budget(&raw_ctx, LOCAL_MAX_PROMPT_TOKENS);
     let llm_live_text = active_selection
         .as_ref()
         .and_then(|(p, m)| call_provider_inference(p, m, &compacted_ctx, &clean_prompt));

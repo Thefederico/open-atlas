@@ -6,7 +6,9 @@ mod tests {
     use crate::commands::AppState;
     use crate::db::{same_url_origin, AtlasDb};
     use crate::guild::{
-        guardian_audit, openai_chat_completions_url, run_guild_mission, ForgeOutput,
+        bound_context_to_token_budget, call_provider_inference, guardian_audit,
+        openai_chat_completions_url, probe_ai_provider_endpoint, run_guild_mission,
+        sanitize_llm_output, ForgeOutput, LOCAL_CONTEXT_WINDOW_TOKENS, LOCAL_MAX_PROMPT_TOKENS,
         MAX_GUARDIAN_RETRIES,
     };
     use crate::ingest::{
@@ -15,8 +17,8 @@ mod tests {
     };
     use crate::knowledge::validate_skill_manifest;
     use crate::models::{
-        AiProviderUpsert, BreakerState, FilterStageState, GuildRunState, PriceState,
-        ProviderApiFormat, ProviderLocality, ProviderProbeRequest,
+        AiProviderRecord, AiProviderUpsert, BreakerState, FilterStageState, GuildRunState,
+        PriceState, ProviderApiFormat, ProviderLocality, ProviderProbeRequest,
     };
     use crate::platform::{apply_staged_filter_atomic, stage_filter_proposal, validate_poe2_filter};
 
@@ -1010,5 +1012,113 @@ Item Level: 75
         let flexible = state.set_mode_b_strict_hotkey(false).unwrap();
         assert!(!flexible.platform.mode_b_strict_hotkey);
         assert!(state.trigger_mode_b_capture(false).unwrap().allowed);
+    }
+
+    #[test]
+    fn qwen_think_stripping_and_local_lmstudio_probe() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        assert_eq!(
+            sanitize_llm_output("<think>razonamiento con 0</think>\nRespuesta final."),
+            Some("Respuesta final.".to_string())
+        );
+        assert_eq!(
+            sanitize_llm_output(
+                "Español áéíóúñ <THINK>interno</THINK> y más <think>otro</think> texto."
+            ),
+            Some("Español áéíóúñ  y más  texto.".to_string())
+        );
+        assert_eq!(
+            sanitize_llm_output("Hola <think>cortado sin cierre"),
+            Some("Hola".to_string())
+        );
+        assert_eq!(sanitize_llm_output("<think>solo pensamiento</think>"), None);
+        assert_eq!(sanitize_llm_output("   \n\t  "), None);
+
+        // Context budget strictly fits inside LM Studio 64564-token window
+        assert!(LOCAL_MAX_PROMPT_TOKENS < LOCAL_CONTEXT_WINDOW_TOKENS);
+        assert_eq!(bound_context_to_token_budget("hola PoE 2", 100), "hola PoE 2");
+        let oversized = "línea de prueba ñáéíóú\n".repeat(20);
+        let bounded = bound_context_to_token_budget(&oversized, 30);
+        assert!(bounded.chars().count() <= 90);
+        assert!(bounded.contains("[contexto acotado al límite de tokens]"));
+
+        fn spawn_one_shot_http(status: &str, body: &'static str) -> (u16, std::thread::JoinHandle<()>) {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let status = status.to_string();
+            let handle = std::thread::spawn(move || {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+                loop {
+                    match listener.accept() {
+                        Ok((mut stream, _)) => {
+                            let _ = stream.set_nonblocking(false);
+                            let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(1)));
+                            let mut buf = [0u8; 4096];
+                            let _ = stream.read(&mut buf);
+                            let resp = format!(
+                                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                                body.len()
+                            );
+                            let _ = stream.write_all(resp.as_bytes());
+                            return;
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                            if std::time::Instant::now() >= deadline {
+                                return;
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(10));
+                        }
+                        Err(_) => return,
+                    }
+                }
+            });
+            (port, handle)
+        }
+
+        // 1) Local 401 probe reports explicit API token error instead of falling back to offline
+        let (port_401, server_401) =
+            spawn_one_shot_http("401 Unauthorized", r#"{"error":{"message":"token required"}}"#);
+        let probe = probe_ai_provider_endpoint(
+            &format!("http://127.0.0.1:{port_401}/v1"),
+            ProviderLocality::Local,
+            ProviderApiFormat::OpenAi,
+            "",
+        );
+        server_401.join().unwrap();
+        assert!(!probe.ok);
+        assert!(probe.message.contains("401"), "got: {}", probe.message);
+        assert!(probe.message.contains("API token"), "got: {}", probe.message);
+
+        // 2) OpenAI-compatible response with Qwen <think> block is stripped cleanly.
+        // Uses ProviderLocality::Cloud with a loopback URL so parallel tests that set
+        // OPEN_ATLAS_DISABLE_OLLAMA cannot interfere with this deterministic mock test.
+        let (port_chat, server_chat) = spawn_one_shot_http(
+            "200 OK",
+            r#"{"choices":[{"message":{"content":"<think>Goldshaper 0 Exalted?</think>\nPrioriza mejorar resistencias con Amethyst Ring."}}]}"#,
+        );
+        let provider = AiProviderRecord {
+            id: "mock_lmstudio".to_string(),
+            name: "LM Studio Mock".to_string(),
+            locality: ProviderLocality::Cloud,
+            api_format: ProviderApiFormat::OpenAi,
+            base_url: format!("http://127.0.0.1:{port_chat}/v1"),
+            api_key: "test-token".to_string(),
+            models: vec!["qwen/qwen3.5-9b".to_string()],
+            enabled: true,
+        };
+        let out = call_provider_inference(
+            &provider,
+            "qwen/qwen3.5-9b",
+            "Resistencia Caos baja",
+            "¿Qué mejora primero?",
+        );
+        server_chat.join().unwrap();
+        assert_eq!(
+            out,
+            Some("Prioriza mejorar resistencias con Amethyst Ring.".to_string())
+        );
     }
 }

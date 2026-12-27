@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Open Atlas</title>
 <style>
-/* hallmark: v2.0.0 | theme: custom-ruby-terminal | genre: atmospheric | job: try | shape: two-column-companion | signature: ruby-dither-floor-and-wizard-portrait */
-/* critique: minimal obsidian workspace with one ruby accent, human Spanish copy, zero dashboard boxes, zero technical jargon, honest sin-datos gaps */
+/* hallmark: v2.0.0 | theme: custom-ruby-terminal | genre: atmospheric | job: try | shape: two-column-companion | signature: boiling-pixel-lava-and-wizard-portrait */
+/* critique: minimal obsidian workspace with ruby-to-ember boiling pixel lava floor, human Spanish copy, zero dashboard boxes, honest sin-datos gaps */
 
 :root {
   --bg: #090809;
@@ -443,6 +443,12 @@ a:focus-visible {
   padding: 2px;
   overflow: hidden;
   border-radius: var(--radius);
+  transition: border-color 220ms ease, box-shadow 220ms ease;
+}
+
+body.is-thinking .avatar-frame {
+  border-color: #fb923c;
+  box-shadow: 0 0 18px rgba(249, 115, 22, 0.35);
 }
 
 .avatar-frame img {
@@ -587,6 +593,11 @@ a:focus-visible {
   height: 18px;
   background: var(--ruby-bright);
   animation: blink 1.1s steps(1, end) infinite;
+}
+
+body.is-thinking .cursor-block {
+  background: #fb923c;
+  animation-duration: 0.45s;
 }
 
 @keyframes blink {
@@ -788,12 +799,17 @@ a:focus-visible {
   align-items: center;
   gap: 10px;
   padding: 10px 14px;
-  background: rgba(9, 8, 9, 0.88);
+  background: rgba(9, 8, 9, 0.9);
   border-bottom: 1px solid var(--ruby-dim);
+  transition: border-color 220ms ease;
 }
 
 .prompt-form:focus-within {
   border-bottom-color: var(--ruby-bright);
+}
+
+body.is-thinking .prompt-form {
+  border-bottom-color: #fb923c;
 }
 
 .prompt-prefix {
@@ -816,13 +832,13 @@ a:focus-visible {
   color: var(--ink-mute);
 }
 
-/* Signature bottom ruby halftone dither */
+/* Signature bottom boiling pixel lava floor */
 .dither-floor {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 150px;
+  height: 156px;
   pointer-events: none;
   z-index: 1;
 }
@@ -1112,7 +1128,7 @@ a:focus-visible {
   </form>
 </div>
 
-<!-- Signature ruby halftone dither floor -->
+<!-- Signature boiling pixel lava floor -->
 <div class="dither-floor" aria-hidden="true">
   <canvas id="ditherCanvas"></canvas>
 </div>
@@ -1497,14 +1513,64 @@ function selectItem(id) {
   renderItems();
 }
 
+let thinkTimers = [];
+
+function clearThinkTimers() {
+  thinkTimers.forEach(t => clearTimeout(t));
+  thinkTimers = [];
+}
+
+function setThinking(active) {
+  document.body.classList.toggle('is-thinking', active);
+  lavaState.targetHeat = active ? 1 : 0;
+  if (reducedMotionQuery.matches) renderLavaFrame(performance.now());
+}
+
+function renderToolSteps(steps, activeCount) {
+  document.getElementById('toolSteps').innerHTML = steps.map((s, idx) => `
+    <li class="tool-step ${idx >= activeCount ? 'dim' : ''}">
+      <span class="${idx < activeCount ? 'sq-solid' : 'sq-null'}"></span>
+      <span>${s.name}</span>
+      <span class="note">${idx < activeCount ? s.note : '...'}</span>
+    </li>
+  `).join('');
+}
+
+function thinkAndReply({ promptText, steps, replyHtml, statusText }) {
+  clearThinkTimers();
+  switchView('mago');
+  document.getElementById('userPrompt').textContent = promptText;
+  document.getElementById('replyText').innerHTML =
+    `<span style="color:var(--ink-mute);">Consultando al mago${currentMode === 'cloud' ? ' en la nube' : ' en tu PC'}...</span>`;
+  document.getElementById('cursorStatus').textContent = currentMode === 'cloud'
+    ? 'pensando en la nube...'
+    : 'pensando en tu PC...';
+  renderToolSteps(steps, 1);
+  setThinking(true);
+
+  thinkTimers.push(setTimeout(() => renderToolSteps(steps, 2), 550));
+  thinkTimers.push(setTimeout(() => renderToolSteps(steps, 3), 1100));
+  thinkTimers.push(setTimeout(() => {
+    setThinking(false);
+    document.getElementById('replyText').innerHTML = replyHtml;
+    document.getElementById('cursorStatus').textContent = statusText;
+  }, 1650));
+}
+
 function sendSelectedToMago() {
   const txt = selectedItem.isNull
     ? `${selectedItem.name} no tiene datos verificables hoy, así que <strong>no lo escondo en tu filtro</strong> ni lo cuento como cero.`
     : `${selectedItem.name} ronda <strong>${selectedItem.price}</strong>. ${selectedItem.meta}. ¿Quieres destacarlo en tu filtro?`;
-  document.getElementById('userPrompt').textContent = `Dime qué hago con ${selectedItem.name}.`;
-  document.getElementById('replyText').innerHTML = txt;
-  document.getElementById('cursorStatus').textContent = `revisado: ${selectedItem.name}`;
-  switchView('mago');
+  thinkAndReply({
+    promptText: `Dime qué hago con ${selectedItem.name}.`,
+    steps: [
+      { name: 'leerObjeto', note: selectedItem.name },
+      { name: 'consultarPrecios', note: selectedItem.isNull ? 'sin datos' : selectedItem.price },
+      { name: 'prepararConsejo', note: 'listo' }
+    ],
+    replyHtml: txt,
+    statusText: `revisado: ${selectedItem.name}`
+  });
 }
 
 function askPreset(q) {
@@ -1517,14 +1583,19 @@ function handlePrompt(e) {
   const input = document.getElementById('promptInput');
   const q = input.value.trim();
   if (!q) return;
-  document.getElementById('userPrompt').textContent = q;
-  document.getElementById('cursorStatus').textContent = currentMode === 'cloud'
-    ? 'respondido desde la nube sin usar tu gráfica'
-    : 'respondido en tu PC sin costo';
-  document.getElementById('replyText').innerHTML =
-    `Anotado. Crucé tu personaje con los precios actuales: prioriza cerrar <strong>caos</strong> primero y mantén visibles los únicos <strong>sin datos</strong> en tu filtro.`;
   input.value = '';
-  switchView('mago');
+  thinkAndReply({
+    promptText: q,
+    steps: [
+      { name: 'revisarPersonaje', note: 'hielo 51%, caos -12%' },
+      { name: 'consultarPrecios', note: '1 objeto sin datos' },
+      { name: 'prepararRespuesta', note: currentMode === 'cloud' ? 'nube · 0 VRAM' : 'local · sin costo' }
+    ],
+    replyHtml: 'Anotado. Crucé tu personaje con los precios actuales: prioriza cerrar <strong>caos</strong> primero y mantén visibles los únicos <strong>sin datos</strong> en tu filtro.',
+    statusText: currentMode === 'cloud'
+      ? 'respondido desde la nube sin usar tu gráfica'
+      : 'respondido en tu PC sin costo'
+  });
 }
 
 function setChart(id) {
@@ -1589,18 +1660,109 @@ function drawChart(id) {
   document.getElementById('chartNote').innerHTML = data.note;
 }
 
-/* Signature bottom ruby halftone / Bayer dither wave */
-function drawDither() {
+/* Signature bottom boiling pixel lava */
+const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+const LAVA_RAMP = [
+  '#1b070c',
+  '#380a14',
+  '#630d1e',
+  '#9f1239',
+  '#be123c',
+  '#e11d48',
+  '#f43f5e',
+  '#ea580c',
+  '#f97316',
+  '#fbbf24'
+];
+const lavaState = {
+  heat: 0,
+  targetHeat: 0,
+  phase: 0,
+  lastTime: 0,
+  bubbles: [],
+  sparks: [],
+  w: 0,
+  h: 0,
+  dpr: 1
+};
+
+function resizeLava() {
   const canvas = document.getElementById('ditherCanvas');
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
+  if (!w || !h) return;
   canvas.width = w * dpr;
   canvas.height = h * dpr;
-  const ctx = canvas.getContext('2d');
-  ctx.scale(dpr, dpr);
-  ctx.clearRect(0, 0, w, h);
+  lavaState.w = w;
+  lavaState.h = h;
+  lavaState.dpr = dpr;
+  if (reducedMotionQuery.matches) renderLavaFrame(performance.now());
+}
 
+function stepLavaParticles(dt, cell) {
+  const { w, h, heat } = lavaState;
+  const surfaceBase = h * (0.58 - heat * 0.24);
+  const spawnRate = heat > 0.2 ? 0.55 + heat * 0.9 : 0.08;
+
+  if (Math.random() < spawnRate && lavaState.bubbles.length < 36) {
+    const bx = Math.floor((Math.random() * w) / cell) * cell;
+    const by = h - cell * (1 + Math.floor(Math.random() * 4));
+    lavaState.bubbles.push({
+      x: bx,
+      y: by,
+      vy: (26 + Math.random() * 52) * (0.5 + heat * 1.35),
+      targetY: Math.max(8, surfaceBase - cell * (1 + Math.random() * (2 + heat * 5))),
+      size: Math.random() < 0.35 + heat * 0.35 ? 2 : 1
+    });
+  }
+
+  for (let i = lavaState.bubbles.length - 1; i >= 0; i--) {
+    const b = lavaState.bubbles[i];
+    b.y -= b.vy * dt;
+    if (b.y <= b.targetY) {
+      const burstCount = heat > 0.2 ? 3 : 1;
+      for (let k = 0; k < burstCount; k++) {
+        lavaState.sparks.push({
+          x: b.x + (Math.random() - 0.5) * 14,
+          y: b.y,
+          vx: (Math.random() - 0.5) * (35 + heat * 50),
+          vy: -(30 + Math.random() * (45 + heat * 65)),
+          life: 0.35 + Math.random() * 0.35
+        });
+      }
+      lavaState.bubbles.splice(i, 1);
+    }
+  }
+
+  for (let i = lavaState.sparks.length - 1; i >= 0; i--) {
+    const s = lavaState.sparks[i];
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    s.vy += 170 * dt;
+    s.life -= dt;
+    if (s.life <= 0 || s.y > h) lavaState.sparks.splice(i, 1);
+  }
+}
+
+function renderLavaFrame(now) {
+  const canvas = document.getElementById('ditherCanvas');
+  if (!canvas || !lavaState.w || !lavaState.h) return;
+  const ctx = canvas.getContext('2d');
+  const { w, h, dpr } = lavaState;
+  const dt = lavaState.lastTime ? Math.min(0.08, (now - lavaState.lastTime) / 1000) : 0.03;
+  lavaState.lastTime = now;
+
+  if (reducedMotionQuery.matches) {
+    lavaState.heat = lavaState.targetHeat;
+  } else {
+    lavaState.heat += (lavaState.targetHeat - lavaState.heat) * Math.min(1, dt * 4.5);
+    lavaState.phase += dt * (0.9 + lavaState.heat * 3.8);
+    stepLavaParticles(dt, 6);
+  }
+
+  const heat = lavaState.heat;
+  const phase = lavaState.phase;
   const cell = 6;
   const bayer4 = [
     [0, 8, 2, 10],
@@ -1609,21 +1771,92 @@ function drawDither() {
     [15, 7, 13, 5]
   ];
 
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
   const cols = Math.ceil(w / cell);
   const rows = Math.ceil(h / cell);
-  for (let y = 0; y < rows; y++) {
-    const t = y / (rows - 1);
-    const density = Math.pow(t, 2.35) * 0.92;
-    for (let x = 0; x < cols; x++) {
-      const wave = 0.08 * Math.sin(x * 0.17) + 0.05 * Math.cos(x * 0.07);
+  const crestRatio = 0.56 - heat * 0.22;
+
+  for (let x = 0; x < cols; x++) {
+    const wave =
+      Math.sin(x * 0.14 + phase * 1.4) * (0.06 + heat * 0.09) +
+      Math.cos(x * 0.07 - phase * 0.9) * (0.04 + heat * 0.06) +
+      Math.sin(x * 0.31 + phase * 2.6) * (heat * 0.05);
+    const colCrest = crestRatio + wave;
+
+    for (let y = 0; y < rows; y++) {
+      const ny = y / (rows - 1);
+      if (ny < colCrest - 0.18) continue;
+
+      const depth = (ny - colCrest) / Math.max(0.15, 1 - colCrest);
       const threshold = (bayer4[y % 4][x % 4] + 0.5) / 16;
-      if (density + wave > threshold) {
-        const bright = t > 0.78 && (x + y) % 2 === 0;
-        ctx.fillStyle = bright ? '#f43f5e' : t > 0.45 ? '#e11d48' : '#9f1239';
-        ctx.fillRect(x * cell, y * cell, cell - 2, cell - 2);
+
+      if (depth < 0) {
+        const edgeProb = 1 + depth * 5.2;
+        if (edgeProb > threshold) {
+          ctx.fillStyle = heat > 0.45 && (x + y) % 3 === 0 ? '#9f1239' : '#380a14';
+          ctx.fillRect(x * cell, y * cell, cell - 1, cell - 1);
+        }
+        continue;
       }
+
+      const plasma =
+        0.5 +
+        0.28 * Math.sin(x * 0.19 + y * 0.27 - phase * 1.7) +
+        0.22 * Math.cos(x * 0.11 - y * 0.34 + phase * 1.2);
+      const energy = Math.min(0.99, Math.max(0, depth * 0.62 + plasma * (0.32 + heat * 0.45) + heat * 0.24));
+
+      if (energy < 0.22 && threshold > energy * 3) continue;
+
+      const idx = Math.min(LAVA_RAMP.length - 1, Math.floor(energy * LAVA_RAMP.length));
+      ctx.fillStyle = LAVA_RAMP[idx];
+      const pad = depth > 0.55 ? 0 : 1;
+      ctx.fillRect(x * cell, y * cell, cell - pad, cell - pad);
     }
   }
+
+  // Rising molten bubbles
+  for (const b of lavaState.bubbles) {
+    const px = Math.round(b.x / cell) * cell;
+    const py = Math.round(b.y / cell) * cell;
+    const span = b.size * cell;
+    ctx.fillStyle = heat > 0.3 ? '#fbbf24' : '#f43f5e';
+    ctx.fillRect(px, py, span - 1, span - 1);
+    if (b.size > 1) {
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(px + 1, py + 1, cell - 2, cell - 2);
+    }
+  }
+
+  // Bursting pixel sparks
+  for (const s of lavaState.sparks) {
+    const px = Math.round(s.x / 3) * 3;
+    const py = Math.round(s.y / 3) * 3;
+    ctx.fillStyle = s.life > 0.25 ? '#fef08a' : '#f97316';
+    ctx.fillRect(px, py, 3, 3);
+  }
+
+  ctx.restore();
+}
+
+function startLavaLoop() {
+  resizeLava();
+  if (reducedMotionQuery.matches) {
+    renderLavaFrame(performance.now());
+    return;
+  }
+  let lastTick = 0;
+  function tick(now) {
+    const interval = lavaState.heat > 0.05 || lavaState.targetHeat > 0 ? 40 : 85;
+    if (!document.hidden && now - lastTick >= interval) {
+      lastTick = now;
+      renderLavaFrame(now);
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
 }
 
 const GEAR = [
@@ -1685,11 +1918,16 @@ function selectGear(id) {
 }
 
 function askGear() {
-  document.getElementById('userPrompt').textContent = `Revisa mi ${selectedGear.label}: ${selectedGear.name}.`;
-  document.getElementById('replyText').innerHTML =
-    `En tu ranura de <strong>${selectedGear.label}</strong> llevas <strong>${selectedGear.name}</strong> (${selectedGear.info}). Te recomiendo compararlo en <strong>Mejoras</strong> antes de gastar tus 40 exalted.`;
-  document.getElementById('cursorStatus').textContent = `revisando ${selectedGear.name}`;
-  switchView('mago');
+  thinkAndReply({
+    promptText: `Revisa mi ${selectedGear.label}: ${selectedGear.name}.`,
+    steps: [
+      { name: 'leerRanura', note: selectedGear.label },
+      { name: 'revisarAfijos', note: selectedGear.name },
+      { name: 'prepararConsejo', note: 'listo' }
+    ],
+    replyHtml: `En tu ranura de <strong>${selectedGear.label}</strong> llevas <strong>${selectedGear.name}</strong> (${selectedGear.info}). Te recomiendo compararlo en <strong>Mejoras</strong> antes de gastar tus 40 exalted.`,
+    statusText: `revisando ${selectedGear.name}`
+  });
 }
 
 function toggleOauth() {
@@ -1700,12 +1938,12 @@ function toggleOauth() {
   document.getElementById('oauthBtn').textContent = oauthConnected ? 'desconectar' : 'conectar GGG';
 }
 
-window.addEventListener('resize', drawDither);
+window.addEventListener('resize', resizeLava);
 hydrateStaticIcons();
 renderDoll();
 renderItems();
 drawChart('divine');
-drawDither();
+startLavaLoop();
 </script>
 </body>
 </html>

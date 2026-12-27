@@ -1,4 +1,6 @@
 .100x/
+.codegraph/
+.gitnexus/
 src-tauri/target/
 target/
 .DS_Store
