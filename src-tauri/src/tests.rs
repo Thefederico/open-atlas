@@ -1510,6 +1510,35 @@ Item Level: 75
             })
             .is_err());
 
+        // Reject out-of-range level and resistance bounds without mutating saved state
+        for (bad_level, bad_fire, bad_chaos) in [
+            (Some(0), Some(75), None),
+            (Some(101), Some(75), None),
+            (Some(72), Some(-101), None),
+            (Some(72), Some(75), Some(91)),
+        ] {
+            assert!(state
+                .update_character_full(CharacterProfileUpdate {
+                    name: "Kaelen_Monk".into(),
+                    class_name: "Monk".into(),
+                    ascendancy: String::new(),
+                    level: bad_level,
+                    league: "Standard".into(),
+                    area_tier: String::new(),
+                    life: None,
+                    energy_shield: None,
+                    spirit_used: None,
+                    spirit_max: None,
+                    res_fire: bad_fire,
+                    res_cold: None,
+                    res_lightning: None,
+                    res_chaos: bad_chaos,
+                    budget_exalted: 10.0,
+                    budget_divine: 0.0,
+                })
+                .is_err());
+        }
+
         // Survives full SQLite reload from disk
         let reloaded = AppState::initialize(tmp.path().join("data")).unwrap();
         let snap2 = reloaded.snapshot();

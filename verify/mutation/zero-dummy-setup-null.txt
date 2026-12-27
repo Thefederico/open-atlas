@@ -1,0 +1,18 @@
+$ cargo test --offline --manifest-path src-tauri/Cargo.toml fresh_db_and_app_state_have_zero_dummy_data && cargo test --offline --manifest-path src-tauri/Cargo.toml setup_flow_persists_paths_league_character_and_preserves_nulls
+mutate zero-dummy-setup-null
+files src-tauri/src/db.rs
+planted 3 edits from the list you wrote.
+killed    3. The check failed on a planted defect.
+survived  0. The check passed with the defect in place.
+invalid   0. The edit left code that does not parse, so it was not run.
+score     3 of 3 caught of the defects that ran, 100%.
+
+What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
+A count is about the defects planted and says nothing about the ones that were not.
+Edits are single and come from a fixed list, so a defect that needs two is not measured.
+The automatic edits read JavaScript and TypeScript. --edits takes a list of edits for any other language.
+
+every defect
+  killed    src-tauri/src/db.rs:746  edit: Coerce blank Chaos resistance NULL to 0 in manual setup. exit 101
+  killed    src-tauri/src/db.rs:660  edit: Fail to transition setup_completed to true after save. exit 101
+  killed    src-tauri/src/db.rs:706  edit: Skip level range precondition check. exit 101

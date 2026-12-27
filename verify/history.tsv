@@ -152,3 +152,14 @@ ts	id	event	commit	hash	note	result
 2026-12-27T03:51:56Z	mode-b-strict-hotkey	mutate	9d3b11b	bec707f0dbd6ff54	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/mode-b-strict-hotkey.txt	killed 1 of 1
 2026-12-27T19:52:43Z	guild-max-retries	run	3cbabf4	22e27af881884d6c	exit 0, 0.2 s	holds
 2026-12-27T19:52:44Z	guild-max-retries	sync	3cbabf4	22e27af881884d6c	Reviewed guild.rs (mentions_zero_price/audit_text_output clause+negation+boundary fixes) and knowledge.rs (expanded audit_poe2_traps token rules); guardian_vetoes_flaws_injection_and_escalates_at_max_3_retries and eval_golden_regressions pass, evals 36/36.	holds
+2026-12-27T23:33:05Z	zero-dummy-setup-null	add	7416686	17c27647a1fc1e5b	Fresh production AtlasDb contains zero dummy user/market rows, save_setup_config transitions setup_completed to true and derives Client.txt, and save_manual_character_update preserves blank optional stats as NULL (never 0) while rejecting invalid ranges and POESESSID.	unchecked
+2026-12-27T23:33:05Z	zero-dummy-setup-null	run	7416686	17c27647a1fc1e5b	exit 0, 0.3 s	holds
+2026-12-27T23:33:22Z	filter-atomic-bak	run	7416686	ffc07c1f64f5dd35	exit 0, 0.2 s	holds
+2026-12-27T23:33:22Z	filter-atomic-bak	sync	7416686	ffc07c1f64f5dd35	Reviewed commands.rs setup changes; resolve_filter_target still prefers OPEN_ATLAS_FILTER_PATH and saved filter_path; atomic .bak apply untouched and test green	holds
+2026-12-27T23:33:22Z	null-not-zero-arbitrage	run	7416686	0baf5c8b9140a975	exit 0, 0.2 s	holds
+2026-12-27T23:33:23Z	null-not-zero-arbitrage	sync	7416686	0baf5c8b9140a975	Reviewed db.rs seed_if_empty removal; ensure_system_defaults inserts zero dummy market/arbitrage rows and NULL!=0 exclusion holds	holds
+2026-12-27T23:33:23Z	ai-provider-key-mask-and-fallback	run	7416686	17c27647a1fc1e5b	exit 0, 0.2 s	holds
+2026-12-27T23:33:23Z	ai-provider-key-mask-and-fallback	sync	7416686	17c27647a1fc1e5b	Reviewed db.rs and commands.rs setup changes; AI provider masking, blank-key preservation, and delete fallback untouched and test green	holds
+2026-12-27T23:33:38Z	zero-dummy-setup-null	mutate	7416686	17c27647a1fc1e5b	killed 2, survived 1, invalid 0. 3 planted. Report in verify/mutation/zero-dummy-setup-null.txt	killed 2 of 3
+2026-12-27T23:34:25Z	zero-dummy-setup-null	run	7416686	17c27647a1fc1e5b	exit 0, 1.4 s	holds
+2026-12-27T23:34:59Z	zero-dummy-setup-null	mutate	7416686	17c27647a1fc1e5b	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/zero-dummy-setup-null.txt	killed 3 of 3

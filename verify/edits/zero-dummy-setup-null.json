@@ -1,0 +1,20 @@
+[
+  {
+    "file": "src-tauri/src/db.rs",
+    "find": "res_chaos: input.res_chaos,",
+    "replace": "res_chaos: input.res_chaos.or(Some(0)),",
+    "why": "Coerce blank Chaos resistance NULL to 0 in manual setup"
+  },
+  {
+    "file": "src-tauri/src/db.rs",
+    "find": "self.set_config(\"setup_completed\", \"true\")?;",
+    "replace": "self.set_config(\"setup_completed\", \"false\")?;",
+    "why": "Fail to transition setup_completed to true after save"
+  },
+  {
+    "file": "src-tauri/src/db.rs",
+    "find": "if !(1..=100).contains(&lvl) {",
+    "replace": "if false && !(1..=100).contains(&lvl) {",
+    "why": "Skip level range precondition check"
+  }
+]
