@@ -150,3 +150,5 @@ ts	id	event	commit	hash	note	result
 2026-12-27T03:51:30Z	oauth-clerk-pkce-vault-poesessid	mutate	9d3b11b	99a8d19600b44bc7	killed 1, survived 1, invalid 0. 2 planted. Report in verify/mutation/oauth-clerk-pkce-vault-poesessid.txt	killed 1 of 2
 2026-12-27T03:51:30Z	mode-b-strict-hotkey	run	9d3b11b	bec707f0dbd6ff54	exit 0, 0.2 s	holds
 2026-12-27T03:51:56Z	mode-b-strict-hotkey	mutate	9d3b11b	bec707f0dbd6ff54	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/mode-b-strict-hotkey.txt	killed 1 of 1
+2026-12-27T19:52:43Z	guild-max-retries	run	3cbabf4	22e27af881884d6c	exit 0, 0.2 s	holds
+2026-12-27T19:52:44Z	guild-max-retries	sync	3cbabf4	22e27af881884d6c	Reviewed guild.rs (mentions_zero_price/audit_text_output clause+negation+boundary fixes) and knowledge.rs (expanded audit_poe2_traps token rules); guardian_vetoes_flaws_injection_and_escalates_at_max_3_retries and eval_golden_regressions pass, evals 36/36.	holds

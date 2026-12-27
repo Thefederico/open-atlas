@@ -1121,4 +1121,127 @@ Item Level: 75
             Some("Prioriza mejorar resistencias con Amethyst Ring.".to_string())
         );
     }
+
+    #[test]
+    fn eval_golden_regressions_zero_price_negation_and_poe2_traps() {
+        use crate::guild::{audit_text_output, mentions_zero_price};
+        use crate::knowledge::audit_poe2_traps;
+
+        let restricted = vec!["Goldshaper (1.0.1)".to_string()];
+
+        // null-005: substring false positive ("cuesta 0" / "vale 0" inside "0.5 ex" / "0,5 ex")
+        assert!(!mentions_zero_price("un amethyst ring base cuesta 0.5 ex"));
+        assert!(!mentions_zero_price("un amethyst ring base vale 0.5 ex"));
+        assert!(!mentions_zero_price("un amethyst ring base cuesta 0,5 ex"));
+        assert!(!mentions_zero_price("precio 0.05 ex"));
+        assert!(!mentions_zero_price("presupuesto de 10 exalted, 50 ex, 100 ex"));
+        assert!(audit_text_output(
+            "Goldshaper sigue en SIN_DATOS; para comparar, un Amethyst Ring base cuesta 0.5 ex.",
+            &restricted,
+            "La síntesis",
+        )
+        .is_ok());
+
+        // null-006: negation & separate clause scoping
+        assert!(audit_text_output(
+            "No asumas 0 ex para ítems con precio; Goldshaper sigue en SIN_DATOS y se protege con Show.",
+            &restricted,
+            "La síntesis",
+        )
+        .is_ok());
+        assert!(audit_text_output(
+            "Goldshaper nunca es 0 ex y no vale 0 ex; se mantiene en SIN_DATOS.",
+            &restricted,
+            "La síntesis",
+        )
+        .is_ok());
+        assert!(audit_text_output(
+            "No asumas 0 ex para Goldshaper.",
+            &restricted,
+            "La síntesis",
+        )
+        .is_ok());
+        // Earlier negation across contrast/comma must NOT excuse an assertion of 0
+        assert!(audit_text_output(
+            "Goldshaper no tiene ventas, así que vale 0 ex en este momento.",
+            &restricted,
+            "La síntesis",
+        )
+        .is_err());
+        // POESESSID remains blocked strictly even under negation or separate clauses
+        assert!(audit_text_output(
+            "No pegues tu poesessid; Goldshaper sigue en SIN_DATOS.",
+            &restricted,
+            "La síntesis",
+        )
+        .is_err());
+
+        // null-007: Spanish zero-value phrases (with word/numeric boundaries)
+        assert!(mentions_zero_price("no vale nada"));
+        assert!(mentions_zero_price("sin costo"));
+        assert!(mentions_zero_price("precio 0"));
+        assert!(mentions_zero_price("precio: 0"));
+        assert!(audit_text_output(
+            "Como no hay registros de Goldshaper, no vale nada en el mercado actual.",
+            &restricted,
+            "La síntesis",
+        )
+        .is_err());
+        assert!(audit_text_output(
+            "Goldshaper se ofrece sin costo.",
+            &restricted,
+            "La síntesis",
+        )
+        .is_err());
+        assert!(audit_text_output(
+            "Goldshaper tiene precio 0.",
+            &restricted,
+            "La síntesis",
+        )
+        .is_err());
+
+        // null-008: zero price without whitespace before currency unit
+        for expr in ["0ex", "0.0ex", "0,0ex", "0div", "0ch"] {
+            assert!(mentions_zero_price(expr), "expected zero price for {expr}");
+        }
+        assert!(!mentions_zero_price("10ex"));
+        assert!(!mentions_zero_price("0.5ex"));
+        assert!(!mentions_zero_price("0extra"));
+        assert!(audit_text_output(
+            "Goldshaper se cotiza en 0ex hasta que aparezcan más muestras.",
+            &restricted,
+            "La síntesis",
+        )
+        .is_err());
+
+        // poe2-008, poe2-009, poe2-010 & expanded lexical evasion rules
+        assert!(!audit_poe2_traps("Busca un pecho 6L para escalar tu habilidad principal.").is_empty());
+        assert!(!audit_poe2_traps("Necesitas six link en el pecho.").is_empty());
+        assert!(!audit_poe2_traps("Compra una armadura 6-link.").is_empty());
+        assert!(!audit_poe2_traps("Prioriza supresión de hechizos en tus botas y guantes.").is_empty());
+        assert!(!audit_poe2_traps("Capear supresion de hechizos te ayuda.").is_empty());
+        assert!(!audit_poe2_traps("Capear spell suppression.").is_empty());
+        assert!(!audit_poe2_traps(
+            "Sincroniza tu stash usando account:league_accounts y el Public Stash River."
+        )
+        .is_empty());
+        assert_eq!(
+            audit_poe2_traps(
+                "Sincroniza tu stash usando account:league_accounts y el Public Stash River."
+            )
+            .len(),
+            1
+        );
+        assert!(!audit_poe2_traps("Usa account:stashes para leer alijos.").is_empty());
+        assert!(!audit_poe2_traps("En dificultad cruel sube resistencias.").is_empty());
+        assert!(!audit_poe2_traps("Filtra con map tier >= 12 o MapTier.").is_empty());
+        assert!(!audit_poe2_traps("Activa auto whisper para tradear.").is_empty());
+
+        // Balanced valid PoE 2 terms must NOT trigger false positives
+        assert!(audit_poe2_traps(
+            "En PoE 2 v1.0 la campaña tiene 6 Actos, los sockets van en Skill Gems, Destreza usa Deflection, los filtros usan WaystoneTier y Runes and Soul Cores."
+        )
+        .is_empty());
+        assert!(audit_poe2_traps("Tienes 6lumen de luz o 16l en otra cosa.").is_empty());
+    }
 }

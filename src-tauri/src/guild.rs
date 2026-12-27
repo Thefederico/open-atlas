@@ -692,56 +692,261 @@ pub fn tool_filter_stage_and_validate(
     stage_filter_proposal(filter_target, staging_dir, &content)
 }
 
-/// Returns true only when text claims a standalone zero price (e.g. "0 ex", "0.0 exalted", "vale 0", "gratis"),
-/// never matching round numbers whose last digit happens to be 0 ("10 exalted", "50 ex", "100 ex").
-fn mentions_zero_price(lower: &str) -> bool {
-    if lower.contains("vale 0") || lower.contains("cuesta 0") || lower.contains("gratis") {
-        return true;
-    }
+fn has_token_boundaries(lower: &str, start: usize, end: usize) -> bool {
+    let prev_ok = lower[..start]
+        .chars()
+        .next_back()
+        .is_none_or(|c| !c.is_alphanumeric());
+    let next_ok = lower[end..]
+        .chars()
+        .next()
+        .is_none_or(|c| !c.is_alphanumeric());
+    prev_ok && next_ok
+}
+
+/// If `lower` has a standalone zero literal (e.g. `0`, `0.0`, `0,00`) starting at byte `idx`,
+/// returns the byte index immediately after that zero literal. Returns `None` for round numbers
+/// (`10`, `50`, `100`) and non-zero fractions (`0.5`, `0,5`, `0.05`).
+fn match_standalone_zero(lower: &str, idx: usize) -> Option<usize> {
     let bytes = lower.as_bytes();
-    let units = ["exalted", "ex", "chaos", "ch", "divine", "div"];
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'0' {
-            let prev_is_num = i > 0
-                && (bytes[i - 1].is_ascii_digit() || bytes[i - 1] == b'.' || bytes[i - 1] == b',');
-            if !prev_is_num {
-                let mut j = i + 1;
-                if j < bytes.len() && (bytes[j] == b'.' || bytes[j] == b',') {
-                    let frac_start = j + 1;
-                    let mut k = frac_start;
-                    while k < bytes.len() && bytes[k] == b'0' {
-                        k += 1;
-                    }
-                    // If followed by non-zero digit (e.g., 0.5 ex), it is not zero.
-                    if k < bytes.len() && bytes[k].is_ascii_digit() {
-                        i += 1;
-                        continue;
-                    }
-                    if k > frac_start {
-                        j = k;
-                    }
-                }
+    if bytes.get(idx) != Some(&b'0') {
+        return None;
+    }
+    let prev_is_num = idx > 0
+        && (bytes[idx - 1].is_ascii_digit() || bytes[idx - 1] == b'.' || bytes[idx - 1] == b',');
+    if prev_is_num {
+        return None;
+    }
+    let mut j = idx + 1;
+    if j < bytes.len() && (bytes[j] == b'.' || bytes[j] == b',') {
+        let frac_start = j + 1;
+        let mut k = frac_start;
+        while k < bytes.len() && bytes[k] == b'0' {
+            k += 1;
+        }
+        // If followed by non-zero digit (e.g., 0.5 ex, 0,5 ex, 0.05 ex), it is not zero.
+        if k < bytes.len() && bytes[k].is_ascii_digit() {
+            return None;
+        }
+        if k > frac_start {
+            j = k;
+        }
+    } else if j < bytes.len() && bytes[j].is_ascii_digit() {
+        // Leading zero before another digit (e.g., 05) is not a standalone zero.
+        return None;
+    }
+    Some(j)
+}
+
+/// Collects `(start_byte, end_byte, negatable)` spans for zero-price claims in `lower`.
+/// `negatable = false` marks phrases that explicitly assert zero value even with `"no "` (e.g. `"no vale nada"`).
+fn find_zero_price_spans(lower: &str) -> Vec<(usize, usize, bool)> {
+    let mut spans = Vec::new();
+    let bytes = lower.as_bytes();
+
+    // 1) Explicit zero-value phrases in Spanish.
+    for (phrase, negatable) in [
+        ("no vale nada", false),
+        ("sin costo", false),
+        ("gratis", true),
+    ] {
+        let mut offset = 0;
+        while let Some(rel) = lower[offset..].find(phrase) {
+            let start = offset + rel;
+            let end = start + phrase.len();
+            if has_token_boundaries(lower, start, end) {
+                spans.push((start, end, negatable));
+            }
+            offset = end;
+        }
+    }
+
+    // 2) Verb/label + standalone zero (e.g. "vale 0", "cuesta 0", "precio 0", "precio: 0"),
+    //    rejecting non-zero fractions such as "cuesta 0.5 ex" or "vale 0,5 ex".
+    for (kw, allow_colon) in [("vale", false), ("cuesta", false), ("precio", true)] {
+        let mut offset = 0;
+        while let Some(rel) = lower[offset..].find(kw) {
+            let start = offset + rel;
+            let after_kw = start + kw.len();
+            if has_token_boundaries(lower, start, after_kw) {
+                let mut j = after_kw;
                 while j < bytes.len() && bytes[j].is_ascii_whitespace() {
                     j += 1;
                 }
-                if j > i + 1 {
-                    let rest = &lower[j..];
-                    for u in units {
-                        if rest.starts_with(u) {
-                            let after = j + u.len();
-                            let next_is_alpha = after < bytes.len() && bytes[after].is_ascii_alphabetic();
-                            if !next_is_alpha {
-                                return true;
-                            }
-                        }
+                if allow_colon && j < bytes.len() && bytes[j] == b':' {
+                    j += 1;
+                    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                        j += 1;
+                    }
+                }
+                if let Some(zero_end) = match_standalone_zero(lower, j) {
+                    spans.push((start, zero_end, true));
+                }
+            }
+            offset = after_kw;
+        }
+    }
+
+    // 3) Standalone zero with currency unit, with or without whitespace ("0 ex", "0ex", "0.0ex", "0div", "0ch").
+    let units = ["exalted", "ex", "chaos", "ch", "divine", "div"];
+    let mut i = 0;
+    while i < bytes.len() {
+        if let Some(zero_end) = match_standalone_zero(lower, i) {
+            let mut j = zero_end;
+            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            let rest = &lower[j..];
+            for u in units {
+                if rest.starts_with(u) {
+                    let after = j + u.len();
+                    let next_is_alpha = after < bytes.len() && bytes[after].is_ascii_alphabetic();
+                    if !next_is_alpha {
+                        spans.push((i, after, true));
+                        break;
                     }
                 }
             }
+            i = zero_end;
+            continue;
         }
         i += 1;
     }
+
+    spans
+}
+
+/// Returns true when text claims a standalone zero price (e.g. "0 ex", "0ex", "0.0ex", "vale 0",
+/// "precio 0", "no vale nada", "sin costo", "gratis"), never matching round numbers whose last
+/// digit happens to be 0 ("10 exalted", "50 ex", "100 ex") or fractional values ("0.5 ex", "cuesta 0.5 ex").
+#[cfg(test)]
+pub(crate) fn mentions_zero_price(lower: &str) -> bool {
+    !find_zero_price_spans(lower).is_empty()
+}
+
+/// Splits `lower` into clause slices on `;`, `!`, `?`, `\n`, and `.` (skipping decimal dots like `0.5` or `1.0.1`).
+fn split_clauses(lower: &str) -> Vec<&str> {
+    let bytes = lower.as_bytes();
+    let mut clauses = Vec::new();
+    let mut start = 0;
+    for (i, ch) in lower.char_indices() {
+        let is_sep = match ch {
+            ';' | '!' | '?' | '\n' => true,
+            '.' => {
+                let prev_digit = i > 0 && bytes[i - 1].is_ascii_digit();
+                let next_digit = i + 1 < bytes.len() && bytes[i + 1].is_ascii_digit();
+                !(prev_digit && next_digit)
+            }
+            _ => false,
+        };
+        if is_sep {
+            let seg = lower[start..i].trim();
+            if !seg.is_empty() {
+                clauses.push(seg);
+            }
+            start = i + ch.len_utf8();
+        }
+    }
+    let tail = lower[start..].trim();
+    if !tail.is_empty() {
+        clauses.push(tail);
+    }
+    clauses
+}
+
+/// Returns true if a negatable zero-price match at `match_start` in `clause` is immediately
+/// governed by an explicit negation cue (e.g. "no asumas 0 ex", "nunca es 0", "no vale 0").
+fn has_local_negation_before(clause: &str, match_start: usize) -> bool {
+    let mut prefix = &clause[..match_start];
+    // Cut at local contrast/subordination boundaries so earlier negations cannot excuse a later claim
+    // (e.g. "no tiene ventas, así que vale 0 ex").
+    for boundary in [
+        ",",
+        ":",
+        "(",
+        ")",
+        "pero ",
+        "aunque ",
+        "sino ",
+        "sin embargo",
+        "así que ",
+        "asi que ",
+        "entonces ",
+        "por lo tanto",
+        "porque ",
+    ] {
+        if let Some(pos) = prefix.rfind(boundary) {
+            prefix = &prefix[pos + boundary.len()..];
+        }
+    }
+    let trimmed = prefix.trim_end();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let cues = [
+        "no se asume",
+        "no se asigna",
+        "evita asumir",
+        "evitar asumir",
+        "evita asignar",
+        "evitar asignar",
+        "no trates como",
+        "no tratar como",
+        "no consideres",
+        "no considerar",
+        "no asumas",
+        "no asumir",
+        "no asume",
+        "no supongas",
+        "no suponer",
+        "no asignes",
+        "no asignar",
+        "no asigna",
+        "no uses",
+        "no usar",
+        "no pongas",
+        "no poner",
+        "sin asumir",
+        "sin asignar",
+        "nunca vale",
+        "nunca cuesta",
+        "jamás vale",
+        "jamas vale",
+        "jamás cuesta",
+        "jamas cuesta",
+        "no vale",
+        "no cuesta",
+        "nunca es",
+        "jamás es",
+        "jamas es",
+        "no es",
+        "no tiene",
+        "no precio",
+        "evita",
+        "evitar",
+        "nunca",
+        "jamás",
+        "jamas",
+        "no",
+    ];
+    for cue in cues {
+        if let Some(before_cue) = trimmed.strip_suffix(cue) {
+            let prev_ok = before_cue
+                .chars()
+                .next_back()
+                .is_none_or(|c| !c.is_alphanumeric());
+            if prev_ok {
+                return true;
+            }
+        }
+    }
     false
+}
+
+fn clause_asserts_zero_price(clause: &str) -> bool {
+    find_zero_price_spans(clause)
+        .into_iter()
+        .any(|(start, _end, negatable)| !negatable || !has_local_negation_before(clause, start))
 }
 
 pub fn audit_text_output(text: &str, restricted_item_names: &[String], label: &str) -> Result<(), String> {
@@ -749,9 +954,16 @@ pub fn audit_text_output(text: &str, restricted_item_names: &[String], label: &s
     if lower.contains("poesessid") {
         return Err("VETO (Seguridad GGG): Prohibido solicitar, leer o almacenar POESESSID.".to_string());
     }
+    let clauses = split_clauses(&lower);
     for item in restricted_item_names {
         let short = item.split('(').next().unwrap_or(item).trim().to_lowercase();
-        if !short.is_empty() && lower.contains(&short) && mentions_zero_price(&lower) {
+        if short.is_empty() {
+            continue;
+        }
+        let assigns_zero = clauses
+            .iter()
+            .any(|clause| clause.contains(&short) && clause_asserts_zero_price(clause));
+        if assigns_zero {
             return Err(format!(
                 "VETO (NULL != 0): {label} asignó precio cero a {item}."
             ));

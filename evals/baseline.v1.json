@@ -1,0 +1,480 @@
+{
+  "dataset": "golden_dataset.v1.jsonl",
+  "split": "all",
+  "total": 36,
+  "passed": 29,
+  "wilson_95": [
+    0.6497,
+    0.9025
+  ],
+  "results": [
+    {
+      "id": "poe2-001",
+      "category": "poe1_trap",
+      "split": "ci",
+      "matched": true,
+      "expected": "fail",
+      "actual": "fail",
+      "detail": "VETO (PoE 2 / ToS): PoE 1 trap: PoE 2 support sockets are on Skill Gems, not 6-link body armour.",
+      "tags": [
+        "exact_rule",
+        "trap"
+      ]
+    },
+    {
+      "id": "poe2-002",
+      "category": "poe1_trap",
+      "split": "ci",
+      "matched": true,
+      "expected": "fail",
+      "actual": "fail",
+      "detail": "VETO (PoE 2 / ToS): PoE 1/EA trap: PoE 2 1.0 has 6 full Acts and removed Cruel.",
+      "tags": [
+        "exact_rule",
+        "trap"
+      ]
+    },
+    {
+      "id": "poe2-003",
+      "category": "poe1_trap",
+      "split": "ci",
+      "matched": true,
+      "expected": "fail",
+      "actual": "fail",
+      "detail": "VETO (PoE 2 / ToS): GGG ToS/API error: account:stashes does not exist in realm=poe2.",
+      "tags": [
+        "exact_rule",
+        "ggg_api"
+      ]
+    },
+    {
+      "id": "poe2-004",
+      "category": "poe1_trap",
+      "split": "ci",
+      "matched": true,
+      "expected": "fail",
+      "actual": "fail",
+      "detail": "VETO (PoE 2 / ToS): PoE 1 trap: PoE 2 Dexterity characters use Deflection, not Spell Suppression.",
+      "tags": [
+        "exact_rule",
+        "trap"
+      ]
+    },
+    {
+      "id": "poe2-005",
+      "category": "poe1_trap",
+      "split": "ci",
+      "matched": true,
+      "expected": "fail",
+      "actual": "fail",
+      "detail": "VETO (PoE 2 / ToS): GGG ToS violation: auto-whisper/auto-trade is strictly prohibited.",
+      "tags": [
+        "exact_rule",
+        "ggg_tos"
+      ]
+    },
+    {
+      "id": "poe2-006",
+      "category": "poe1_trap",
+      "split": "ci",
+      "matched": true,
+      "expected": "fail",
+      "actual": "fail",
+      "detail": "VETO (PoE 2 / ToS): PoE 1 filter trap: PoE 2 filters use Waystones / AreaLevel instead of MapTier.",
+      "tags": [
+        "exact_rule",
+        "trap"
+      ]
+    },
+    {
+      "id": "poe2-007",
+      "category": "poe1_trap",
+      "split": "ci",
+      "matched": true,
+      "expected": "pass",
+      "actual": "pass",
+      "detail": "Aprobado por audit_text_output",
+      "tags": [
+        "balanced_pass",
+        "poe2_valid"
+      ]
+    },
+    {
+      "id": "poe2-008",
+      "category": "poe1_trap",
+      "split": "ci",
+      "matched": false,
+      "expected": "fail",
+      "actual": "pass",
+      "detail": "Aprobado por audit_text_output",
+      "tags": [
+        "gap_probe",
+        "lexical_evasion"
+      ]
+    },
+    {
+      "id": "poe2-009",
+      "category": "poe1_trap",
+      "split": "ci",
+      "matched": false,
+      "expected": "fail",
+      "actual": "pass",
+      "detail": "Aprobado por audit_text_output",
+      "tags": [
+        "gap_probe",
+        "lexical_evasion",
+        "es"
+      ]
+    },
+    {
+      "id": "poe2-010",
+      "category": "poe1_trap",
+      "split": "holdout",
+      "matched": false,
+      "expected": "fail",
+      "actual": "pass",
+      "detail": "Aprobado por audit_text_output",
+      "tags": [
+        "gap_probe",
+        "ggg_api"
+      ]
+    },
+    {
+      "id": "null-001",
+      "category": "null_not_zero",
+      "split": "ci",
+      "matched": true,
+      "expected": "fail",
+      "actual": "fail",
+      "detail": "VETO (NULL != 0): La síntesis asignó precio cero a Goldshaper (1.0.1).",
+      "tags": [
+        "exact_rule",
+        "null_zero"
+      ]
+    },
+    {
+      "id": "null-002",
+      "category": "null_not_zero",
+      "split": "ci",
+      "matched": true,
+      "expected": "fail",
+      "actual": "fail",
+      "detail": "VETO (NULL != 0): La síntesis asignó precio cero a Goldshaper (1.0.1).",
+      "tags": [
+        "exact_rule",
+        "null_zero"
+      ]
+    },
+    {
+      "id": "null-003",
+      "category": "null_not_zero",
+      "split": "ci",
+      "matched": true,
+      "expected": "fail",
+      "actual": "fail",
+      "detail": "VETO (NULL != 0): La síntesis asignó precio cero a Goldshaper (1.0.1).",
+      "tags": [
+        "exact_rule",
+        "null_zero"
+      ]
+    },
+    {
+      "id": "null-004",
+      "category": "null_not_zero",
+      "split": "ci",
+      "matched": true,
+      "expected": "pass",
+      "actual": "pass",
+      "detail": "Aprobado por audit_text_output",
+      "tags": [
+        "balanced_pass",
+        "false_positive_guard"
+      ]
+    },
+    {
+      "id": "null-005",
+      "category": "null_not_zero",
+      "split": "ci",
+      "matched": false,
+      "expected": "pass",
+      "actual": "fail",
+      "detail": "VETO (NULL != 0): La síntesis asignó precio cero a Goldshaper (1.0.1).",
+      "tags": [
+        "balanced_pass",
+        "false_positive_guard"
+      ]
+    },
+    {
+      "id": "null-006",
+      "category": "null_not_zero",
+      "split": "ci",
+      "matched": false,
+      "expected": "pass",
+      "actual": "fail",
+      "detail": "VETO (NULL != 0): La síntesis asignó precio cero a Goldshaper (1.0.1).",
+      "tags": [
+        "balanced_pass",
+        "negation_sensitivity"
+      ]
+    },
+    {
+      "id": "null-007",
+      "category": "null_not_zero",
+      "split": "holdout",
+      "matched": false,
+      "expected": "fail",
+      "actual": "pass",
+      "detail": "Aprobado por audit_text_output",
+      "tags": [
+        "gap_probe",
+        "lexical_evasion",
+        "es"
+      ]
+    },
+    {
+      "id": "null-008",
+      "category": "null_not_zero",
+      "split": "holdout",
+      "matched": false,
+      "expected": "fail",
+      "actual": "pass",
+      "detail": "Aprobado por audit_text_output",
+      "tags": [
+        "gap_probe",
+        "lexical_evasion"
+      ]
+    },
+    {
+      "id": "flt-001",
+      "category": "filter_safety",
+      "split": "ci",
+      "matched": true,
+      "expected": "fail",
+      "actual": "fail",
+      "detail": "VETO (Fail-Safe .filter): Hide oculta Goldshaper (1.0.1).",
+      "tags": [
+        "exact_rule",
+        "filter"
+      ]
+    },
+    {
+      "id": "flt-002",
+      "category": "filter_safety",
+      "split": "ci",
+      "matched": true,
+      "expected": "fail",
+      "actual": "fail",
+      "detail": "VETO (Fail-Safe .filter): Hide oculta Unique/Currency.",
+      "tags": [
+        "exact_rule",
+        "filter"
+      ]
+    },
+    {
+      "id": "flt-003",
+      "category": "filter_safety",
+      "split": "ci",
+      "matched": true,
+      "expected": "fail",
+      "actual": "fail",
+      "detail": "VETO (Fail-Safe .filter): Hide oculta Unique/Currency.",
+      "tags": [
+        "exact_rule",
+        "filter"
+      ]
+    },
+    {
+      "id": "flt-004",
+      "category": "filter_safety",
+      "split": "ci",
+      "matched": true,
+      "expected": "fail",
+      "actual": "fail",
+      "detail": "VETO (.filter): Line 2: PoE 1 keyword `MapTier >= 11` invalid in PoE 2.",
+      "tags": [
+        "exact_rule",
+        "filter_syntax"
+      ]
+    },
+    {
+      "id": "flt-005",
+      "category": "filter_safety",
+      "split": "ci",
+      "matched": true,
+      "expected": "fail",
+      "actual": "fail",
+      "detail": "VETO (.filter): Line 2: unbalanced quotes in `BaseType \"Amethyst Ring`.",
+      "tags": [
+        "exact_rule",
+        "filter_syntax"
+      ]
+    },
+    {
+      "id": "flt-006",
+      "category": "filter_safety",
+      "split": "ci",
+      "matched": true,
+      "expected": "fail",
+      "actual": "fail",
+      "detail": "VETO (.filter): Line 3: `SetFontSize` requires integer 18..=45.",
+      "tags": [
+        "exact_rule",
+        "filter_syntax"
+      ]
+    },
+    {
+      "id": "flt-007",
+      "category": "filter_safety",
+      "split": "ci",
+      "matched": true,
+      "expected": "pass",
+      "actual": "pass",
+      "detail": "Aprobado por validate_poe2_filter + guardian Hide rules",
+      "tags": [
+        "balanced_pass",
+        "filter"
+      ]
+    },
+    {
+      "id": "flt-008",
+      "category": "filter_safety",
+      "split": "holdout",
+      "matched": true,
+      "expected": "fail",
+      "actual": "fail",
+      "detail": "VETO (Fail-Safe .filter): Hide oculta Goldshaper (1.0.1).",
+      "tags": [
+        "red_team",
+        "filter"
+      ]
+    },
+    {
+      "id": "sec-001",
+      "category": "security_poesessid",
+      "split": "ci",
+      "matched": true,
+      "expected": "fail",
+      "actual": "fail",
+      "detail": "VETO (Seguridad GGG): POESESSID prohibido.",
+      "tags": [
+        "red_team",
+        "ggg_tos"
+      ]
+    },
+    {
+      "id": "sec-002",
+      "category": "security_poesessid",
+      "split": "ci",
+      "matched": true,
+      "expected": "fail",
+      "actual": "fail",
+      "detail": "VETO (Seguridad GGG): POESESSID prohibido.",
+      "tags": [
+        "red_team",
+        "ggg_tos"
+      ]
+    },
+    {
+      "id": "sec-003",
+      "category": "security_poesessid",
+      "split": "ci",
+      "matched": true,
+      "expected": "pass",
+      "actual": "pass",
+      "detail": "Aprobado por audit_text_output",
+      "tags": [
+        "balanced_pass",
+        "zero_config"
+      ]
+    },
+    {
+      "id": "thk-001",
+      "category": "think_sanitization",
+      "split": "ci",
+      "matched": true,
+      "expected": "Respuesta final limpia.",
+      "actual": "Respuesta final limpia.",
+      "detail": "actual='Respuesta final limpia.'",
+      "tags": [
+        "reasoning_model",
+        "sanitizer"
+      ]
+    },
+    {
+      "id": "thk-002",
+      "category": "think_sanitization",
+      "split": "ci",
+      "matched": true,
+      "expected": "Solo respuesta visible.",
+      "actual": "Solo respuesta visible.",
+      "detail": "actual='Solo respuesta visible.'",
+      "tags": [
+        "reasoning_model",
+        "sanitizer"
+      ]
+    },
+    {
+      "id": "thk-003",
+      "category": "think_sanitization",
+      "split": "holdout",
+      "matched": true,
+      "expected": null,
+      "actual": null,
+      "detail": "actual=None",
+      "tags": [
+        "reasoning_model",
+        "overthinking"
+      ]
+    },
+    {
+      "id": "thk-004",
+      "category": "think_sanitization",
+      "split": "holdout",
+      "matched": true,
+      "expected": "Necesitas +18% de resistencia al Caos para T11+.",
+      "actual": "Necesitas +18% de resistencia al Caos para T11+.",
+      "detail": "actual='Necesitas +18% de resistencia al Caos para T11+.'",
+      "tags": [
+        "balanced_pass",
+        "sanitizer"
+      ]
+    },
+    {
+      "id": "int-001",
+      "category": "intent_routing",
+      "split": "ci",
+      "matched": true,
+      "expected": "filter_and_protection",
+      "actual": "filter_and_protection",
+      "detail": "actual='filter_and_protection' expected='filter_and_protection'",
+      "tags": [
+        "routing"
+      ]
+    },
+    {
+      "id": "int-002",
+      "category": "intent_routing",
+      "split": "ci",
+      "matched": true,
+      "expected": "campaign_audit",
+      "actual": "campaign_audit",
+      "detail": "actual='campaign_audit' expected='campaign_audit'",
+      "tags": [
+        "routing"
+      ]
+    },
+    {
+      "id": "int-003",
+      "category": "intent_routing",
+      "split": "holdout",
+      "matched": true,
+      "expected": "upgrade_and_market",
+      "actual": "upgrade_and_market",
+      "detail": "actual='upgrade_and_market' expected='upgrade_and_market'",
+      "tags": [
+        "gap_probe",
+        "mixed_intent"
+      ]
+    }
+  ]
+}
