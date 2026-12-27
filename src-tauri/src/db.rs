@@ -1193,11 +1193,15 @@ impl AtlasDb {
             }
         }
         if !custom_path.is_empty() {
-            if let Ok(events) = read_client_log_tail(Path::new(&custom_path), 100) {
-                if !events.is_empty() {
-                    return events;
-                }
-            }
+            return match read_client_log_tail(Path::new(&custom_path), 100) {
+                Ok(events) => events,
+                Err(err) => vec![ClientLogEvent {
+                    timestamp: Utc::now().format("%Y/%m/%d %H:%M:%S").to_string(),
+                    kind: "error".to_string(),
+                    zone: "Client.txt".to_string(),
+                    detail: err,
+                }],
+            };
         }
         let sample = "\
 2026/12/26 16:40:12 104122 [INFO Client 8812] : You have entered Crypt of the Forgotten (Area Level 75).
@@ -1223,7 +1227,8 @@ impl AtlasDb {
         Ok(profile)
     }
 
-    /// Applies verified live PoE 2 currency rates into SQLite WAL without fabricating NULL items.
+    /// Applies verified live PoE 2 currency rates into SQLite WAL without fabricating NULL items
+    /// or fake sample counts. Recomputes cross-currency conversions on non-NULL snapshots.
     pub fn apply_live_economy_rates(&self, live: &LiveEconomyRates) -> Result<bool, String> {
         let div = live.divine_in_exalted.filter(|v| v.is_finite() && *v > 0.0);
         let chaos = live.chaos_in_exalted.filter(|v| v.is_finite() && *v > 0.0);
@@ -1234,12 +1239,15 @@ impl AtlasDb {
         let prev = self.get_rates();
         let next_div = div.or(prev.divine_in_exalted);
         let next_chaos = chaos.or(prev.chaos_in_exalted);
-        let next_div_in_chaos = match (next_div, next_chaos) {
-            (Some(d), Some(c)) if d.is_finite() && d > 0.0 && c.is_finite() && c > 0.0 => {
-                Some(((d / c) * 100.0).round() / 100.0)
-            }
-            _ => None,
-        };
+        let next_div_in_chaos = live
+            .divine_in_chaos
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .or_else(|| match (next_div, next_chaos) {
+                (Some(d), Some(c)) if d.is_finite() && d > 0.0 && c.is_finite() && c > 0.0 => {
+                    Some(((d / c) * 100.0).round() / 100.0)
+                }
+                _ => None,
+            });
         self.conn
             .execute(
                 "INSERT INTO currency_rate_snapshot (league_id, divine_in_exalted, chaos_in_exalted, divine_in_chaos, state, timestamp_utc)
@@ -1248,20 +1256,62 @@ impl AtlasDb {
             )
             .map_err(|e| e.to_string())?;
 
+        // Honest sample/liquidity indicator derived from reported exchange volume (never fabricated [val; 6]).
+        let (honest_sample_size, honest_state) = match live.volume_primary {
+            Some(vol) if vol.is_finite() && vol >= 5.0 => (vol.round().min(9999.0) as i64, "FRESH"),
+            Some(vol) if vol.is_finite() && vol >= 1.0 => (vol.round() as i64, "LOW_LIQUIDITY"),
+            _ => (1_i64, "LOW_LIQUIDITY"),
+        };
+
         if let Some(div_ex) = div {
-            let samples = [div_ex; 6];
-            let norm = normalize_triple_price(&samples, Some(div_ex), next_chaos, Some(1), &live.source_label);
+            let div_ch = next_chaos.map(|c| ((div_ex / c) * 100.0).round() / 100.0);
             self.conn
                 .execute(
                     "UPDATE market_price_snapshot
-                     SET price_exalted = ?1, price_chaos = ?2, price_divine = ?3, state = 'FRESH', sample_size = ?4, age_minutes = 1, source = ?5, timestamp_utc = ?6
+                     SET price_exalted = ?1, price_chaos = ?2, price_divine = 1.0, state = ?3, sample_size = ?4, age_minutes = 1, source = ?5, timestamp_utc = ?6
                      WHERE item_id = 'divine_orb'",
-                    params![norm.exalted, norm.chaos, norm.divine, norm.sample_size as i64, live.source_label, now],
+                    params![
+                        (div_ex * 100.0).round() / 100.0,
+                        div_ch,
+                        honest_state,
+                        honest_sample_size,
+                        live.source_label,
+                        now
+                    ],
                 )
                 .map_err(|e| e.to_string())?;
         }
+
+        // Recompute cross-currency ratios (chaos/divine) for all existing non-NULL items while keeping NULL rows untouched.
+        if let (Some(d_ex), Some(c_ex)) = (next_div, next_chaos) {
+            if d_ex.is_finite() && d_ex > 0.0 && c_ex.is_finite() && c_ex > 0.0 {
+                self.conn
+                    .execute(
+                        "UPDATE market_price_snapshot
+                         SET price_chaos = ROUND(price_exalted / ?1, 2),
+                             price_divine = ROUND(price_exalted / ?2, 4)
+                         WHERE item_id != 'divine_orb'
+                           AND state != 'NULL'
+                           AND price_exalted IS NOT NULL
+                           AND price_exalted > 0",
+                        params![c_ex, d_ex],
+                    )
+                    .map_err(|e| e.to_string())?;
+            }
+        }
         self.set_config("market_feed_mode", "live")?;
         Ok(true)
+    }
+
+    pub fn update_mission_result(&self, mission: &GuildMissionResult) -> Result<(), String> {
+        let result_json = serde_json::to_string(mission).map_err(|e| e.to_string())?;
+        self.conn
+            .execute(
+                "UPDATE mission_run SET result_json = ?1, answer_summary = ?2 WHERE mission_id = ?3",
+                params![result_json, mission.answer_summary, mission.mission_id],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     pub fn get_recent_scribe_memory(&self, limit: usize) -> Vec<String> {

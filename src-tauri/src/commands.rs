@@ -3,7 +3,9 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use crate::db::{locality_str, same_url_origin, AtlasDb};
-use crate::guild::{build_poe2_filter_text, probe_ai_provider_endpoint, run_guild_mission};
+use crate::guild::{
+    build_poe2_filter_text, probe_ai_provider_endpoint, run_guild_mission, tool_trade2_link_builder,
+};
 use crate::ingest::{fetch_live_poe2_economy, probe_live_currency_feed, TokenBucket};
 use crate::knowledge::poe2_verified_facts;
 use crate::models::{
@@ -20,6 +22,7 @@ pub struct AppState {
     pub staging_dir: PathBuf,
     pub backup_dir: PathBuf,
     pub ggg_bucket: Mutex<TokenBucket>,
+    pub eco_bucket: Mutex<TokenBucket>,
     pub last_bucket_tick: Mutex<Instant>,
     pub last_mission: Mutex<Option<GuildMissionResult>>,
     pub staged_diff: Mutex<FilterDiff>,
@@ -66,6 +69,18 @@ impl AppState {
             initial_bucket.breaker = saved.breaker;
         }
 
+        let mut eco_bucket = TokenBucket::new("poe.ninja (PoE 2)", 60);
+        if let Some(saved) = db
+            .get_source_health()
+            .into_iter()
+            .find(|s| s.source == "poe.ninja (PoE 2)")
+        {
+            eco_bucket.reported_limit = saved.reported_limit.max(1);
+            eco_bucket.effective_cap = saved.effective_cap_80pct.max(1);
+            eco_bucket.tokens = saved.available_tokens.min(eco_bucket.effective_cap as f64);
+            eco_bucket.breaker = saved.breaker;
+        }
+
         if !filter_target.exists() {
             if let Some(p) = filter_target.parent() {
                 let _ = std::fs::create_dir_all(p);
@@ -110,6 +125,19 @@ impl AppState {
             }
         }
 
+        // Compare staged_content against target on disk so restarts never resurrect applied/rolled-back diffs as StagedValid.
+        if initial_diff.stage_state == FilterStageState::StagedValid {
+            if let Ok(disk_content) = std::fs::read_to_string(&filter_target) {
+                if disk_content.trim() == initial_diff.staged_content.trim() {
+                    initial_diff.stage_state = if initial_diff.backup_path.is_some() {
+                        FilterStageState::AppliedWithBak
+                    } else {
+                        FilterStageState::Unstaged
+                    };
+                }
+            }
+        }
+
         Ok(Self {
             db: Mutex::new(db),
             workspace_dir: base_dir,
@@ -117,6 +145,7 @@ impl AppState {
             staging_dir,
             backup_dir,
             ggg_bucket: Mutex::new(initial_bucket),
+            eco_bucket: Mutex::new(eco_bucket),
             last_bucket_tick: Mutex::new(Instant::now()),
             last_mission: Mutex::new(Some(last_mission)),
             staged_diff: Mutex::new(initial_diff),
@@ -258,6 +287,8 @@ impl AppState {
         *self.staged_diff.lock().expect("diff lock") = applied.clone();
         if let Some(m) = self.last_mission.lock().expect("mission lock").as_mut() {
             m.filter_diff = Some(applied.clone());
+            let db = self.db.lock().expect("db lock");
+            let _ = db.update_mission_result(m);
         }
         Ok(applied)
     }
@@ -287,13 +318,21 @@ impl AppState {
         *self.staged_diff.lock().expect("diff lock") = restored.clone();
         if let Some(m) = self.last_mission.lock().expect("mission lock").as_mut() {
             m.filter_diff = Some(restored.clone());
+            let db = self.db.lock().expect("db lock");
+            let _ = db.update_mission_result(m);
         }
         Ok(restored)
     }
 
     pub fn update_character_profile(&self, budget_exalted: f64, res_chaos: i32) -> Result<CharacterProfile, String> {
         let db = self.db.lock().expect("db lock");
-        db.update_character_profile_patch(budget_exalted, res_chaos)
+        let profile = db.update_character_profile_patch(budget_exalted, res_chaos)?;
+        let market_items = db.get_market_items();
+        if let Some(m) = self.last_mission.lock().expect("mission lock").as_mut() {
+            m.upgrades = tool_trade2_link_builder(&profile, &market_items, &m.prompt);
+            let _ = db.update_mission_result(m);
+        }
+        Ok(profile)
     }
 
     pub fn library_facts(&self) -> Vec<LibraryRuleDto> {
@@ -337,7 +376,7 @@ impl AppState {
         };
         drop(bucket);
 
-        // Attempt optional read-only PoE 2 economy feed ingestion (poe2scout or OPEN_ATLAS_MARKET_FEED_URL).
+        // Attempt read-only PoE 2 economy feed ingestion (poe.ninja JSON or OPEN_ATLAS_MARKET_FEED_URL).
         let mut live_note: Option<String> = None;
         let disable_live = std::env::var("OPEN_ATLAS_DISABLE_LIVE_MARKET")
             .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
@@ -347,15 +386,36 @@ impl AppState {
                 .ok()
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| {
-                    "https://poe2scout.com/api/items/currency/currency?league=Standard".to_string()
+                    "https://poe.ninja/poe2/api/economy/exchange/current/overview?league=Conquerors%20of%20Wraeclast&type=Currency".to_string()
                 });
-            let mut eco_bucket = TokenBucket::new("poe2scout", 20);
-            if let Ok(live) = fetch_live_poe2_economy(&mut eco_bucket, &feed_url, "poe2scout (live)") {
-                let db = self.db.lock().expect("db lock");
-                if db.apply_live_economy_rates(&live).unwrap_or(false) {
-                    live_note = Some("poe2scout en vivo aplicado".to_string());
+            let mut eco_bucket = self.eco_bucket.lock().expect("eco bucket lock");
+            eco_bucket.refill_elapsed(elapsed_secs);
+            let eco_start = Instant::now();
+            let eco_res = fetch_live_poe2_economy(&mut eco_bucket, &feed_url, "poe.ninja (live)");
+            let eco_ms = eco_start.elapsed().as_millis().min(u32::MAX as u128) as u32;
+            let eco_health = match eco_res {
+                Ok(live) => {
+                    let db = self.db.lock().expect("db lock");
+                    match db.apply_live_economy_rates(&live) {
+                        Ok(true) => {
+                            live_note = Some("poe.ninja en vivo aplicado".to_string());
+                            eco_bucket.to_health(Some(eco_ms.max(1)), Some("poe.ninja en vivo aplicado".to_string()))
+                        }
+                        Ok(false) => eco_bucket.to_health(
+                            Some(eco_ms.max(1)),
+                            Some("Feed respondió sin tasas positivas válidas".to_string()),
+                        ),
+                        Err(e) => eco_bucket.to_health(Some(eco_ms.max(1)), Some(e)),
+                    }
                 }
-            }
+                Err(err) => {
+                    let err_note = err.clone();
+                    eco_bucket.to_health(Some(eco_ms.max(1)), Some(err_note))
+                }
+            };
+            drop(eco_bucket);
+            let db = self.db.lock().expect("db lock");
+            let _ = db.upsert_source_health(&eco_health);
         }
 
         let mut health = health;

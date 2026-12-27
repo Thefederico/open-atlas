@@ -268,9 +268,37 @@ pub fn parse_client_log_lines(content: &str) -> Vec<ClientLogEvent> {
 }
 
 /// Reads tail lines of a real `Client.txt` file on disk in read-only shared mode.
+/// Seeks to at most the last 64 KiB and decodes lossy UTF-8 so multi-hundred-MB logs never stall startup/polls.
 pub fn read_client_log_tail(path: &std::path::Path, max_lines: usize) -> Result<Vec<ClientLogEvent>, String> {
-    let raw = std::fs::read_to_string(path).map_err(|e| format!("Client.txt read error: {e}"))?;
-    let tail: Vec<&str> = raw.lines().rev().take(max_lines).collect::<Vec<_>>().into_iter().rev().collect();
+    use std::io::{Read, Seek, SeekFrom};
+    const MAX_TAIL_BYTES: u64 = 65_536;
+
+    let mut file = std::fs::File::open(path).map_err(|e| format!("Client.txt read error: {e}"))?;
+    let len = file.metadata().map_err(|e| format!("Client.txt metadata error: {e}"))?.len();
+    let offset = len.saturating_sub(MAX_TAIL_BYTES);
+    file.seek(SeekFrom::Start(offset))
+        .map_err(|e| format!("Client.txt seek error: {e}"))?;
+    let mut buf = Vec::with_capacity(len.min(MAX_TAIL_BYTES) as usize);
+    file.read_to_end(&mut buf)
+        .map_err(|e| format!("Client.txt read error: {e}"))?;
+    let text = String::from_utf8_lossy(&buf);
+    let trimmed = if offset > 0 {
+        // Drop potentially truncated first line after seeking into the middle of the file.
+        match text.find('\n') {
+            Some(idx) => &text[idx + 1..],
+            None => "",
+        }
+    } else {
+        text.as_ref()
+    };
+    let tail: Vec<&str> = trimmed
+        .lines()
+        .rev()
+        .take(max_lines)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
     Ok(parse_client_log_lines(&tail.join("\n")))
 }
 
@@ -305,6 +333,8 @@ pub fn probe_live_currency_feed(bucket: &mut TokenBucket, url: &str) -> Result<S
 pub struct LiveEconomyRates {
     pub divine_in_exalted: Option<f64>,
     pub chaos_in_exalted: Option<f64>,
+    pub divine_in_chaos: Option<f64>,
+    pub volume_primary: Option<f64>,
     pub source_label: String,
 }
 
@@ -312,13 +342,67 @@ fn positive_finite(val: &serde_json::Value) -> Option<f64> {
     val.as_f64().filter(|v| v.is_finite() && *v > 0.0)
 }
 
-/// Parses read-only PoE 2 economy responses from poe2scout (`items`) or poe.ninja (`lines`).
-/// Strictly preserves NULL != 0: missing, zero, negative, or non-finite values stay `None`.
+/// Parses read-only PoE 2 economy responses from poe.ninja exchange overview (`core.rates` + `lines`)
+/// or poe2scout (`items`). Strictly preserves NULL != 0 and never conflates chaosEquivalent with Exalted.
 pub fn parse_live_poe2_economy_json(body: &str, source_label: &str) -> Option<LiveEconomyRates> {
     let v: serde_json::Value = serde_json::from_str(body).ok()?;
     let mut divine_in_exalted: Option<f64> = None;
     let mut chaos_in_exalted: Option<f64> = None;
+    let mut divine_in_chaos: Option<f64> = None;
+    let mut volume_primary: Option<f64> = None;
 
+    // 1. poe.ninja PoE 2 exchange overview schema: core.primary == "divine", core.rates.{exalted, chaos}
+    if let Some(core) = v.get("core") {
+        let primary = core
+            .get("primary")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_lowercase();
+        if primary == "divine" {
+            if let Some(rates) = core.get("rates") {
+                if let Some(div_ex) = rates.get("exalted").and_then(positive_finite) {
+                    divine_in_exalted = Some(div_ex);
+                }
+                if let Some(div_ch) = rates.get("chaos").and_then(positive_finite) {
+                    divine_in_chaos = Some(div_ch);
+                }
+                if let (Some(d_ex), Some(d_ch)) = (divine_in_exalted, divine_in_chaos) {
+                    let ch_ex = d_ex / d_ch;
+                    if ch_ex.is_finite() && ch_ex > 0.0 {
+                        chaos_in_exalted = Some((ch_ex * 100.0).round() / 100.0);
+                    }
+                }
+            }
+        }
+    }
+
+    // Extract honest exchange volume for exalted/chaos if reported by poe.ninja
+    if let Some(lines) = v.get("lines").and_then(|x| x.as_array()) {
+        for line in lines {
+            let id = line
+                .get("id")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_lowercase();
+            let name = line
+                .get("currencyTypeName")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_lowercase();
+            if id == "exalted" {
+                volume_primary = volume_primary.or_else(|| line.get("volumePrimaryValue").and_then(positive_finite));
+            }
+            // Explicit exaltedValue only (never conflate chaosEquivalent into Exalted).
+            let ex_val = line.get("exaltedValue").and_then(positive_finite);
+            if id == "divine" || name == "divine orb" {
+                divine_in_exalted = divine_in_exalted.or(ex_val);
+            } else if id == "chaos" || name == "chaos orb" {
+                chaos_in_exalted = chaos_in_exalted.or(ex_val);
+            }
+        }
+    }
+
+    // 2. poe2scout items schema
     if let Some(items) = v.get("items").and_then(|x| x.as_array()) {
         for item in items {
             let api_id = item
@@ -347,27 +431,11 @@ pub fn parse_live_poe2_economy_json(body: &str, source_label: &str) -> Option<Li
         }
     }
 
-    if let Some(lines) = v.get("lines").and_then(|x| x.as_array()) {
-        for line in lines {
-            let id = line
-                .get("id")
-                .and_then(|x| x.as_str())
-                .unwrap_or("")
-                .to_lowercase();
-            let name = line
-                .get("currencyTypeName")
-                .and_then(|x| x.as_str())
-                .unwrap_or("")
-                .to_lowercase();
-            let price = line
-                .get("exaltedValue")
-                .and_then(positive_finite)
-                .or_else(|| line.get("primaryValue").and_then(positive_finite))
-                .or_else(|| line.get("chaosEquivalent").and_then(positive_finite));
-            if id == "divine" || name == "divine orb" {
-                divine_in_exalted = divine_in_exalted.or(price);
-            } else if id == "chaos" || name == "chaos orb" {
-                chaos_in_exalted = chaos_in_exalted.or(price);
+    if divine_in_chaos.is_none() {
+        if let (Some(d_ex), Some(c_ex)) = (divine_in_exalted, chaos_in_exalted) {
+            let ratio = d_ex / c_ex;
+            if ratio.is_finite() && ratio > 0.0 {
+                divine_in_chaos = Some((ratio * 100.0).round() / 100.0);
             }
         }
     }
@@ -378,6 +446,8 @@ pub fn parse_live_poe2_economy_json(body: &str, source_label: &str) -> Option<Li
     Some(LiveEconomyRates {
         divine_in_exalted,
         chaos_in_exalted,
+        divine_in_chaos,
+        volume_primary,
         source_label: source_label.to_string(),
     })
 }

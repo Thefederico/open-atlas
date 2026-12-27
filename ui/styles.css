@@ -1024,6 +1024,66 @@ body.is-thinking .prompt-form { border-bottom-color: #fb923c; }
   display: block;
 }
 
+@media (min-width: 1081px) and (min-height: 700px) {
+  body {
+    height: 100vh;
+    overflow: hidden;
+  }
+  .topbar {
+    flex-shrink: 0;
+    padding: 10px 28px 6px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+  }
+  .shell {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-top: 12px;
+    padding-bottom: 14px;
+  }
+  .avatar-block {
+    margin-bottom: 12px;
+    gap: 6px;
+  }
+  .avatar-frame {
+    width: 68px;
+    height: 68px;
+  }
+  .user-line {
+    margin-bottom: 12px;
+  }
+  .tool-steps {
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+  .tool-step {
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .tool-step .note {
+    font-size: 12.5px;
+    line-height: 1.4;
+  }
+  .reply-text {
+    margin-bottom: 12px;
+  }
+  .action-row {
+    margin-top: 10px;
+  }
+  .workspace-dock {
+    flex-shrink: 0;
+    border-top: 1px solid var(--line);
+  }
+  .prompt-wrap {
+    padding: 8px 24px 4px;
+  }
+  .dither-floor {
+    height: 60px;
+  }
+}
+
 @media (max-width: 1080px), (max-height: 560px) {
   .shell {
     grid-template-columns: 150px minmax(0, 1fr);

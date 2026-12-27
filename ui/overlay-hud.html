@@ -5,11 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Open Atlas — Modo B (overlay-hud)</title>
 <style>
+  :root {
+    --bg: #090809;
+    --surface: #110d0f;
+    --line-strong: #4a1e2a;
+    --ink: #f3eff0;
+    --fresh: #34d399;
+    --warn: #fbbf24;
+  }
+  body.theme-instrument {
+    --bg: #0B1220;
+    --surface: #101C2F;
+    --line-strong: #334C72;
+    --ink: #E8EEF8;
+    --fresh: #4ADE80;
+    --warn: #EAB308;
+  }
   html, body {
     margin: 0;
     padding: 12px;
-    background: #090809;
-    color: #f3eff0;
+    background: var(--bg);
+    color: var(--ink);
     font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     font-size: 12px;
     font-variant-numeric: tabular-nums;
@@ -20,21 +36,21 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    background: #110d0f;
-    border: 1px solid #4a1e2a;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
     padding: 8px 10px;
   }
   .pill {
     display: inline-block;
     padding: 2px 6px;
-    background: #090809;
-    border: 1px solid #34d399;
-    color: #f3eff0;
+    background: var(--bg);
+    border: 1px solid var(--fresh);
+    color: var(--ink);
   }
   .pill.null {
     border-style: dashed;
-    border-color: #fbbf24;
-    color: #fbbf24;
+    border-color: var(--warn);
+    color: var(--warn);
   }
 </style>
 </head>

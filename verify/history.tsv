@@ -103,3 +103,14 @@ ts	id	event	commit	hash	note	result
 2026-12-27T00:17:01Z	token-bucket-80pct	sync	6eed4a8	62b23f6ba91aae81	Round 3 added PoE 2 economy parser with positive_finite checks; 80% cap and NULL!=0 unchanged	holds
 2026-12-27T00:17:01Z	filter-atomic-bak	sync	6eed4a8	0ac2ecd1b8653401	Round 3 synced last_mission.filter_diff and added same_url_origin probe guard; atomic .bak unchanged	holds
 2026-12-27T00:17:01Z	null-not-zero-arbitrage	sync	6eed4a8	aa2abe22dfbc25e5	Round 3 fixed active_char ID, bounded scribe_memory compaction, 0600 perms, and live rates; NULL!=0 unchanged	holds
+2026-12-27T00:37:32Z	guild-max-retries	run	babf0d6	ccb93b851d24b212	exit 0, 2.6 s	holds
+2026-12-27T00:37:35Z	token-bucket-80pct	run	babf0d6	aff4522c88ae5769	exit 0, 0.4 s	holds
+2026-12-27T00:37:35Z	filter-atomic-bak	run	babf0d6	84c7bbc82b248560	exit 0, 0.2 s	holds
+2026-12-27T00:37:36Z	null-not-zero-arbitrage	run	babf0d6	78d6de0cf95f4651	exit 0, 0.2 s	holds
+2026-12-27T00:37:36Z	ui-currency-null-honesty	run	babf0d6	54174b120fadba2c	exit 0, 0.1 s	holds
+2026-12-27T00:37:36Z	ai-provider-key-mask-and-fallback	run	babf0d6	bc3cbeb933f2e013	exit 0, 0.2 s	holds
+2026-12-27T00:37:42Z	guild-max-retries	sync	babf0d6	ccb93b851d24b212	Round 4 fixed Mejoras budget/Chaos math and stripped markdown backticks in Guardián veto copy; max-3-retry and NULL!=0 invariants unchanged and passing	holds
+2026-12-27T00:37:42Z	token-bucket-80pct	sync	babf0d6	aff4522c88ae5769	Round 4 switched live economy parser to poe.ninja core.rates, removed chaosEquivalent-as-Exalted fallback, and added 64 KiB tail-seek Client.txt; 80% cap and NULL!=0 unchanged and passing	holds
+2026-12-27T00:37:42Z	filter-atomic-bak	sync	babf0d6	84c7bbc82b248560	Round 4 persisted filter apply/rollback to mission_run.result_json and checked disk equality on startup plus persistent eco_bucket; atomic .bak invariants unchanged and passing	holds
+2026-12-27T00:37:43Z	null-not-zero-arbitrage	sync	babf0d6	78d6de0cf95f4651	Round 4 stopped fabricating sample_size=6, recomputed non-NULL cross-rates, kept NULL rows untouched, and surfaced Client.txt errors honestly; arbitrage NULL exclusion unchanged and passing	holds
+2026-12-27T00:37:43Z	ai-provider-key-mask-and-fallback	sync	babf0d6	bc3cbeb933f2e013	Round 4 added persistent eco_bucket, mission_run persistence, and Client.txt error handling; AI provider key masking and fallback unchanged and passing	holds

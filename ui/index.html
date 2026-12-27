@@ -146,9 +146,9 @@
 
       <details class="quiet-details">
         <summary>Vista integrada de overlays A y B</summary>
-        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:16px; padding-top:12px;">
-          <iframe src="./overlay-card.html" title="Overlay Modo A" style="width:100%; height:230px; border:1px solid var(--line);"></iframe>
-          <iframe src="./overlay-hud.html" title="Overlay Modo B" style="width:100%; height:230px; border:1px solid var(--line);"></iframe>
+        <div class="overlay-iframes-grid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:16px; align-items:start; padding-top:12px;">
+          <iframe id="iframeOverlayCard" src="./overlay-card.html" title="Overlay Modo A" style="width:100%; height:268px; border:1px solid var(--line); background:var(--bg);"></iframe>
+          <iframe id="iframeOverlayHud" src="./overlay-hud.html" title="Overlay Modo B" style="width:100%; height:116px; border:1px solid var(--line); background:var(--bg);"></iframe>
         </div>
       </details>
     </section>

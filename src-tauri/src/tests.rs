@@ -255,13 +255,16 @@ mod tests {
         state.apply_staged_filter().unwrap();
         assert_ne!(fs::read_to_string(&state.filter_target).unwrap(), before);
 
-        // Reloading AppState from disk restores last_mission & backup_path for rollback
-        let reloaded = AppState::initialize(tmp.path().to_path_buf()).unwrap();
-        assert!(reloaded.snapshot().filter_preview.backup_path.is_some());
-        let rb = reloaded.rollback_filter().unwrap();
+        // Reloading AppState from disk after apply preserves AppliedWithBak (never resurrects StagedValid!)
+        let reloaded_applied = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        assert_eq!(reloaded_applied.snapshot().filter_preview.stage_state, FilterStageState::AppliedWithBak);
+        assert!(reloaded_applied.snapshot().filter_preview.backup_path.is_some());
+        let rb = reloaded_applied.rollback_filter().unwrap();
         assert_eq!(rb.stage_state, FilterStageState::Unstaged);
-        assert_eq!(fs::read_to_string(&reloaded.filter_target).unwrap(), before);
-        assert!(!reloaded.library_facts().is_empty());
+        assert_eq!(fs::read_to_string(&reloaded_applied.filter_target).unwrap(), before);
+        let reloaded_rb = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        assert_eq!(reloaded_rb.snapshot().filter_preview.stage_state, FilterStageState::Unstaged);
+        assert!(!reloaded_rb.library_facts().is_empty());
     }
 
     #[test]
@@ -488,11 +491,43 @@ mod tests {
         assert!((snap.character.budget_exalted - 150.0).abs() < 0.01);
         assert_eq!(snap.character.res_chaos, 60);
 
-        // Survives full SQLite reload from disk.
+        // Survives full SQLite reload from disk and recomputes last_mission.upgrades dynamically.
         let reloaded = AppState::initialize(tmp.path().to_path_buf()).unwrap();
         let snap2 = reloaded.snapshot();
         assert!((snap2.character.budget_exalted - 150.0).abs() < 0.01);
         assert_eq!(snap2.character.res_chaos, 60);
+        let ring = snap2
+            .last_mission
+            .unwrap()
+            .upgrades
+            .into_iter()
+            .find(|u| u.target_item.contains("Amethyst Ring"))
+            .unwrap();
+        assert!(ring.reason.contains("60%"), "expected updated Chaos 60% in reason: {}", ring.reason);
+        assert!(ring.reason.contains("150 Exalted"), "expected updated budget 150 in reason: {}", ring.reason);
+
+        // Over-budget & already-capped Chaos 75% must print honest copy (no fake deficit).
+        reloaded.update_character_profile(10.0, 75).unwrap();
+        let ring_cap = reloaded
+            .snapshot()
+            .last_mission
+            .unwrap()
+            .upgrades
+            .into_iter()
+            .find(|u| u.target_item.contains("Amethyst Ring"))
+            .unwrap();
+        assert!(ring_cap.reason.contains("tope"), "expected capped Chaos copy: {}", ring_cap.reason);
+
+        reloaded.update_character_profile(10.0, 20).unwrap();
+        let ring_over = reloaded
+            .snapshot()
+            .last_mission
+            .unwrap()
+            .upgrades
+            .into_iter()
+            .find(|u| u.target_item.contains("Amethyst Ring"))
+            .unwrap();
+        assert!(ring_over.reason.contains("Excede presupuesto"), "expected over-budget copy: {}", ring_over.reason);
     }
 
     #[test]
@@ -547,29 +582,53 @@ mod tests {
         assert_eq!(parsed.chaos_in_exalted, Some(3.5));
 
         let ninja_json = r#"{
+            "core": {
+                "primary": "divine",
+                "secondary": "chaos",
+                "rates": {"exalted": 377.3, "chaos": 25.09}
+            },
             "lines": [
-                {"currencyTypeName": "Divine Orb", "exaltedValue": 130.0},
-                {"id": "chaos", "primaryValue": 0.0}
+                {"id": "exalted", "primaryValue": 0.002651, "volumePrimaryValue": 13796.0},
+                {"id": "chaos", "chaosEquivalent": 999.0}
             ]
         }"#;
         let parsed_ninja = parse_live_poe2_economy_json(ninja_json, "poe.ninja (live)").unwrap();
-        assert_eq!(parsed_ninja.divine_in_exalted, Some(130.0));
-        assert_eq!(parsed_ninja.chaos_in_exalted, None, "0.0 must stay None");
+        assert_eq!(parsed_ninja.divine_in_exalted, Some(377.3));
+        assert_eq!(parsed_ninja.divine_in_chaos, Some(25.09));
+        assert_eq!(parsed_ninja.chaos_in_exalted, Some(15.04));
+        assert_eq!(parsed_ninja.volume_primary, Some(13796.0));
 
+        // chaosEquivalent must never be conflated into Exalted
+        assert!(parse_live_poe2_economy_json(r#"{"lines":[{"id":"divine","chaosEquivalent":999.0}]}"#, "bad").is_none());
         assert!(parse_live_poe2_economy_json(r#"{"items":[{"text":"Divine Orb","currentPrice":0}]}"#, "x").is_none());
 
         let db = AtlasDb::open_in_memory().unwrap();
-        assert!(db.apply_live_economy_rates(&parsed).unwrap());
+        assert!(db.apply_live_economy_rates(&parsed_ninja).unwrap());
         let rates = db.get_rates();
-        assert_eq!(rates.divine_in_exalted, Some(124.5));
-        assert_eq!(rates.chaos_in_exalted, Some(3.5));
+        assert_eq!(rates.divine_in_exalted, Some(377.3));
+        assert_eq!(rates.chaos_in_exalted, Some(15.04));
         let items = db.get_market_items();
         let divine = items.iter().find(|i| i.id == "divine_orb").unwrap();
-        assert_eq!(divine.price.exalted, Some(124.5));
-        assert_eq!(divine.price.source, "poe2scout (live)");
+        assert_eq!(divine.price.exalted, Some(377.3));
+        assert_eq!(divine.price.source, "poe.ninja (live)");
         // Unverified NULL item must stay NULL!
         let null_item = items.iter().find(|i| i.id == "goldshaper_new").unwrap();
         assert_eq!(null_item.price.state, PriceState::Null);
         assert!(null_item.price.exalted.is_none());
+
+        // Cross-rate recomputed for existing Fresh non-divine items (e.g., Amethyst Ring 16.25 Ex)
+        let ring = items.iter().find(|i| i.id == "amethyst_ring_t11").unwrap();
+        assert!(ring.price.chaos.unwrap() < 2.0, "expected recomputed chaos ratio against 15.04 Ex/Ch, got {:?}", ring.price.chaos);
+
+        // Tail-seek handles files larger than 64 KiB + invalid UTF-8 bytes without panicking or stalling
+        let tmp = TempDir::new().unwrap();
+        let log_path = tmp.path().join("Client.txt");
+        let mut bytes = vec![b'x'; 70_000];
+        bytes.extend_from_slice(&[0xFF, 0xFE, b'\n']);
+        bytes.extend_from_slice(b"2026/12/26 19:00:00 100 [INFO Client 1] : You have entered TailZone.\n");
+        fs::write(&log_path, bytes).unwrap();
+        let tail_events = crate::ingest::read_client_log_tail(&log_path, 10).unwrap();
+        assert_eq!(tail_events.len(), 1);
+        assert!(tail_events[0].zone.contains("TailZone"));
     }
 }

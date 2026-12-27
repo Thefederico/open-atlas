@@ -1428,6 +1428,23 @@ function wireControls() {
   }
 
   const themeBtn = document.getElementById("modeTheme");
+  const syncOverlayThemes = (inst) => {
+    const msg = { type: "open-atlas:theme", theme: inst ? "panel" : "ruby" };
+    ["iframeOverlayCard", "iframeOverlayHud"].forEach((id) => {
+      const frame = document.getElementById(id);
+      if (frame?.contentWindow) {
+        frame.contentWindow.postMessage(msg, window.location.origin);
+      }
+    });
+  };
+  ["iframeOverlayCard", "iframeOverlayHud"].forEach((id) => {
+    const frame = document.getElementById(id);
+    if (frame) {
+      frame.addEventListener("load", () => {
+        syncOverlayThemes(document.body.classList.contains("theme-instrument"));
+      });
+    }
+  });
   if (!FEATURES.instrumentThemeSwitch) {
     themeBtn.style.display = "none";
   } else {
@@ -1435,6 +1452,7 @@ function wireControls() {
       const inst = document.body.classList.toggle("theme-instrument");
       themeBtn.classList.toggle("active", inst);
       themeBtn.textContent = inst ? "panel" : "ruby";
+      syncOverlayThemes(inst);
       if (reducedMotionQuery.matches) renderLavaFrame(performance.now());
     });
   }

@@ -440,10 +440,28 @@ pub fn tool_trade2_link_builder(
                 item.price.sample_size
             ),
             PriceState::Stale => "Dato desactualizado (>75m): refrescar en trade2 antes de comprar.".to_string(),
-            PriceState::Fresh => format!(
-                "Cierra resistencia de Caos ({}% -> +26%) dentro de {:.0} Exalted disponibles.",
-                char_profile.res_chaos, char_profile.budget_exalted
-            ),
+            PriceState::Fresh => {
+                let est = item.price.exalted.unwrap_or(0.0);
+                if char_profile.res_chaos >= 75 {
+                    format!(
+                        "Caos ya está en tope ({}%). Solo evaluar si buscas más IIR o resistencias elementales.",
+                        char_profile.res_chaos
+                    )
+                } else {
+                    let target_chaos = (char_profile.res_chaos + 38).min(75);
+                    if est > char_profile.budget_exalted {
+                        format!(
+                            "Excede presupuesto ({:.1} Ex > {:.0} Ex disponibles). Subiría Caos de {}% a {}%.",
+                            est, char_profile.budget_exalted, char_profile.res_chaos, target_chaos
+                        )
+                    } else {
+                        format!(
+                            "Cierra resistencia de Caos ({}% → {}%) dentro de {:.0} Exalted disponibles.",
+                            char_profile.res_chaos, target_chaos, char_profile.budget_exalted
+                        )
+                    }
+                }
+            }
         };
         upgrades.push(UpgradeSuggestion {
             slot: item.category.clone(),
@@ -485,7 +503,7 @@ pub fn audit_text_output(text: &str, restricted_item_names: &[String], label: &s
                 || lower.contains("gratis"))
         {
             return Err(format!(
-                "VETO (NULL != 0): {label} asignó precio cero a `{item}`."
+                "VETO (NULL != 0): {label} asignó precio cero a {item}."
             ));
         }
     }
@@ -512,7 +530,7 @@ pub fn guardian_audit(
     for up in &output.upgrades {
         if up.price_state == PriceState::Null && up.est_exalted.is_some() {
             return Err(format!(
-                "VETO (NULL != 0): Upgrade `{}` con estado NULL reportó precio numérico.",
+                "VETO (NULL != 0): Upgrade {} con estado NULL reportó precio numérico.",
                 up.target_item
             ));
         }
@@ -543,7 +561,7 @@ pub fn guardian_audit(
                 let short = item.split('(').next().unwrap_or(item).trim().to_lowercase();
                 if !short.is_empty() && block_lower.contains(&short) {
                     return Err(format!(
-                        "VETO (Fail-Safe .filter): Hide intenta ocultar ítem sin datos confiables (`{item}`)."
+                        "VETO (Fail-Safe .filter): Hide intenta ocultar ítem sin datos confiables ({item})."
                     ));
                 }
             }
