@@ -167,9 +167,17 @@ pub fn run() {
             let quit = MenuItem::with_id(app, "quit", "Salir de Open Atlas", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open_studio, &toggle_card, &toggle_hud, &quit])?;
 
-            let _tray = TrayIconBuilder::new()
+            let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("Open Atlas · El Gremio (PoE 2)")
+                .tooltip("Open Atlas · El Gremio (PoE 2)");
+            if let Some(icon) = app.default_window_icon() {
+                tray_builder = tray_builder.icon(icon.clone());
+            }
+            #[cfg(target_os = "macos")]
+            {
+                tray_builder = tray_builder.title("OA");
+            }
+            let _tray = tray_builder
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open_studio" => {
                         if let Some(w) = app.get_webview_window("cowork-studio") {

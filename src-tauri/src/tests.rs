@@ -134,13 +134,49 @@ mod tests {
         };
         assert!(guardian_audit(&stealth_hide, &["Goldshaper (1.0.1 Unique)".into()], 3, 0).is_err());
 
-        // Mago LLM text audit must veto NULL-as-0 and PoE 1 / ToS traps
+        // Mago LLM text audit must veto standalone NULL-as-0 and PoE 1 / ToS traps,
+        // while NEVER false-vetoing round budgets ending in 0 (10, 50, 100 Exalted)!
         assert!(crate::guild::audit_text_output(
             "Goldshaper vale 0 ex, usa 6-link.",
             &["Goldshaper (1.0.1 Unique)".into()],
             "El Mago (LLM)"
         )
         .is_err());
+        assert!(crate::guild::audit_text_output(
+            "Goldshaper cuesta 0.0 exalted.",
+            &["Goldshaper (1.0.1 Unique)".into()],
+            "El Mago (LLM)"
+        )
+        .is_err());
+        assert!(crate::guild::audit_text_output(
+            "Presupuesto: 50 Exalted. Goldshaper (1.0.1) sigue SIN_DATOS: proteger con Show.",
+            &["Goldshaper (1.0.1 Unique)".into()],
+            "El Mago (LLM)"
+        )
+        .is_ok());
+        assert!(crate::guild::audit_text_output(
+            "Presupuesto: 100 Exalted, alternativa 10 ex. Goldshaper sigue SIN_DATOS.",
+            &["Goldshaper (1.0.1 Unique)".into()],
+            "El Mago (LLM)"
+        )
+        .is_ok());
+        assert!(crate::guild::audit_text_output(
+            "Goldshaper se vende por 0.5 ex aprox.",
+            &["Goldshaper (1.0.1 Unique)".into()],
+            "El Mago (LLM)"
+        )
+        .is_ok());
+
+        // Budgets 50 and 100 Ex must produce zero spurious mago_text_veto steps
+        for budget in [10.0, 50.0, 100.0] {
+            db.update_character_profile_patch(budget, 0).unwrap();
+            let res = run_guild_mission(&db, "Revisar filtro y presupuesto", "local", &target, &staging, 0);
+            assert!(
+                !res.steps.iter().any(|s| s.vetoed),
+                "unexpected veto at budget {budget}: {:?}",
+                res.steps
+            );
+        }
     }
 
     #[test]

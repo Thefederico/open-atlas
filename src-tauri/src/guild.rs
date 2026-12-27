@@ -528,18 +528,63 @@ pub fn tool_filter_stage_and_validate(
     stage_filter_proposal(filter_target, staging_dir, &content)
 }
 
+/// Returns true only when text claims a standalone zero price (e.g. "0 ex", "0.0 exalted", "vale 0", "gratis"),
+/// never matching round numbers whose last digit happens to be 0 ("10 exalted", "50 ex", "100 ex").
+fn mentions_zero_price(lower: &str) -> bool {
+    if lower.contains("vale 0") || lower.contains("cuesta 0") || lower.contains("gratis") {
+        return true;
+    }
+    let bytes = lower.as_bytes();
+    let units = ["exalted", "ex", "chaos", "ch", "divine", "div"];
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'0' {
+            let prev_is_num = i > 0
+                && (bytes[i - 1].is_ascii_digit() || bytes[i - 1] == b'.' || bytes[i - 1] == b',');
+            if !prev_is_num {
+                let mut j = i + 1;
+                if j < bytes.len() && (bytes[j] == b'.' || bytes[j] == b',') {
+                    let frac_start = j + 1;
+                    let mut k = frac_start;
+                    while k < bytes.len() && bytes[k] == b'0' {
+                        k += 1;
+                    }
+                    // If followed by non-zero digit (e.g., 0.5 ex), it is not zero.
+                    if k < bytes.len() && bytes[k].is_ascii_digit() {
+                        i += 1;
+                        continue;
+                    }
+                    if k > frac_start {
+                        j = k;
+                    }
+                }
+                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if j > i + 1 {
+                    let rest = &lower[j..];
+                    for u in units {
+                        if rest.starts_with(u) {
+                            let after = j + u.len();
+                            let next_is_alpha = after < bytes.len() && bytes[after].is_ascii_alphabetic();
+                            if !next_is_alpha {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
 pub fn audit_text_output(text: &str, restricted_item_names: &[String], label: &str) -> Result<(), String> {
     let lower = text.to_lowercase();
     for item in restricted_item_names {
         let short = item.split('(').next().unwrap_or(item).trim().to_lowercase();
-        if !short.is_empty()
-            && lower.contains(&short)
-            && (lower.contains("0 ex")
-                || lower.contains("0.0 ex")
-                || lower.contains("vale 0")
-                || lower.contains("cuesta 0")
-                || lower.contains("gratis"))
-        {
+        if !short.is_empty() && lower.contains(&short) && mentions_zero_price(&lower) {
             return Err(format!(
                 "VETO (NULL != 0): {label} asignó precio cero a {item}."
             ));
@@ -801,20 +846,23 @@ pub fn run_guild_mission_with_inputs(
         "{gap_summary} Presupuesto: {:.0} Exalted. Goldshaper (1.0.1) sigue SIN_DATOS: se protege con Show en .filter y nunca se asume 0.",
         char_profile.budget_exalted
     );
+    let had_live_llm = llm_live_text.is_some();
     let mut mago_plan = llm_live_text.unwrap_or_else(|| deterministic_mago.clone());
-    if let Err(mago_veto) = audit_text_output(&mago_plan, &restricted_names, "El Mago (LLM)") {
-        steps.push(CouncilStep {
-            step_index: step_idx,
-            role: GuildRole::Guardian,
-            action: "mago_text_veto".into(),
-            privilege: "qa_veto".into(),
-            data_status: PriceState::Null,
-            summary: format!("{mago_veto} — sustituido por síntesis verificada en Rust."),
-            vetoed: true,
-        });
-        step_idx += 1;
-        mago_plan = deterministic_mago;
-        mago_source = "fallback Rust verificado".to_string();
+    if had_live_llm {
+        if let Err(mago_veto) = audit_text_output(&mago_plan, &restricted_names, "El Mago (LLM)") {
+            steps.push(CouncilStep {
+                step_index: step_idx,
+                role: GuildRole::Guardian,
+                action: "mago_text_veto".into(),
+                privilege: "qa_veto".into(),
+                data_status: PriceState::Null,
+                summary: format!("{mago_veto} — sustituido por síntesis verificada en Rust."),
+                vetoed: true,
+            });
+            step_idx += 1;
+            mago_plan = deterministic_mago;
+            mago_source = "fallback Rust verificado".to_string();
+        }
     }
 
     steps.push(CouncilStep {
@@ -1013,10 +1061,17 @@ fn forge_artifact(
 
     let diff = tool_filter_stage_and_validate(filter_target, staging_dir, prompt, restricted_items).ok();
     let upgrades = tool_trade2_link_builder(char_profile, market_items, prompt);
+    let in_budget = upgrades
+        .iter()
+        .filter(|u| {
+            u.price_state != PriceState::Null
+                && u.est_exalted.is_some_and(|v| v <= char_profile.budget_exalted)
+        })
+        .count();
 
     ForgeOutput {
         summary: format!(
-            "Filtro PoE 2 v1.0.1 preparado en staging (Show fail-safe para {} ítems sin datos) y {} enlaces trade2 dentro de presupuesto.",
+            "Filtro PoE 2 v1.0.1 preparado en staging (Show fail-safe para {} ítems sin datos) y {in_budget} de {} enlaces trade2 dentro de presupuesto.",
             restricted_items.len(),
             upgrades.len()
         ),

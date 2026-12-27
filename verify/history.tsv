@@ -124,3 +124,12 @@ ts	id	event	commit	hash	note	result
 2026-12-27T02:06:13Z	filter-atomic-bak	sync	a2ef54a	d5d843b43eb4de98	Round 5 released db lock across LLM inference and refreshed Mago step on profile save; atomic .bak unchanged	holds
 2026-12-27T02:06:13Z	null-not-zero-arbitrage	sync	a2ef54a	45b6e03c5342139e	Round 5 replaced seed divine_orb candles on live refresh, cleared demo +4.35% arbitrage under live feed, and rejected negative budget/999 chaos with HTTP 400	holds
 2026-12-27T02:06:13Z	ai-provider-key-mask-and-fallback	sync	a2ef54a	b8c5163c4606c221	Round 5 decoupled execute_mission db lock from LLM calls and validated character profile inputs; AI key masking and fallback unchanged	holds
+2026-12-27T02:20:36Z	guild-max-retries	run	57a1261	2c8f9743484d6f62	exit 0, 1.8 s	holds
+2026-12-27T02:20:38Z	token-bucket-80pct	run	57a1261	aff4522c88ae5769	exit 0, 0.3 s	holds
+2026-12-27T02:20:38Z	filter-atomic-bak	run	57a1261	d941b92171c4e88f	exit 0, 0.1 s	holds
+2026-12-27T02:20:39Z	null-not-zero-arbitrage	run	57a1261	45b6e03c5342139e	exit 0, 0.2 s	holds
+2026-12-27T02:20:39Z	ui-currency-null-honesty	run	57a1261	54174b120fadba2c	exit 0, 0 s	holds
+2026-12-27T02:20:39Z	ai-provider-key-mask-and-fallback	run	57a1261	2b673952e0ff8200	exit 0, 0.2 s	holds
+2026-12-27T02:20:39Z	guild-max-retries	sync	57a1261	2c8f9743484d6f62	Round 6 fixed audit_text_output numeric boundary matching (10/50/100 Ex never false-veto) and Herrero in_budget count; max-3-retry and NULL!=0 invariants verified	holds
+2026-12-27T02:20:39Z	filter-atomic-bak	sync	57a1261	d941b92171c4e88f	Round 6 updated Herrero step summary and answer_summary on update_character_profile; atomic .bak invariants unchanged	holds
+2026-12-27T02:20:39Z	ai-provider-key-mask-and-fallback	sync	57a1261	2b673952e0ff8200	Round 6 refreshed Herrero and answer_summary on profile save; AI key masking and fallback unchanged	holds

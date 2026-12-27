@@ -1559,15 +1559,24 @@ function wireControls() {
   document.getElementById("btnRefreshMarket").addEventListener("click", async () => {
     const btn = document.getElementById("btnRefreshMarket");
     btn.disabled = true;
-    btn.textContent = "Consultando...";
+    btn.textContent = "Actualizando...";
     try {
       const updated = await atlasBridge.refreshMarket();
       renderSnapshot(updated);
+      if (currentTmItem !== "divine_orb") {
+        await loadAndDrawTimeMachine(currentTmItem);
+      }
+      ["iframeOverlayCard", "iframeOverlayHud"].forEach((id) => {
+        const frame = document.getElementById(id);
+        if (frame?.contentWindow) {
+          frame.contentWindow.postMessage({ type: "open-atlas:refresh" }, window.location.origin);
+        }
+      });
     } catch (err) {
       document.getElementById("auditSummary").textContent = err.message;
     } finally {
       btn.disabled = false;
-      btn.textContent = "Probar cuota 80%";
+      btn.textContent = "Actualizar mercado";
     }
   });
 
@@ -1584,13 +1593,22 @@ function wireControls() {
   if (charForm) {
     charForm.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const budget = Number(document.getElementById("inputBudgetEx").value);
-      const resChaos = Number(document.getElementById("inputResChaos").value);
+      const budgetRaw = document.getElementById("inputBudgetEx").value.trim();
+      const chaosRaw = document.getElementById("inputResChaos").value.trim();
+      if (budgetRaw === "" || chaosRaw === "") {
+        document.getElementById("upgradesTotal").textContent =
+          "Error guardando perfil: Presupuesto y resistencia de Caos son obligatorios.";
+        return;
+      }
+      const budget = Number(budgetRaw);
+      const resChaos = Number(chaosRaw);
+      if (!Number.isFinite(budget) || !Number.isFinite(resChaos)) {
+        document.getElementById("upgradesTotal").textContent =
+          "Error guardando perfil: Ingresa valores numéricos válidos.";
+        return;
+      }
       try {
-        await atlasBridge.updateCharacter(
-          Number.isFinite(budget) && budget >= 0 ? budget : 42,
-          Number.isFinite(resChaos) ? Math.round(resChaos) : -12
-        );
+        await atlasBridge.updateCharacter(budget, Math.trunc(resChaos));
         const updated = await atlasBridge.getSnapshot();
         renderSnapshot(updated);
       } catch (err) {

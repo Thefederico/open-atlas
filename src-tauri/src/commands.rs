@@ -336,17 +336,37 @@ impl AppState {
         let db = self.db.lock().expect("db lock");
         let profile = db.update_character_profile_patch(budget_exalted, res_chaos)?;
         let market_items = db.get_market_items();
+        let restricted_count = market_items
+            .iter()
+            .filter(|i| i.price.state != crate::models::PriceState::Fresh)
+            .count();
         if let Some(m) = self.last_mission.lock().expect("mission lock").as_mut() {
             m.upgrades = tool_trade2_link_builder(&profile, &market_items, &m.prompt);
+            let in_budget = m
+                .upgrades
+                .iter()
+                .filter(|u| {
+                    u.price_state != crate::models::PriceState::Null
+                        && u.est_exalted.is_some_and(|v| v <= profile.budget_exalted)
+                })
+                .count();
             let gap = tool_character_gap_analyzer(&profile);
+            let mago_text = format!(
+                "[perfil actualizado] {gap} Presupuesto: {:.0} Exalted.",
+                profile.budget_exalted
+            );
+            let herrero_text = format!(
+                "Filtro PoE 2 v1.0.1 preparado en staging (Show fail-safe para {restricted_count} ítems sin datos) y {in_budget} de {} enlaces trade2 dentro de presupuesto.",
+                m.upgrades.len()
+            );
             for st in m.steps.iter_mut() {
                 if st.action == "character_gap_analyzer" {
-                    st.summary = format!(
-                        "[perfil actualizado] {gap} Presupuesto: {:.0} Exalted.",
-                        profile.budget_exalted
-                    );
+                    st.summary = mago_text.clone();
+                } else if st.action.contains("trade2_link_builder") && !st.summary.starts_with("Intento ") {
+                    st.summary = herrero_text.clone();
                 }
             }
+            m.answer_summary = format!("{mago_text} {herrero_text}");
             let _ = db.update_mission_result(m);
         }
         Ok(profile)
