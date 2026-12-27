@@ -432,13 +432,28 @@ function renderSnapshot(data) {
 
   const budgetInput = document.getElementById("inputBudgetEx");
   const chaosInput = document.getElementById("inputResChaos");
-  if (budgetInput) budgetInput.value = String(Math.round(data.character.budget_exalted || 0));
+  const hasCharProfile = Boolean(data.character?.name?.trim());
+  if (budgetInput) {
+    budgetInput.value = hasCharProfile ? String(Math.round(data.character.budget_exalted || 0)) : "";
+    budgetInput.placeholder = hasCharProfile ? "0" : "NULL";
+  }
   if (chaosInput) chaosInput.value = data.character.res_chaos != null ? String(data.character.res_chaos) : "";
 
   renderSetupSummaryCard(data);
+  const setupDone = Boolean(data.setup?.completed);
   const banner = document.getElementById("setupPendingBanner");
   if (banner) {
-    banner.style.display = data.setup?.completed ? "none" : "flex";
+    banner.style.display = setupDone ? "none" : "flex";
+  }
+  const btnBanner = document.getElementById("btnBannerOpenSetup");
+  const btnFiltro = document.getElementById("btnGoFiltro");
+  if (btnBanner) {
+    btnBanner.classList.toggle("btn-primary", !setupDone);
+    btnBanner.classList.toggle("btn-quiet", setupDone);
+  }
+  if (btnFiltro) {
+    btnFiltro.classList.toggle("btn-primary", setupDone);
+    btnFiltro.classList.toggle("btn-quiet", !setupDone);
   }
 
   renderModelSelector(data);
@@ -772,7 +787,7 @@ function setPathBadge(id, exists, value) {
   el.className = `path-badge ${exists ? "ok" : "missing"}`;
 }
 
-function populateSetupForm(data) {
+function populateSetupForm(data, { preservePaths = false } = {}) {
   const s = data?.setup || {};
   const c = data?.character || {};
 
@@ -780,13 +795,15 @@ function populateSetupForm(data) {
     const el = document.getElementById(id);
     if (el) el.value = v == null ? "" : String(v);
   };
-  setVal("setupInstallPath", s.poe2_install_path || "");
-  setVal("setupClientTxtPath", s.client_txt_path || "");
-  setVal("setupFilterPath", s.filter_path || "");
-  setVal("setupLeague", s.league || "");
-  setPathBadge("statusInstallPath", Boolean(s.install_path_exists), s.poe2_install_path || "");
-  setPathBadge("statusClientTxt", Boolean(s.client_txt_exists), s.client_txt_path || "");
-  setPathBadge("statusFilterPath", Boolean(s.filter_path_exists), s.filter_path || "");
+  if (!preservePaths) {
+    setVal("setupInstallPath", s.poe2_install_path || "");
+    setVal("setupClientTxtPath", s.client_txt_path || "");
+    setVal("setupFilterPath", s.filter_path || "");
+    setVal("setupLeague", s.league || "");
+    setPathBadge("statusInstallPath", Boolean(s.install_path_exists), s.poe2_install_path || "");
+    setPathBadge("statusClientTxt", Boolean(s.client_txt_exists), s.client_txt_path || "");
+    setPathBadge("statusFilterPath", Boolean(s.filter_path_exists), s.filter_path || "");
+  }
 
   setVal("setupCharName", c.name || "");
   setVal("setupCharClass", c.class_name || "");
@@ -858,8 +875,8 @@ function renderSetupReview() {
         <div class="setup-review-row"><span>Clase / Ascendencia</span><strong>${escapeHtml([ch.class_name, ch.ascendancy].filter(Boolean).join(" · ") || "—")}</strong></div>
         <div class="setup-review-row"><span>Nivel</span>${fmt(ch.level)}</div>
         <div class="setup-review-row"><span>Presupuesto</span><strong>${ch.budget_exalted} Ex · ${ch.budget_divine} Div</strong></div>
-        <div class="setup-review-row is-nowrap"><span>Res. F/C/L/Caos</span><strong>${[ch.res_fire, ch.res_cold, ch.res_lightning, ch.res_chaos].map((v) => (v == null ? "NULL" : `${v}%`)).join(" / ")}</strong></div>
-        <div class="setup-review-row is-nowrap"><span>Vida / ES / Spirit</span><strong>${[ch.life, ch.energy_shield, ch.spirit_max].map((v) => (v == null ? "NULL" : v)).join(" / ")}</strong></div>
+        <div class="setup-review-row is-nowrap"><span>Res. F/C/L/Caos</span><strong>${[ch.res_fire, ch.res_cold, ch.res_lightning, ch.res_chaos].map((v) => (v == null ? `<span class="is-null">NULL</span>` : `${v}%`)).join(" / ")}</strong></div>
+        <div class="setup-review-row is-nowrap"><span>Vida / ES / Spirit</span><strong>${[ch.life, ch.energy_shield, ch.spirit_max].map((v) => (v == null ? `<span class="is-null">NULL</span>` : v)).join(" / ")}</strong></div>
       </div>`
     : `
       <div class="setup-review-block">
@@ -923,6 +940,7 @@ function closeSetupWizard({ dismissed = false } = {}) {
   document.body.classList.remove("is-setup");
   if (dismissed) setupDismissed = true;
   setupOpenedManually = false;
+  window.scrollTo(0, 0);
   resizeLava();
 }
 
@@ -1365,9 +1383,35 @@ function renderMarket(data) {
     )
     .join("");
 
+  const tabsHost = document.getElementById("tmItemTabs");
+  if (tabsHost) {
+    const items = data.market_items || [];
+    if (!items.length) {
+      tabsHost.innerHTML = `<span class="league-tag" style="margin-right:8px;">Sin ítems en SQLite</span>`;
+    } else {
+      if (!items.some((it) => it.id === currentTmItem)) currentTmItem = items[0].id;
+      tabsHost.innerHTML = items
+        .slice(0, 5)
+        .map(
+          (it) =>
+            `<button type="button" class="mode-link ${it.id === currentTmItem ? "active" : ""}" data-tm-item="${escapeHtml(it.id)}">${escapeHtml(it.name)}</button>`
+        )
+        .join("");
+      tabsHost.querySelectorAll("[data-tm-item]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          currentTmItem = btn.dataset.tmItem;
+          tabsHost.querySelectorAll("[data-tm-item]").forEach((b) => b.classList.toggle("active", b === btn));
+          await loadAndDrawTimeMachine(currentTmItem);
+        });
+      });
+    }
+  }
+
   const a = data.signal_audit;
   document.getElementById("auditSummary").textContent =
-    `Auditoría de señales: ${a.total_signals} emitidas, acierto ${a.win_rate_pct}%, retorno mediano ${a.median_return_pct}%, sin verificar ${a.null_unverifiable_pct}%.`;
+    a.total_signals === 0
+      ? "Auditoría de señales: sin señales emitidas todavía (acierto —, retorno mediano —, sin verificar —)."
+      : `Auditoría de señales: ${a.total_signals} emitidas, acierto ${a.win_rate_pct}%, retorno mediano ${a.median_return_pct}%, sin verificar ${a.null_unverifiable_pct}%.`;
 
   document.getElementById("sourceHealthBody").innerHTML = data.source_health
     .map(
@@ -1776,7 +1820,7 @@ function wireControls() {
     try {
       const updated = await atlasBridge.importPob2(raw);
       snapshot = updated;
-      populateSetupForm(updated);
+      populateSetupForm(updated, { preservePaths: true });
       if (noteEl) {
         noteEl.textContent = `PoB2 importado: ${updated.character.name} (${updated.character.slots.length} ítems, ${updated.character.gems.length} gemas). Revisa en Manual o avanza a Confirmar.`;
       }

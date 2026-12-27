@@ -193,9 +193,7 @@
 
       <div class="action-row" style="margin-top:0; justify-content:space-between;">
         <div class="mode-inline">
-          <button type="button" class="mode-link active" data-tm-item="divine_orb">Divine Orb</button>
-          <button type="button" class="mode-link" data-tm-item="essence_sanguar">Sanguar</button>
-          <button type="button" class="mode-link" data-tm-item="goldshaper_new">Goldshaper</button>
+          <span class="mode-inline" id="tmItemTabs"></span>
           <button type="button" class="mode-link active" id="btnMadToggle">Banda MAD</button>
         </div>
         <div class="mode-inline" id="tmUnitRow"></div>
@@ -434,7 +432,7 @@
     <div class="setup-header">
       <div>
         <div class="setup-eyebrow">open atlas · configuración inicial</div>
-        <h1 class="setup-title">Prepara tu espacio de PoE 2</h1>
+        <h1 class="setup-title">Prepara tu espacio de PoE&nbsp;2</h1>
         <p class="setup-lead">Cero datos ficticios. Configura tus rutas locales y tu personaje (manual o PoB2). Los campos vacíos se guardan como <code>NULL</code>, nunca <code>0</code>.</p>
       </div>
       <button type="button" class="mode-link" id="btnSetupSkip">Configurar después</button>
@@ -533,13 +531,16 @@
             <span>Zona / Tier Waystone actual</span>
             <input type="text" id="setupCharArea" maxlength="80" placeholder="Ej. Act 4 o Waystone T8 (opcional)">
           </label>
+        </div>
+
+        <div class="config-grid setup-grid-2">
           <label class="inline-field config-field">
             <span>Presupuesto Exalted</span>
-            <input type="number" id="setupCharBudgetEx" min="0" step="1" placeholder="0">
+            <input type="number" id="setupCharBudgetEx" min="0" step="1" placeholder="NULL">
           </label>
           <label class="inline-field config-field">
             <span>Presupuesto Divine</span>
-            <input type="number" id="setupCharBudgetDiv" min="0" step="0.1" placeholder="0">
+            <input type="number" id="setupCharBudgetDiv" min="0" step="0.1" placeholder="NULL">
           </label>
         </div>
 

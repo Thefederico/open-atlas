@@ -1434,6 +1434,10 @@ body.is-setup .workspace-dock {
   color: var(--ink-soft);
 }
 
+.setup-grid-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .setup-grid-4 {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
@@ -1521,6 +1525,11 @@ body.is-setup .workspace-dock {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
+}
+
+.setup-footer .action-row {
+  margin-left: auto;
+  justify-content: flex-end;
 }
 
 .setup-error {

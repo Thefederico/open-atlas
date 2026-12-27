@@ -500,6 +500,9 @@ pub fn tool_market_price_bundle(db: &AtlasDb, query: &str) -> Vec<MarketItem> {
 }
 
 pub fn tool_character_gap_analyzer(c: &CharacterProfile) -> String {
+    if c.name.trim().is_empty() {
+        return "Sin personaje configurado todavía (origen: unconfigured). Configura tu build o importa PoB2 antes de analizar déficits.".to_string();
+    }
     let mut deficits = Vec::new();
     let mut unobserved = Vec::new();
     for (name, val_opt) in [
@@ -1250,10 +1253,20 @@ pub fn run_guild_mission_with_inputs(
     } else {
         "fallback Rust".to_string()
     };
-    let deterministic_mago = format!(
-        "{gap_summary} Presupuesto: {:.0} Exalted. Goldshaper (1.0.1) sigue SIN_DATOS: se protege con Show en .filter y nunca se asume 0.",
-        char_profile.budget_exalted
-    );
+    let budget_note = if char_profile.name.trim().is_empty() {
+        "Presupuesto sin configurar.".to_string()
+    } else {
+        format!("Presupuesto: {:.0} Exalted.", char_profile.budget_exalted)
+    };
+    let restricted_note = if restricted_names.is_empty() {
+        "Sin ítems con estado SIN_DATOS en SQLite todavía.".to_string()
+    } else {
+        format!(
+            "{} siguen SIN_DATOS: se protegen con Show en .filter y nunca se asumen 0.",
+            restricted_names.join(", ")
+        )
+    };
+    let deterministic_mago = format!("{gap_summary} {budget_note} {restricted_note}");
     let had_live_llm = llm_live_text.is_some();
     let mut mago_plan = llm_live_text.unwrap_or_else(|| deterministic_mago.clone());
     if had_live_llm {
