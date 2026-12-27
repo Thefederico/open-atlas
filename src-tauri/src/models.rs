@@ -133,6 +133,8 @@ pub enum CharacterSourceOrigin {
     ClientLog,
     Clipboard,
     Oauth,
+    Manual,
+    Unconfigured,
     Seed,
 }
 
@@ -143,6 +145,8 @@ impl CharacterSourceOrigin {
             Self::ClientLog => "client_log",
             Self::Clipboard => "clipboard",
             Self::Oauth => "oauth",
+            Self::Manual => "manual",
+            Self::Unconfigured => "unconfigured",
             Self::Seed => "seed",
         }
     }
@@ -153,13 +157,15 @@ impl CharacterSourceOrigin {
             "client_log" => Self::ClientLog,
             "clipboard" => Self::Clipboard,
             "oauth" => Self::Oauth,
-            _ => Self::Seed,
+            "manual" => Self::Manual,
+            "seed" => Self::Seed,
+            _ => Self::Unconfigured,
         }
     }
 }
 
 fn default_source_origin() -> CharacterSourceOrigin {
-    CharacterSourceOrigin::Seed
+    CharacterSourceOrigin::Unconfigured
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -475,8 +481,68 @@ pub struct LibraryRuleDto {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetupConfig {
+    pub completed: bool,
+    pub poe2_install_path: String,
+    pub client_txt_path: String,
+    pub filter_path: String,
+    pub league: String,
+    pub client_txt_exists: bool,
+    pub install_path_exists: bool,
+    pub filter_path_exists: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DetectedPaths {
+    pub poe2_install_path: Option<String>,
+    pub client_txt_path: Option<String>,
+    pub filter_path: Option<String>,
+    pub checked_locations: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CharacterProfileUpdate {
+    pub name: String,
+    pub class_name: String,
+    pub ascendancy: String,
+    #[serde(default)]
+    pub level: Option<u16>,
+    pub league: String,
+    pub area_tier: String,
+    #[serde(default)]
+    pub life: Option<u32>,
+    #[serde(default)]
+    pub energy_shield: Option<u32>,
+    #[serde(default)]
+    pub spirit_used: Option<u16>,
+    #[serde(default)]
+    pub spirit_max: Option<u16>,
+    #[serde(default)]
+    pub res_fire: Option<i16>,
+    #[serde(default)]
+    pub res_cold: Option<i16>,
+    #[serde(default)]
+    pub res_lightning: Option<i16>,
+    #[serde(default)]
+    pub res_chaos: Option<i16>,
+    pub budget_exalted: f64,
+    pub budget_divine: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SaveSetupRequest {
+    pub poe2_install_path: String,
+    pub client_txt_path: String,
+    pub filter_path: String,
+    pub league: String,
+    #[serde(default)]
+    pub character: Option<CharacterProfileUpdate>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkspaceSnapshot {
     pub league: String,
+    pub setup: SetupConfig,
     pub llm_mode: String,
     pub active_provider_id: String,
     pub active_model: String,

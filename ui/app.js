@@ -336,10 +336,13 @@ function itemIconKey(item) {
 }
 
 let snapshot = null;
-let selectedSlotIdx = 10; // Ring 2 (priority chaos gap)
+let selectedSlotIdx = 0;
 let selectedItemId = "divine_orb";
 let currentTmItem = "divine_orb";
 let currentTmUnit = "EX";
+let setupStep = 1;
+let setupDismissed = false;
+let setupOpenedManually = false;
 let showMadBand = FEATURES.timeMachineMadBand;
 
 function switchView(name) {
@@ -424,12 +427,19 @@ function renderSnapshot(data) {
   const modelTag = data.active_model
     ? `${data.active_model} (${localityWord})`
     : "fallback Rust";
-  modeHint.textContent = `${data.character.name} · ${modelTag}${capText ? ` · ${capText}` : ""}`;
+  const charName = data.character?.name?.trim() || "Sin personaje";
+  modeHint.textContent = `${charName} · ${modelTag}${capText ? ` · ${capText}` : ""}`;
 
   const budgetInput = document.getElementById("inputBudgetEx");
   const chaosInput = document.getElementById("inputResChaos");
-  if (budgetInput) budgetInput.value = String(Math.round(data.character.budget_exalted));
+  if (budgetInput) budgetInput.value = String(Math.round(data.character.budget_exalted || 0));
   if (chaosInput) chaosInput.value = data.character.res_chaos != null ? String(data.character.res_chaos) : "";
+
+  renderSetupSummaryCard(data);
+  const banner = document.getElementById("setupPendingBanner");
+  if (banner) {
+    banner.style.display = data.setup?.completed ? "none" : "flex";
+  }
 
   renderModelSelector(data);
   renderProvidersConfig(data);
@@ -445,6 +455,20 @@ function renderSnapshot(data) {
 
   if (data.last_mission) {
     renderMission(data.last_mission, { syncFilterDiff: false });
+  } else {
+    document.getElementById("userPrompt").textContent =
+      "Sin análisis todavía. Configura tu personaje o escribe una pregunta abajo.";
+    document.getElementById("toolSteps").innerHTML = "";
+    document.getElementById("replyText").textContent =
+      data.character?.name
+        ? `Listo para analizar a ${data.character.name}. Escribe una pregunta o pulsa "Probar veto del guardián".`
+        : "Base de datos vacía (cero datos ficticios). Configura tus rutas y personaje para empezar.";
+    document.getElementById("cursorStatus").textContent = "sin misiones todavía";
+    renderUpgrades([]);
+  }
+
+  if (data.setup && !data.setup.completed && !setupDismissed && !setupOpenedManually) {
+    openSetupWizard(data, { auto: true });
   }
 }
 
@@ -723,8 +747,196 @@ const SOURCE_ORIGIN_LABELS = {
   client_log: "Client.txt",
   clipboard: "Portapapeles",
   oauth: "GGG OAuth 2.1",
+  manual: "Manual",
+  unconfigured: "Sin configurar",
   seed: "Seed offline",
 };
+
+function parseOptionalInt(id) {
+  const el = document.getElementById(id);
+  const raw = el ? el.value.trim() : "";
+  if (raw === "") return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? Math.trunc(n) : null;
+}
+
+function setPathBadge(id, exists, value) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (!value || !value.trim()) {
+    el.textContent = "opcional";
+    el.className = "path-badge";
+    return;
+  }
+  el.textContent = exists ? "encontrado" : "no encontrado en disco";
+  el.className = `path-badge ${exists ? "ok" : "missing"}`;
+}
+
+function populateSetupForm(data) {
+  const s = data?.setup || {};
+  const c = data?.character || {};
+
+  const setVal = (id, v) => {
+    const el = document.getElementById(id);
+    if (el) el.value = v == null ? "" : String(v);
+  };
+  setVal("setupInstallPath", s.poe2_install_path || "");
+  setVal("setupClientTxtPath", s.client_txt_path || "");
+  setVal("setupFilterPath", s.filter_path || "");
+  setVal("setupLeague", s.league || "");
+  setPathBadge("statusInstallPath", Boolean(s.install_path_exists), s.poe2_install_path || "");
+  setPathBadge("statusClientTxt", Boolean(s.client_txt_exists), s.client_txt_path || "");
+  setPathBadge("statusFilterPath", Boolean(s.filter_path_exists), s.filter_path || "");
+
+  setVal("setupCharName", c.name || "");
+  setVal("setupCharClass", c.class_name || "");
+  setVal("setupCharAscendancy", c.ascendancy || "");
+  setVal("setupCharLevel", c.level);
+  setVal("setupCharArea", c.area_tier || "");
+  setVal("setupCharBudgetEx", c.budget_exalted ? Math.round(c.budget_exalted) : "");
+  setVal("setupCharBudgetDiv", c.budget_divine ? c.budget_divine : "");
+  setVal("setupCharResFire", c.res_fire);
+  setVal("setupCharResCold", c.res_cold);
+  setVal("setupCharResLight", c.res_lightning);
+  setVal("setupCharResChaos", c.res_chaos);
+  setVal("setupCharLife", c.life);
+  setVal("setupCharEs", c.energy_shield);
+  setVal("setupCharSpiritUsed", c.spirit_used);
+  setVal("setupCharSpiritMax", c.spirit_max);
+
+  const skipChk = document.getElementById("chkSetupSkipChar");
+  if (skipChk) skipChk.checked = false;
+  const errEl = document.getElementById("setupFormError");
+  if (errEl) errEl.textContent = "";
+}
+
+function collectCharacterDraft() {
+  const skip = Boolean(document.getElementById("chkSetupSkipChar")?.checked);
+  if (skip) return null;
+  const name = document.getElementById("setupCharName")?.value.trim() || "";
+  if (!name) return null;
+  const budgetExRaw = document.getElementById("setupCharBudgetEx")?.value.trim() || "";
+  const budgetDivRaw = document.getElementById("setupCharBudgetDiv")?.value.trim() || "";
+  return {
+    name,
+    class_name: document.getElementById("setupCharClass")?.value.trim() || "",
+    ascendancy: document.getElementById("setupCharAscendancy")?.value.trim() || "",
+    level: parseOptionalInt("setupCharLevel"),
+    league: document.getElementById("setupLeague")?.value.trim() || "",
+    area_tier: document.getElementById("setupCharArea")?.value.trim() || "",
+    life: parseOptionalInt("setupCharLife"),
+    energy_shield: parseOptionalInt("setupCharEs"),
+    spirit_used: parseOptionalInt("setupCharSpiritUsed"),
+    spirit_max: parseOptionalInt("setupCharSpiritMax"),
+    res_fire: parseOptionalInt("setupCharResFire"),
+    res_cold: parseOptionalInt("setupCharResCold"),
+    res_lightning: parseOptionalInt("setupCharResLight"),
+    res_chaos: parseOptionalInt("setupCharResChaos"),
+    budget_exalted: budgetExRaw === "" ? 0 : Math.max(0, Number(budgetExRaw) || 0),
+    budget_divine: budgetDivRaw === "" ? 0 : Math.max(0, Number(budgetDivRaw) || 0),
+  };
+}
+
+function renderSetupReview() {
+  const host = document.getElementById("setupReviewBody");
+  if (!host) return;
+  const install = document.getElementById("setupInstallPath")?.value.trim() || "";
+  const clientTxt = document.getElementById("setupClientTxtPath")?.value.trim() || "";
+  const filterPath = document.getElementById("setupFilterPath")?.value.trim() || "";
+  const league = document.getElementById("setupLeague")?.value.trim() || "";
+  const ch = collectCharacterDraft();
+  const fmt = (v, suffix = "") =>
+    v == null || v === ""
+      ? `<strong class="is-null">NULL</strong>`
+      : `<strong>${escapeHtml(String(v) + suffix)}</strong>`;
+
+  const charBlock = ch
+    ? `
+      <div class="setup-review-block">
+        <h3>Personaje (manual / precargado)</h3>
+        <div class="setup-review-row"><span>Nombre</span>${fmt(ch.name)}</div>
+        <div class="setup-review-row"><span>Clase / Ascendencia</span><strong>${escapeHtml([ch.class_name, ch.ascendancy].filter(Boolean).join(" · ") || "—")}</strong></div>
+        <div class="setup-review-row"><span>Nivel</span>${fmt(ch.level)}</div>
+        <div class="setup-review-row"><span>Presupuesto</span><strong>${ch.budget_exalted} Ex · ${ch.budget_divine} Div</strong></div>
+        <div class="setup-review-row"><span>Resistencias F/C/L/Caos</span><strong>${[ch.res_fire, ch.res_cold, ch.res_lightning, ch.res_chaos].map((v) => (v == null ? "NULL" : `${v}%`)).join(" / ")}</strong></div>
+        <div class="setup-review-row"><span>Vida / ES / Spirit</span><strong>${[ch.life, ch.energy_shield, ch.spirit_max].map((v) => (v == null ? "NULL" : v)).join(" / ")}</strong></div>
+      </div>`
+    : `
+      <div class="setup-review-block">
+        <h3>Personaje</h3>
+        <div class="setup-review-row"><span>Estado</span><strong class="is-null">sin configurar todavía</strong></div>
+        <p class="league-tag" style="margin:8px 0 0;">Podrás importar un código PoB2 o configurarlo manualmente en cualquier momento.</p>
+      </div>`;
+
+  host.innerHTML = `
+    <div class="setup-review-block">
+      <h3>Rutas de PoE 2 y liga</h3>
+      <div class="setup-review-row"><span>Instalación</span>${fmt(install)}</div>
+      <div class="setup-review-row"><span>Client.txt</span>${fmt(clientTxt)}</div>
+      <div class="setup-review-row"><span>Filtro (.filter)</span>${fmt(filterPath)}</div>
+      <div class="setup-review-row"><span>Liga activa</span>${fmt(league)}</div>
+    </div>
+    ${charBlock}
+  `;
+}
+
+function setSetupStep(step) {
+  setupStep = Math.max(1, Math.min(3, step));
+  document.querySelectorAll("[data-setup-step-tab]").forEach((tab) => {
+    const n = Number(tab.dataset.setupStepTab);
+    tab.classList.toggle("active", n === setupStep);
+    tab.classList.toggle("done", n < setupStep);
+    tab.setAttribute("aria-selected", n === setupStep ? "true" : "false");
+  });
+  [1, 2, 3].forEach((n) => {
+    const panel = document.getElementById(`setupStep${n}`);
+    if (panel) {
+      panel.hidden = n !== setupStep;
+      panel.classList.toggle("active", n === setupStep);
+    }
+  });
+  const backBtn = document.getElementById("btnSetupBack");
+  const nextBtn = document.getElementById("btnSetupNext");
+  const saveBtn = document.getElementById("btnSetupSave");
+  if (backBtn) backBtn.hidden = setupStep === 1;
+  if (nextBtn) nextBtn.hidden = setupStep === 3;
+  if (saveBtn) saveBtn.hidden = setupStep !== 3;
+  const errEl = document.getElementById("setupFormError");
+  if (errEl) errEl.textContent = "";
+  if (setupStep === 3) renderSetupReview();
+}
+
+function openSetupWizard(data = snapshot, { auto = false } = {}) {
+  const wizard = document.getElementById("setupWizard");
+  if (!wizard) return;
+  setupOpenedManually = !auto;
+  populateSetupForm(data);
+  setSetupStep(1);
+  wizard.hidden = false;
+  document.body.classList.add("is-setup");
+}
+
+function closeSetupWizard({ dismissed = false } = {}) {
+  const wizard = document.getElementById("setupWizard");
+  if (wizard) wizard.hidden = true;
+  document.body.classList.remove("is-setup");
+  if (dismissed) setupDismissed = true;
+  setupOpenedManually = false;
+}
+
+function renderSetupSummaryCard(data) {
+  const stateEl = document.getElementById("setupSummaryState");
+  const bodyEl = document.getElementById("setupSummaryBody");
+  if (!stateEl || !bodyEl || !data?.setup) return;
+  const s = data.setup;
+  stateEl.textContent = s.completed ? "configurado" : "pendiente";
+  bodyEl.innerHTML = [
+    `<div class="quiet-row"><strong>Instalación:</strong> ${escapeHtml(s.poe2_install_path || "sin configurar")} (${s.install_path_exists ? "encontrada" : "no verificada"})</div>`,
+    `<div class="quiet-row"><strong>Client.txt:</strong> ${escapeHtml(s.client_txt_path || "sin configurar")} (${s.client_txt_exists ? "encontrado" : "no verificado"})</div>`,
+    `<div class="quiet-row"><strong>Filtro (.filter):</strong> ${escapeHtml(s.filter_path || "sin configurar")} (${s.filter_path_exists ? "existe" : "se creará al aplicar"})</div>`,
+    `<div class="quiet-row"><strong>Liga:</strong> ${escapeHtml(s.league || "sin definir")}</div>`,
+  ].join("");
+}
 
 function renderAuthAndPolicyPanels(data) {
   const auth = data.auth;
@@ -816,12 +1028,40 @@ function formatResItem(label, val) {
 }
 
 function renderDoll(c) {
-  const originLabel = SOURCE_ORIGIN_LABELS[c.source_origin] || c.source_origin || "seed";
-  const lvlText = c.level != null ? `Nivel ${c.level}` : "Nivel —";
+  const originLabel = SOURCE_ORIGIN_LABELS[c.source_origin] || c.source_origin || "unconfigured";
+  const hasChar = Boolean(c.name && c.name.trim());
   document.getElementById("charPortrait").innerHTML = pixelIcon("invoker", 34);
+
+  if (!hasChar) {
+    document.getElementById("charName").textContent = "Sin personaje";
+    document.getElementById("charSub").textContent = "Configura tu build o importa PoB2";
+    document.getElementById("charLeague").textContent = snapshot?.setup?.league || "Sin liga";
+    document.getElementById("dollGrid").innerHTML = "";
+    document.getElementById("dollRes").innerHTML = `
+      ${formatResItem("fuego", null)}
+      ${formatResItem("frío", null)}
+      ${formatResItem("rayo", null)}
+      ${formatResItem("caos", null)}
+    `;
+    document.getElementById("dollDetail").innerHTML = `
+      <div class="empty-doll-cta">
+        <div>Aún no hay personaje cargado en SQLite.</div>
+        <button type="button" class="btn btn-quiet" id="btnDollOpenSetup" style="margin-top:8px;">Configurar personaje</button>
+      </div>
+    `;
+    document.getElementById("btnDollOpenSetup")?.addEventListener("click", () => {
+      openSetupWizard(snapshot, { auto: false });
+      setSetupStep(2);
+    });
+    const originRow = document.getElementById("charOriginRow");
+    if (originRow) originRow.textContent = "Zero-Config · sin configurar";
+    return;
+  }
+
+  const lvlText = c.level != null ? `Nivel ${c.level}` : "Nivel —";
   document.getElementById("charName").textContent = c.name;
-  document.getElementById("charSub").textContent = `${lvlText} ${c.ascendancy}`;
-  document.getElementById("charLeague").textContent = `${c.area_tier} (${c.budget_exalted} Ex)`;
+  document.getElementById("charSub").textContent = `${lvlText}${c.ascendancy ? ` ${c.ascendancy}` : c.class_name ? ` ${c.class_name}` : ""}`;
+  document.getElementById("charLeague").textContent = `${c.area_tier || c.league || "—"} (${c.budget_exalted} Ex)`;
   const originRow = document.getElementById("charOriginRow");
   if (originRow) {
     const extras = [];
@@ -891,6 +1131,10 @@ function renderDoll(c) {
     document.getElementById("askSlotBtn").addEventListener("click", () => {
       launchMission(`Revisa mi ${sel.slot}: ${sel.item_name} (${sel.stats_summary})`, false);
     });
+  } else {
+    document.getElementById("dollDetail").innerHTML = `
+      <div class="league-tag">Sin equipo importado aún. Importa un código PoB2 o un ítem con Ctrl+C en Mejoras.</div>
+    `;
   }
 }
 
@@ -1001,7 +1245,12 @@ function renderUpgrades(upgrades) {
 }
 
 function renderClientEvents(events) {
-  document.getElementById("clientLogList").innerHTML = events
+  const host = document.getElementById("clientLogList");
+  if (!events || !events.length) {
+    host.innerHTML = `<div class="quiet-row" style="color:var(--ink-mute);">Sin ruta de Client.txt configurada o sin eventos recientes.</div>`;
+    return;
+  }
+  host.innerHTML = events
     .map(
       (e) =>
         `<div class="quiet-row"><strong>${escapeHtml(e.kind)}</strong> ${escapeHtml(e.timestamp)} — ${escapeHtml(e.detail)}</div>`
@@ -1019,7 +1268,18 @@ function renderSkills(skills) {
 }
 
 function renderOverlayItems(items) {
-  if (!items.length) return;
+  if (!items || !items.length) {
+    document.getElementById("itemPicks").innerHTML = "";
+    document.getElementById("ovIcon").innerHTML = "";
+    document.getElementById("ovName").textContent = "Sin ítems todavía";
+    document.getElementById("ovType").textContent = "NULL";
+    const priceEl = document.getElementById("ovPrice");
+    priceEl.textContent = "sin datos";
+    priceEl.classList.add("is-null");
+    document.getElementById("ovMeta").textContent =
+      "SQLite está vacío. Pulsa Actualizar mercado en la vista Mercado.";
+    return;
+  }
   const sel = items.find((m) => m.id === selectedItemId) || items[0];
   selectedItemId = sel.id;
 
@@ -1056,29 +1316,37 @@ function renderOverlayItems(items) {
 function renderMarket(data) {
   const demoTag = document.getElementById("marketDemoTag");
   if (demoTag) {
-    const hasLive = (data.market_items || []).some((it) => {
+    const items = data.market_items || [];
+    const hasLive = items.some((it) => {
       const src = (it.price?.source || "").toLowerCase();
       return src.includes("(live)") || src.includes("en vivo");
     });
-    demoTag.textContent = hasLive
-      ? "EN VIVO (parcial) · SQLite WAL"
-      : "DEMO OFFLINE · precios seed en SQLite WAL";
+    demoTag.textContent = !items.length
+      ? "SIN DATOS · SQLite vacío"
+      : hasLive
+      ? "EN VIVO · SQLite WAL"
+      : "DATOS LOCALES · SQLite WAL";
   }
 
-  document.getElementById("marketBody").innerHTML = data.market_items
-    .map((it) => {
-      const isNull = it.price.state === "NULL";
-      return `
-        <tr class="${isNull ? "is-null" : ""}">
-          <td>${escapeHtml(it.name)}</td>
-          <td class="num">${it.price.exalted != null ? it.price.exalted.toFixed(1) : "—"}</td>
-          <td class="num hide-sm">${it.price.chaos != null ? it.price.chaos.toFixed(1) : "—"}</td>
-          <td class="num hide-sm">${it.price.divine != null ? it.price.divine.toFixed(2) : "—"}</td>
-          <td class="num">${it.price.sample_size}</td>
-          <td class="num">${escapeHtml(it.price.state)}</td>
-        </tr>`;
-    })
-    .join("");
+  const mBody = document.getElementById("marketBody");
+  if (!data.market_items || !data.market_items.length) {
+    mBody.innerHTML = `<tr><td colspan="6" style="color:var(--ink-mute);">Sin ítems en SQLite todavía. Pulsa "Actualizar mercado" para consultar precios reales.</td></tr>`;
+  } else {
+    mBody.innerHTML = data.market_items
+      .map((it) => {
+        const isNull = it.price.state === "NULL";
+        return `
+          <tr class="${isNull ? "is-null" : ""}">
+            <td>${escapeHtml(it.name)}</td>
+            <td class="num">${it.price.exalted != null ? it.price.exalted.toFixed(1) : "—"}</td>
+            <td class="num hide-sm">${it.price.chaos != null ? it.price.chaos.toFixed(1) : "—"}</td>
+            <td class="num hide-sm">${it.price.divine != null ? it.price.divine.toFixed(2) : "—"}</td>
+            <td class="num">${it.price.sample_size}</td>
+            <td class="num">${escapeHtml(it.price.state)}</td>
+          </tr>`;
+      })
+      .join("");
+  }
 
   renderTimeMachineChart(data.time_machine);
 
@@ -1418,6 +1686,126 @@ function wireControls() {
 
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchView(btn.dataset.view));
+  });
+
+  // Setup wizard flow controls
+  const runDetectPaths = async (noteId) => {
+    const noteEl = document.getElementById(noteId);
+    if (noteEl) noteEl.textContent = "Buscando rutas de Path of Exile 2...";
+    try {
+      const det = await atlasBridge.detectPaths();
+      const foundParts = [];
+      if (det.poe2_install_path) {
+        const el = document.getElementById("setupInstallPath");
+        if (el) el.value = det.poe2_install_path;
+        setPathBadge("statusInstallPath", true, det.poe2_install_path);
+        foundParts.push("instalación");
+      }
+      if (det.client_txt_path) {
+        const el = document.getElementById("setupClientTxtPath");
+        if (el) el.value = det.client_txt_path;
+        setPathBadge("statusClientTxt", true, det.client_txt_path);
+        foundParts.push("Client.txt");
+      }
+      if (det.filter_path) {
+        const el = document.getElementById("setupFilterPath");
+        if (el && !el.value.trim()) el.value = det.filter_path;
+        setPathBadge("statusFilterPath", Boolean(det.filter_path), det.filter_path);
+        foundParts.push("filtro");
+      }
+      if (noteEl) {
+        noteEl.textContent = foundParts.length
+          ? `Detectado: ${foundParts.join(", ")}. Puedes ajustar cualquier ruta manualmente.`
+          : `No se detectó instalación automática (${det.checked_locations?.length || 0} ubicaciones revisadas). Escribe la ruta manualmente si lo deseas.`;
+      }
+      return det;
+    } catch (err) {
+      if (noteEl) noteEl.textContent = err.message;
+      return null;
+    }
+  };
+
+  document.getElementById("btnSetupDetect")?.addEventListener("click", () => runDetectPaths("setupDetectNote"));
+  document.getElementById("btnConfigDetectPaths")?.addEventListener("click", async () => {
+    const det = await runDetectPaths("configDetectNote");
+    if (det) {
+      openSetupWizard(snapshot, { auto: false });
+      if (det.poe2_install_path) document.getElementById("setupInstallPath").value = det.poe2_install_path;
+      if (det.client_txt_path) document.getElementById("setupClientTxtPath").value = det.client_txt_path;
+      if (det.filter_path) document.getElementById("setupFilterPath").value = det.filter_path;
+    }
+  });
+  document.getElementById("btnOpenSetupWizard")?.addEventListener("click", () => openSetupWizard(snapshot, { auto: false }));
+  document.getElementById("btnBannerOpenSetup")?.addEventListener("click", () => openSetupWizard(snapshot, { auto: false }));
+  document.getElementById("btnSetupSkip")?.addEventListener("click", () => closeSetupWizard({ dismissed: true }));
+
+  document.querySelectorAll("[data-setup-step-tab]").forEach((tab) => {
+    tab.addEventListener("click", () => setSetupStep(Number(tab.dataset.setupStepTab)));
+  });
+  document.getElementById("btnSetupBack")?.addEventListener("click", () => setSetupStep(setupStep - 1));
+  document.getElementById("btnSetupNext")?.addEventListener("click", () => {
+    if (setupStep === 2) {
+      const skip = Boolean(document.getElementById("chkSetupSkipChar")?.checked);
+      const name = document.getElementById("setupCharName")?.value.trim() || "";
+      if (!skip && !name) {
+        document.getElementById("setupFormError").textContent =
+          "Ingresa el nombre del personaje o marca 'Saltar personaje por ahora'.";
+        return;
+      }
+    }
+    setSetupStep(setupStep + 1);
+  });
+
+  document.getElementById("btnSetupCharManual")?.addEventListener("click", () => {
+    document.getElementById("btnSetupCharManual").classList.add("active");
+    document.getElementById("btnSetupCharPob").classList.remove("active");
+    document.getElementById("setupCharManualPane").hidden = false;
+    document.getElementById("setupCharPobPane").hidden = true;
+  });
+  document.getElementById("btnSetupCharPob")?.addEventListener("click", () => {
+    document.getElementById("btnSetupCharPob").classList.add("active");
+    document.getElementById("btnSetupCharManual").classList.remove("active");
+    document.getElementById("setupCharManualPane").hidden = true;
+    document.getElementById("setupCharPobPane").hidden = false;
+  });
+  document.getElementById("btnSetupImportPob")?.addEventListener("click", async () => {
+    const raw = document.getElementById("setupPobRaw")?.value || "";
+    const noteEl = document.getElementById("setupPobNote");
+    try {
+      const updated = await atlasBridge.importPob2(raw);
+      snapshot = updated;
+      populateSetupForm(updated);
+      if (noteEl) {
+        noteEl.textContent = `PoB2 importado: ${updated.character.name} (${updated.character.slots.length} ítems, ${updated.character.gems.length} gemas). Revisa en Manual o avanza a Confirmar.`;
+      }
+      document.getElementById("btnSetupCharManual")?.click();
+    } catch (err) {
+      if (noteEl) noteEl.textContent = err.message;
+    }
+  });
+
+  document.getElementById("btnSetupSave")?.addEventListener("click", async () => {
+    const btn = document.getElementById("btnSetupSave");
+    const errEl = document.getElementById("setupFormError");
+    errEl.textContent = "";
+    btn.disabled = true;
+    try {
+      const req = {
+        poe2_install_path: document.getElementById("setupInstallPath")?.value.trim() || "",
+        client_txt_path: document.getElementById("setupClientTxtPath")?.value.trim() || "",
+        filter_path: document.getElementById("setupFilterPath")?.value.trim() || "",
+        league: document.getElementById("setupLeague")?.value.trim() || "",
+        character: collectCharacterDraft(),
+      };
+      const updated = await atlasBridge.saveSetupConfig(req);
+      closeSetupWizard({ dismissed: false });
+      renderSnapshot(updated);
+      switchView("mago");
+    } catch (err) {
+      errEl.textContent = err.message;
+    } finally {
+      btn.disabled = false;
+    }
   });
 
   const modelSelect = document.getElementById("activeModelSelect");

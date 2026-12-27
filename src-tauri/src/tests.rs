@@ -17,10 +17,140 @@ mod tests {
     };
     use crate::knowledge::validate_skill_manifest;
     use crate::models::{
-        AiProviderRecord, AiProviderUpsert, BreakerState, FilterStageState, GuildRunState,
-        PriceState, ProviderApiFormat, ProviderLocality, ProviderProbeRequest,
+        AiProviderRecord, AiProviderUpsert, BreakerState, CharacterProfile,
+        CharacterProfileUpdate, CharacterSlot, CharacterSourceOrigin, FilterStageState,
+        GuildRunState, PriceState, ProviderApiFormat, ProviderLocality, ProviderProbeRequest,
+        SaveSetupRequest,
     };
     use crate::platform::{apply_staged_filter_atomic, stage_filter_proposal, validate_poe2_filter};
+
+    /// Test-only fixtures (NEVER compiled into production binaries).
+    fn seed_test_db(db: &AtlasDb) {
+        use chrono::Utc;
+        use rusqlite::params;
+        let now = Utc::now().to_rfc3339();
+        db.conn
+            .execute(
+                "INSERT OR IGNORE INTO league (id, name, active, started_utc)
+                 VALUES ('conquerors_1_0', 'Conquerors of Wraeclast (1.0.1)', 1, '2026-12-11T19:00:00Z')",
+                [],
+            )
+            .unwrap();
+        let div_in_ex = 112.0_f64;
+        let ch_in_ex = 3.2_f64;
+        db.conn
+            .execute(
+                "INSERT INTO currency_rate_snapshot (league_id, divine_in_exalted, chaos_in_exalted, divine_in_chaos, state, timestamp_utc)
+                 VALUES ('conquerors_1_0', ?1, ?2, ?3, 'FRESH', ?4)",
+                params![div_in_ex, ch_in_ex, (div_in_ex / ch_in_ex * 10.0).round() / 10.0, now],
+            )
+            .unwrap();
+        let items: Vec<(&str, &str, &str, u16, &str, Vec<f64>, Option<u32>, Option<f64>, &str)> = vec![
+            ("divine_orb", "Divine Orb", "Currency", 1, "Currency", vec![110.0, 111.5, 112.0, 112.0, 113.0, 114.0], Some(4), Some(3.7), "https://www.pathofexile.com/trade2"),
+            ("svalinn_shield", "Svalinn (Crucible Tower Shield)", "Shield", 79, "Unique", vec![280.0, 290.0, 295.0, 300.0, 305.0, 315.0], Some(9), Some(6.2), "https://www.pathofexile.com/trade2"),
+            ("goldshaper_new", "Goldshaper (1.0.1 Unique)", "Belt", 81, "Unique", vec![], None, None, "https://www.pathofexile.com/trade2"),
+            ("essence_sanguar", "Essence of the Sanguar", "Essence", 80, "Currency", vec![44.0, 48.0], Some(18), None, "https://www.pathofexile.com/trade2"),
+            ("amethyst_ring_t11", "Amethyst Ring (ilvl 75 · Chaos + Ele Res)", "Ring", 75, "Rare", vec![14.0, 15.0, 16.0, 16.5, 18.0, 22.0], Some(6), Some(-2.1), "https://www.pathofexile.com/trade2"),
+        ];
+        for (id, name, cat, ilvl, rarity, samples, age, chg, url) in items {
+            let triple = normalize_triple_price(&samples, Some(div_in_ex), Some(ch_in_ex), age, if samples.is_empty() { "test (NULL)" } else { "test" });
+            let state_str = format!("{:?}", triple.state).to_uppercase();
+            db.conn
+                .execute(
+                    "INSERT INTO item_catalog (id, name, category, ilvl, rarity, trade2_url, affixes_json)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, '[]')",
+                    params![id, name, cat, ilvl as i64, rarity, url],
+                )
+                .unwrap();
+            db.conn
+                .execute(
+                    "INSERT INTO market_price_snapshot (league_id, item_id, price_exalted, price_chaos, price_divine, state, sample_size, age_minutes, change_24h_pct, source, timestamp_utc)
+                     VALUES ('conquerors_1_0', ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                    params![id, triple.exalted, triple.chaos, triple.divine, state_str, triple.sample_size as i64, triple.age_minutes.map(|a| a as i64), chg, triple.source, now],
+                )
+                .unwrap();
+        }
+        for (ts, med, mad, n, st) in [
+            ("08:00", Some(106.0), Some(2.4), 48_i64, "FRESH"),
+            ("09:00", Some(107.5), Some(2.1), 52, "FRESH"),
+            ("10:00", None, None, 0, "NULL"),
+            ("11:00", None, None, 0, "NULL"),
+            ("12:00", Some(109.2), Some(3.0), 41, "FRESH"),
+            ("13:00", Some(110.8), Some(2.8), 63, "FRESH"),
+            ("14:00", Some(111.4), Some(2.5), 59, "FRESH"),
+            ("15:00", Some(112.0), Some(2.2), 71, "FRESH"),
+        ] {
+            db.conn
+                .execute(
+                    "INSERT INTO aggregated_candle (league_id, item_id, granularity, bucket_ts, median_exalted, mad_exalted, sample_size, state)
+                     VALUES ('conquerors_1_0', 'divine_orb', '1h', ?1, ?2, ?3, ?4, ?5)",
+                    params![ts, med, mad, n, st],
+                )
+                .unwrap();
+        }
+        for (id, path, profit, fee, slip, score, legs, reason) in [
+            ("arb_tri_ex_ch_div", "Exalted → Chaos → Divine → Exalted", Some(4.35), 1850_i64, 0.85_f64, Some(84_i64), "[\"FRESH\",\"FRESH\",\"FRESH\"]", None::<&str>),
+            ("arb_sanguar_excl", "Exalted → Essence of the Sanguar → Divine", None, 920, 1.40, None, "[\"FRESH\",\"LOW_LIQUIDITY\",\"FRESH\"]", Some("Excluded: low liquidity")),
+            ("arb_goldshaper_excl", "Exalted → Goldshaper → Divine", None, 1100, 0.0, None, "[\"FRESH\",\"NULL\",\"FRESH\"]", Some("Excluded: NULL")),
+        ] {
+            db.conn
+                .execute(
+                    "INSERT INTO arbitrage_opportunity (id, league_id, path, net_profit_pct, gold_fee, slippage_pct, opportunity_score, leg_states_json, excluded_reason)
+                     VALUES (?1, 'conquerors_1_0', ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    params![id, path, profit, fee, slip, score, legs, reason],
+                )
+                .unwrap();
+        }
+        let slots: Vec<CharacterSlot> = (0..12)
+            .map(|i| CharacterSlot {
+                slot: format!("Slot {i}"),
+                item_name: format!("Test Item {i}"),
+                rarity: "Rare".into(),
+                ilvl: 75,
+                stats_summary: "test".into(),
+            })
+            .collect();
+        db.save_character_profile(&CharacterProfile {
+            name: "Vespera_Lich".into(),
+            class_name: "Witch".into(),
+            ascendancy: "Lich".into(),
+            level: Some(84),
+            league: "Conquerors of Wraeclast".into(),
+            area_tier: "Waystone T11".into(),
+            life: Some(1640),
+            energy_shield: Some(3820),
+            spirit_used: Some(150),
+            spirit_max: Some(165),
+            res_fire: Some(76),
+            res_cold: Some(75),
+            res_lightning: Some(78),
+            res_chaos: Some(-12),
+            budget_exalted: 42.0,
+            budget_divine: 1.0,
+            slots,
+            source_origin: CharacterSourceOrigin::Manual,
+            gems: vec![],
+            passive_nodes_count: None,
+            updated_at_utc: Some(now),
+        })
+        .unwrap();
+    }
+
+    fn open_seeded_test_db() -> AtlasDb {
+        let db = AtlasDb::open_in_memory().unwrap();
+        seed_test_db(&db);
+        db
+    }
+
+    fn init_seeded_test_state(dir: std::path::PathBuf) -> AppState {
+        let state = AppState::initialize(dir).unwrap();
+        {
+            let db = state.db.lock().unwrap();
+            seed_test_db(&db);
+        }
+        let _ = state.execute_mission("Cerrar Caos -12% en Waystone T11 con 42 Ex y proteger Goldshaper SIN_DATOS en .filter", false).unwrap();
+        state
+    }
 
     #[test]
     fn null_never_coerces_to_zero_and_trimmed_median_filters_outliers() {
@@ -86,7 +216,7 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let target = tmp.path().join("test.filter");
         let staging = tmp.path().join("staging");
-        let db = AtlasDb::open_in_memory().unwrap();
+        let db = open_seeded_test_db();
 
         let ok_res = run_guild_mission(&db, "Fix chaos cap", "local", &target, &staging, 1);
         assert_eq!(ok_res.state, GuildRunState::Approved);
@@ -219,7 +349,7 @@ mod tests {
 
     #[test]
     fn arbitrage_excludes_null_and_low_liquidity_routes() {
-        let db = AtlasDb::open_in_memory().unwrap();
+        let db = open_seeded_test_db();
         db.conn
             .execute(
                 "INSERT INTO arbitrage_opportunity (id, league_id, path, net_profit_pct, gold_fee, slippage_pct, opportunity_score, leg_states_json, excluded_reason)
@@ -280,7 +410,7 @@ mod tests {
         assert_eq!(events[1].kind, "death");
 
         let tmp = TempDir::new().unwrap();
-        let state = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        let state = init_seeded_test_state(tmp.path().to_path_buf());
         let snap = state.snapshot();
         assert_eq!(snap.time_machine.len(), 8);
         assert_eq!(snap.character.slots.len(), 12);
@@ -289,9 +419,10 @@ mod tests {
         assert!(errs.is_empty());
         assert!(blocks >= 3);
 
-        let before = fs::read_to_string(&state.filter_target).unwrap();
+        let target_path = state.filter_target_path();
+        let before = fs::read_to_string(&target_path).unwrap();
         state.apply_staged_filter().unwrap();
-        assert_ne!(fs::read_to_string(&state.filter_target).unwrap(), before);
+        assert_ne!(fs::read_to_string(&target_path).unwrap(), before);
 
         // Reloading AppState from disk after apply preserves AppliedWithBak (never resurrects StagedValid!)
         let reloaded_applied = AppState::initialize(tmp.path().to_path_buf()).unwrap();
@@ -299,7 +430,7 @@ mod tests {
         assert!(reloaded_applied.snapshot().filter_preview.backup_path.is_some());
         let rb = reloaded_applied.rollback_filter().unwrap();
         assert_eq!(rb.stage_state, FilterStageState::Unstaged);
-        assert_eq!(fs::read_to_string(&reloaded_applied.filter_target).unwrap(), before);
+        assert_eq!(fs::read_to_string(&reloaded_applied.filter_target_path()).unwrap(), before);
         let reloaded_rb = AppState::initialize(tmp.path().to_path_buf()).unwrap();
         assert_eq!(reloaded_rb.snapshot().filter_preview.stage_state, FilterStageState::Unstaged);
         assert!(!reloaded_rb.library_facts().is_empty());
@@ -520,7 +651,7 @@ mod tests {
     fn character_profile_patch_persists_in_sqlite() {
         std::env::set_var("OPEN_ATLAS_DISABLE_OLLAMA", "1");
         let tmp = TempDir::new().unwrap();
-        let state = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        let state = init_seeded_test_state(tmp.path().to_path_buf());
         let updated = state.update_character_profile(150.0, 60).unwrap();
         assert!((updated.budget_exalted - 150.0).abs() < 0.01);
         assert_eq!(updated.res_chaos, Some(60));
@@ -649,7 +780,7 @@ mod tests {
         assert!(parse_live_poe2_economy_json(r#"{"lines":[{"id":"divine","chaosEquivalent":999.0}]}"#, "bad").is_none());
         assert!(parse_live_poe2_economy_json(r#"{"items":[{"text":"Divine Orb","currentPrice":0}]}"#, "x").is_none());
 
-        let db = AtlasDb::open_in_memory().unwrap();
+        let db = open_seeded_test_db();
         assert!(db.apply_live_economy_rates(&parsed_ninja).unwrap());
         let rates = db.get_rates();
         assert_eq!(rates.divine_in_exalted, Some(377.3));
@@ -1243,5 +1374,157 @@ Item Level: 75
         )
         .is_empty());
         assert!(audit_poe2_traps("Tienes 6lumen de luz o 16l en otra cosa.").is_empty());
+    }
+
+    #[test]
+    fn fresh_db_and_app_state_have_zero_dummy_data() {
+        let tmp = TempDir::new().unwrap();
+        let state = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        let snap = state.snapshot();
+
+        // Setup must be pending on fresh install
+        assert!(!snap.setup.completed);
+        assert!(snap.setup.poe2_install_path.is_empty());
+        assert!(snap.setup.client_txt_path.is_empty());
+        assert!(snap.league.is_empty());
+
+        // ZERO dummy character, market, candle, arbitrage, audit, client events, or auto-mission
+        assert!(snap.character.name.is_empty());
+        assert_eq!(snap.character.source_origin, CharacterSourceOrigin::Unconfigured);
+        assert_eq!(snap.character.res_chaos, None);
+        assert_eq!(snap.character.level, None);
+        assert!(snap.character.slots.is_empty());
+        assert!(snap.market_items.is_empty());
+        assert!(snap.time_machine.is_empty());
+        assert!(snap.arbitrage_routes.is_empty());
+        assert_eq!(snap.signal_audit.total_signals, 0);
+        assert!(snap.client_events.is_empty());
+        assert!(snap.last_mission.is_none());
+        assert_eq!(snap.rates.state, PriceState::Null);
+        assert!(snap.rates.divine_in_exalted.is_none());
+        // Built-in playbooks and unprobed rate-limiter buckets remain present & honest
+        assert_eq!(snap.skills.len(), 3);
+        assert!(snap.source_health.iter().all(|h| h.freshness == PriceState::Null && h.latency_ms.is_none()));
+
+        // Live economy ingestion must insert divine_orb even when starting from an empty DB
+        let live = parse_live_poe2_economy_json(
+            r#"{"core":{"primary":"divine","secondary":"chaos","rates":{"exalted":200.0,"chaos":20.0}},"lines":[{"id":"exalted","volumePrimaryValue":100.0}]}"#,
+            "poe.ninja (live)",
+        )
+        .unwrap();
+        {
+            let db = state.db.lock().unwrap();
+            assert!(db.apply_live_economy_rates(&live).unwrap());
+        }
+        let after_live = state.snapshot();
+        assert_eq!(after_live.market_items.len(), 1);
+        assert_eq!(after_live.market_items[0].id, "divine_orb");
+        assert_eq!(after_live.market_items[0].price.exalted, Some(200.0));
+    }
+
+    #[test]
+    fn setup_flow_persists_paths_league_character_and_preserves_nulls() {
+        let tmp = TempDir::new().unwrap();
+        let install_dir = tmp.path().join("PoE2");
+        let logs_dir = install_dir.join("logs");
+        fs::create_dir_all(&logs_dir).unwrap();
+        let client_txt = logs_dir.join("Client.txt");
+        fs::write(&client_txt, "2026/12/27 10:00:00 100 [INFO Client 1] : You have entered Clearfell.\n").unwrap();
+        let custom_filter = tmp.path().join("custom.filter");
+        fs::write(&custom_filter, "Show\n  Class \"Currency\"\n").unwrap();
+
+        let state = AppState::initialize(tmp.path().join("data")).unwrap();
+        assert!(!state.snapshot().setup.completed);
+
+        // Saving setup with empty client_txt_path auto-derives <install>/logs/Client.txt
+        let saved = state
+            .save_setup_config(SaveSetupRequest {
+                poe2_install_path: install_dir.display().to_string(),
+                client_txt_path: String::new(),
+                filter_path: custom_filter.display().to_string(),
+                league: "Standard".into(),
+                character: Some(CharacterProfileUpdate {
+                    name: "Kaelen_Monk".into(),
+                    class_name: "Monk".into(),
+                    ascendancy: "Invoker".into(),
+                    level: Some(72),
+                    league: String::new(),
+                    area_tier: "Waystone T4".into(),
+                    life: Some(1450),
+                    energy_shield: None, // must remain NULL
+                    spirit_used: None,
+                    spirit_max: Some(120),
+                    res_fire: Some(75),
+                    res_cold: None, // must remain NULL
+                    res_lightning: Some(68),
+                    res_chaos: None, // must remain NULL
+                    budget_exalted: 25.0,
+                    budget_divine: 0.5,
+                }),
+            })
+            .unwrap();
+
+        assert!(saved.setup.completed);
+        assert!(saved.setup.install_path_exists);
+        assert!(saved.setup.client_txt_exists);
+        assert!(saved.setup.filter_path_exists);
+        assert_eq!(saved.setup.client_txt_path, client_txt.display().to_string());
+        assert_eq!(saved.league, "Standard");
+        assert_eq!(saved.character.name, "Kaelen_Monk");
+        assert_eq!(saved.character.source_origin, CharacterSourceOrigin::Manual);
+        assert_eq!(saved.character.energy_shield, None);
+        assert_eq!(saved.character.res_cold, None);
+        assert_eq!(saved.character.res_chaos, None);
+        assert_eq!(state.filter_target_path(), custom_filter);
+        assert_eq!(saved.client_events.len(), 1);
+        assert!(saved.client_events[0].zone.contains("Clearfell"));
+
+        // Reject invalid manual updates without corrupting saved state
+        assert!(state
+            .update_character_full(CharacterProfileUpdate {
+                name: "   ".into(),
+                class_name: "Monk".into(),
+                ascendancy: String::new(),
+                level: Some(72),
+                league: "Standard".into(),
+                area_tier: String::new(),
+                life: None,
+                energy_shield: None,
+                spirit_used: None,
+                spirit_max: None,
+                res_fire: None,
+                res_cold: None,
+                res_lightning: None,
+                res_chaos: None,
+                budget_exalted: 10.0,
+                budget_divine: 0.0,
+            })
+            .is_err());
+        assert!(state
+            .save_setup_config(SaveSetupRequest {
+                poe2_install_path: "POESESSID=bad".into(),
+                client_txt_path: String::new(),
+                filter_path: String::new(),
+                league: "Standard".into(),
+                character: None,
+            })
+            .is_err());
+
+        // Survives full SQLite reload from disk
+        let reloaded = AppState::initialize(tmp.path().join("data")).unwrap();
+        let snap2 = reloaded.snapshot();
+        assert!(snap2.setup.completed);
+        assert_eq!(snap2.character.name, "Kaelen_Monk");
+        assert_eq!(snap2.character.res_chaos, None);
+        assert_eq!(reloaded.filter_target_path(), custom_filter);
+    }
+
+    #[test]
+    fn detect_poe2_paths_returns_safe_structure() {
+        let tmp = TempDir::new().unwrap();
+        let state = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        let det = state.detect_poe2_paths();
+        assert!(!det.checked_locations.is_empty());
+        assert!(det.filter_path.is_some());
     }
 }

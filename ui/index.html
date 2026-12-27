@@ -41,8 +41,13 @@
     <!-- VIEW: MAGO -->
     <section class="view active" id="view-mago">
       <p class="user-line" id="userPrompt">
-        Revisa mi filtro para resaltar divisas caras y protege los objetos sin datos conocidos.
+        Sin análisis todavía. Configura tu personaje o escribe una pregunta abajo.
       </p>
+
+      <div class="setup-banner" id="setupPendingBanner" style="display:none;">
+        <span>Configuración inicial pendiente (rutas PoE 2 y personaje sin definir).</span>
+        <button type="button" class="text-link" id="btnBannerOpenSetup">Abrir asistente</button>
+      </div>
 
       <ul class="tool-steps" id="toolSteps"></ul>
 
@@ -91,11 +96,11 @@
       <form class="inline-edit-row" id="charProfileForm">
         <label class="inline-field">
           <span>Presupuesto Ex</span>
-          <input type="number" id="inputBudgetEx" min="0" step="1" value="42">
+          <input type="number" id="inputBudgetEx" min="0" step="1" placeholder="0">
         </label>
         <label class="inline-field">
           <span>Caos Res %</span>
-          <input type="number" id="inputResChaos" min="-100" max="90" step="1" value="-12">
+          <input type="number" id="inputResChaos" min="-100" max="90" step="1" placeholder="NULL">
         </label>
         <button type="submit" class="btn btn-quiet">Guardar perfil</button>
       </form>
@@ -145,11 +150,11 @@
       <div class="overlay-preview" id="overlayPreview">
         <div class="overlay-head">
           <span id="ovIcon"></span>
-          <strong id="ovName">Divine Orb</strong>
-          <span class="league-tag" id="ovType">Currency</span>
+          <strong id="ovName">Sin datos todavía</strong>
+          <span class="league-tag" id="ovType">—</span>
         </div>
         <div class="overlay-price" id="ovPrice">—</div>
-        <div class="overlay-meta" id="ovMeta"></div>
+        <div class="overlay-meta" id="ovMeta">Actualiza el mercado para cargar precios reales.</div>
         <div class="action-row">
           <button type="button" class="btn btn-primary" id="ovAskMago">Preguntar al mago</button>
           <button type="button" class="btn btn-quiet" id="ovGoMarket">Ver historial</button>
@@ -184,7 +189,7 @@
 
     <!-- VIEW: MERCADO -->
     <section class="view" id="view-mercado">
-      <p class="user-line">Historial de precios en SQLite WAL. Cuando no hay datos, la línea se corta — nunca baja a cero. <span class="league-tag" id="marketDemoTag">DEMO OFFLINE · precios seed en SQLite WAL</span></p>
+      <p class="user-line">Historial de precios en SQLite WAL. Cuando no hay datos, la línea se corta — nunca baja a cero. <span class="league-tag" id="marketDemoTag">SIN DATOS · SQLite vacío</span></p>
 
       <div class="action-row" style="margin-top:0; justify-content:space-between;">
         <div class="mode-inline">
@@ -243,7 +248,20 @@
 
     <!-- VIEW: CONFIG -->
     <section class="view" id="view-config">
-      <p class="user-line">Configuración de Open Atlas. Agrega proveedores de IA locales o en la nube; todos conviven en la selección de modelos.</p>
+      <p class="user-line">Configuración de Open Atlas. Define tus rutas de PoE 2, personaje y proveedores de IA.</p>
+
+      <div class="compliance-panel" id="setupSummaryCard" style="margin-top:0; margin-bottom:20px;">
+        <div class="config-section-head">
+          <strong>Rutas de PoE 2 y perfil</strong>
+          <span class="league-tag" id="setupSummaryState">sin configurar</span>
+        </div>
+        <div class="quiet-list" id="setupSummaryBody" style="margin-top:6px;"></div>
+        <div class="action-row" style="margin-top:10px;">
+          <button type="button" class="btn btn-primary" id="btnOpenSetupWizard">Editar en asistente</button>
+          <button type="button" class="btn btn-quiet" id="btnConfigDetectPaths">Autodetectar rutas</button>
+        </div>
+        <div class="league-tag" id="configDetectNote"></div>
+      </div>
 
       <div class="config-section-head">
         <strong>Proveedores de IA</strong>
@@ -393,9 +411,9 @@
       <div class="char-head">
         <div class="char-mini" id="charPortrait" aria-hidden="true"></div>
         <div>
-          <div class="char-name" id="charName">Vespera_Lich</div>
-          <div class="char-sub" id="charSub">Nivel 84 Lich</div>
-          <div class="char-sub" id="charLeague">Conquerors of Wraeclast</div>
+          <div class="char-name" id="charName">Sin personaje</div>
+          <div class="char-sub" id="charSub">Sin configurar</div>
+          <div class="char-sub" id="charLeague">—</div>
         </div>
       </div>
 
@@ -409,6 +427,184 @@
     </div>
   </aside>
 </div>
+
+<!-- FIRST-RUN & EDITABLE SETUP WIZARD FLOW -->
+<section class="setup-overlay" id="setupWizard" aria-label="Configuración inicial de Open Atlas" hidden>
+  <div class="setup-card">
+    <div class="setup-header">
+      <div>
+        <div class="setup-eyebrow">open atlas · configuración inicial</div>
+        <h1 class="setup-title">Prepara tu espacio de PoE 2</h1>
+        <p class="setup-lead">Cero datos ficticios. Configura tus rutas locales y tu personaje (manual o PoB2). Los campos vacíos se guardan como <code>NULL</code>, nunca <code>0</code>.</p>
+      </div>
+      <button type="button" class="mode-link" id="btnSetupSkip">Configurar después</button>
+    </div>
+
+    <div class="setup-stepper" role="tablist" aria-label="Pasos de configuración">
+      <button type="button" class="setup-step-tab active" data-setup-step-tab="1" role="tab" aria-selected="true">
+        <span class="sq"></span>1 · Rutas y liga
+      </button>
+      <button type="button" class="setup-step-tab" data-setup-step-tab="2" role="tab" aria-selected="false">
+        <span class="sq"></span>2 · Personaje
+      </button>
+      <button type="button" class="setup-step-tab" data-setup-step-tab="3" role="tab" aria-selected="false">
+        <span class="sq"></span>3 · Confirmar
+      </button>
+    </div>
+
+    <!-- STEP 1: PATHS & LEAGUE -->
+    <div class="setup-panel active" id="setupStep1" role="tabpanel">
+      <div class="setup-panel-bar">
+        <span>Detecta automáticamente tu instalación o escribe las rutas locales.</span>
+        <button type="button" class="btn btn-quiet" id="btnSetupDetect">Autodetectar rutas</button>
+      </div>
+      <div class="league-tag" id="setupDetectNote" style="margin-bottom:10px;"></div>
+
+      <div class="config-grid">
+        <label class="inline-field config-field config-field-wide">
+          <span>Carpeta de instalación de PoE 2 <small id="statusInstallPath" class="path-badge">opcional</small></span>
+          <input type="text" id="setupInstallPath" placeholder="/Applications/Path of Exile 2.app o C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2">
+        </label>
+
+        <label class="inline-field config-field config-field-wide">
+          <span>Ruta de Client.txt (lectura pasiva) <small id="statusClientTxt" class="path-badge">opcional</small></span>
+          <input type="text" id="setupClientTxtPath" placeholder=".../Path of Exile 2/logs/Client.txt">
+        </label>
+
+        <label class="inline-field config-field config-field-wide">
+          <span>Ruta de archivo .filter (destino con respaldo .bak) <small id="statusFilterPath" class="path-badge">opcional</small></span>
+          <input type="text" id="setupFilterPath" placeholder=".../Documents/My Games/Path of Exile 2/OpenAtlas.filter">
+        </label>
+
+        <label class="inline-field config-field config-field-wide">
+          <span>Liga activa</span>
+          <input type="text" id="setupLeague" list="poe2LeaguesList" placeholder="Ej. Standard o la liga actual">
+          <datalist id="poe2LeaguesList">
+            <option value="Standard"></option>
+            <option value="Dawn of the Hunt"></option>
+            <option value="Conquerors of Wraeclast"></option>
+          </datalist>
+        </label>
+      </div>
+    </div>
+
+    <!-- STEP 2: CHARACTER -->
+    <div class="setup-panel" id="setupStep2" role="tabpanel" hidden>
+      <div class="setup-panel-bar">
+        <div class="mode-inline" role="group" aria-label="Modo de carga de personaje">
+          <button type="button" class="mode-link active" id="btnSetupCharManual">Manual</button>
+          <button type="button" class="mode-link" id="btnSetupCharPob">Importar PoB2 / XML</button>
+        </div>
+        <label class="config-check" style="margin:0;">
+          <input type="checkbox" id="chkSetupSkipChar">
+          <span>Saltar personaje por ahora</span>
+        </label>
+      </div>
+
+      <div id="setupCharManualPane">
+        <div class="config-grid">
+          <label class="inline-field config-field">
+            <span>Nombre del personaje</span>
+            <input type="text" id="setupCharName" maxlength="64" placeholder="Ej. TuPersonaje">
+          </label>
+          <label class="inline-field config-field">
+            <span>Clase</span>
+            <select id="setupCharClass">
+              <option value="">— Seleccionar —</option>
+              <option value="Witch">Witch</option>
+              <option value="Sorceress">Sorceress</option>
+              <option value="Ranger">Ranger</option>
+              <option value="Huntress">Huntress</option>
+              <option value="Warrior">Warrior</option>
+              <option value="Monk">Monk</option>
+              <option value="Mercenary">Mercenary</option>
+              <option value="Druid">Druid</option>
+            </select>
+          </label>
+          <label class="inline-field config-field">
+            <span>Ascendencia</span>
+            <input type="text" id="setupCharAscendancy" maxlength="48" placeholder="Ej. Lich, Invoker...">
+          </label>
+          <label class="inline-field config-field">
+            <span>Nivel (1–100)</span>
+            <input type="number" id="setupCharLevel" min="1" max="100" step="1" placeholder="NULL">
+          </label>
+          <label class="inline-field config-field config-field-wide">
+            <span>Zona / Tier Waystone actual</span>
+            <input type="text" id="setupCharArea" maxlength="80" placeholder="Ej. Act 4 o Waystone T8 (opcional)">
+          </label>
+          <label class="inline-field config-field">
+            <span>Presupuesto Exalted</span>
+            <input type="number" id="setupCharBudgetEx" min="0" step="1" placeholder="0">
+          </label>
+          <label class="inline-field config-field">
+            <span>Presupuesto Divine</span>
+            <input type="number" id="setupCharBudgetDiv" min="0" step="0.1" placeholder="0">
+          </label>
+        </div>
+
+        <div class="setup-subhead">Resistencias y defensas (deja en blanco si no lo sabes → NULL)</div>
+        <div class="config-grid setup-grid-4">
+          <label class="inline-field config-field">
+            <span>Fuego %</span>
+            <input type="number" id="setupCharResFire" min="-100" max="90" step="1" placeholder="NULL">
+          </label>
+          <label class="inline-field config-field">
+            <span>Frío %</span>
+            <input type="number" id="setupCharResCold" min="-100" max="90" step="1" placeholder="NULL">
+          </label>
+          <label class="inline-field config-field">
+            <span>Rayo %</span>
+            <input type="number" id="setupCharResLight" min="-100" max="90" step="1" placeholder="NULL">
+          </label>
+          <label class="inline-field config-field">
+            <span>Caos %</span>
+            <input type="number" id="setupCharResChaos" min="-100" max="90" step="1" placeholder="NULL">
+          </label>
+          <label class="inline-field config-field">
+            <span>Vida</span>
+            <input type="number" id="setupCharLife" min="0" step="1" placeholder="NULL">
+          </label>
+          <label class="inline-field config-field">
+            <span>Energy Shield</span>
+            <input type="number" id="setupCharEs" min="0" step="1" placeholder="NULL">
+          </label>
+          <label class="inline-field config-field">
+            <span>Spirit usado</span>
+            <input type="number" id="setupCharSpiritUsed" min="0" step="1" placeholder="NULL">
+          </label>
+          <label class="inline-field config-field">
+            <span>Spirit máx</span>
+            <input type="number" id="setupCharSpiritMax" min="0" step="1" placeholder="NULL">
+          </label>
+        </div>
+      </div>
+
+      <div id="setupCharPobPane" hidden>
+        <p class="league-tag" style="margin:0 0 8px;">Pega un código de Path of Building 2 (Base64 + zlib) o XML <code>&lt;PathOfBuilding2&gt;</code>. Se decodifica localmente y los campos no observados permanecen <code>NULL</code>. Prohibido <code>POESESSID</code>.</p>
+        <textarea id="setupPobRaw" class="import-textarea" rows="5" placeholder="eNr... o &lt;PathOfBuilding2&gt;..."></textarea>
+        <div class="action-row" style="margin-top:8px;">
+          <button type="button" class="btn btn-primary" id="btnSetupImportPob">Decodificar y precargar</button>
+        </div>
+        <div class="league-tag" id="setupPobNote" style="margin-top:6px;"></div>
+      </div>
+    </div>
+
+    <!-- STEP 3: REVIEW & CONFIRM -->
+    <div class="setup-panel" id="setupStep3" role="tabpanel" hidden>
+      <div class="setup-review" id="setupReviewBody"></div>
+    </div>
+
+    <div class="setup-footer">
+      <div class="league-tag setup-error" id="setupFormError"></div>
+      <div class="action-row" style="margin:0;">
+        <button type="button" class="btn btn-quiet" id="btnSetupBack" hidden>Anterior</button>
+        <button type="button" class="btn btn-primary" id="btnSetupNext">Siguiente</button>
+        <button type="button" class="btn btn-primary" id="btnSetupSave" hidden>Guardar y abrir Open Atlas</button>
+      </div>
+    </div>
+  </div>
+</section>
 
 <footer class="workspace-dock">
   <div class="prompt-wrap">

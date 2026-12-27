@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use open_atlas_lib::commands::AppState;
 use open_atlas_lib::default_data_dir;
-use open_atlas_lib::models::{AiProviderUpsert, ProviderProbeRequest};
+use open_atlas_lib::models::{
+    AiProviderUpsert, CharacterProfileUpdate, ProviderProbeRequest, SaveSetupRequest,
+};
 use serde::Deserialize;
 use tiny_http::{Header, Method, Request, Response, Server};
 
@@ -206,6 +208,52 @@ fn handle_request(mut req: Request, state: &AppState, canon_root: &Path, port: &
             (&Method::Get, "/api/snapshot") => {
                 let json = serde_json::to_string(&state.snapshot()).unwrap_or_else(|_| "{}".into());
                 let _ = req.respond(json_response(200, json));
+            }
+            (&Method::Get, "/api/setup/detect") => {
+                let detected = state.detect_poe2_paths();
+                let _ = req.respond(json_response(200, serde_json::to_string(&detected).unwrap()));
+            }
+            (&Method::Post, "/api/setup") => {
+                let buf = match read_bounded_body(&mut req) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, e));
+                        return;
+                    }
+                };
+                if let Ok(p) = serde_json::from_str::<SaveSetupRequest>(&buf) {
+                    match state.save_setup_config(p) {
+                        Ok(snap) => {
+                            let _ = req.respond(json_response(200, serde_json::to_string(&snap).unwrap()));
+                        }
+                        Err(e) => {
+                            let _ = req.respond(json_error(400, &e));
+                        }
+                    }
+                } else {
+                    let _ = req.respond(json_error(400, "invalid setup payload"));
+                }
+            }
+            (&Method::Post, "/api/character/full") => {
+                let buf = match read_bounded_body(&mut req) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, e));
+                        return;
+                    }
+                };
+                if let Ok(p) = serde_json::from_str::<CharacterProfileUpdate>(&buf) {
+                    match state.update_character_full(p) {
+                        Ok(snap) => {
+                            let _ = req.respond(json_response(200, serde_json::to_string(&snap).unwrap()));
+                        }
+                        Err(e) => {
+                            let _ = req.respond(json_error(400, &e));
+                        }
+                    }
+                } else {
+                    let _ = req.respond(json_error(400, "invalid character payload"));
+                }
             }
             (&Method::Get, "/api/time-machine") => {
                 let item_id = query

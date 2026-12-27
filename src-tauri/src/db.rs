@@ -4,16 +4,14 @@ use chrono::Utc;
 use rusqlite::{params, Connection};
 
 use crate::auth::assert_no_poesessid;
-use crate::ingest::{
-    normalize_triple_price, parse_client_log_lines, read_client_log_tail, LiveEconomyRates,
-    TokenBucket,
-};
+use crate::ingest::{read_client_log_tail, LiveEconomyRates, TokenBucket};
 use crate::knowledge::validate_skill_manifest;
 use crate::models::{
     AiProviderRecord, AiProviderUpsert, AiProviderView, ArbitrageRoute, BreakerState,
-    CharacterProfile, CharacterSlot, CharacterSourceOrigin, ClientLogEvent, CreditAccountCache,
-    CurrencyRates, GuildMissionResult, MarketItem, PriceState, ProviderApiFormat, ProviderLocality,
-    SignalAuditEntry, SignalAuditSummary, SkillEntry, SourceHealth, TimeMachinePoint, TriplePrice,
+    CharacterProfile, CharacterProfileUpdate, CharacterSourceOrigin, ClientLogEvent,
+    CreditAccountCache, CurrencyRates, GuildMissionResult, MarketItem, PriceState,
+    ProviderApiFormat, ProviderLocality, SaveSetupRequest, SetupConfig, SignalAuditEntry,
+    SignalAuditSummary, SkillEntry, SourceHealth, TimeMachinePoint, TriplePrice,
 };
 
 pub struct AtlasDb {
@@ -38,7 +36,7 @@ impl AtlasDb {
 
         let db = Self { conn };
         db.init_schema()?;
-        db.seed_if_empty()?;
+        db.ensure_system_defaults()?;
         enforce_owner_only_permissions(path);
         Ok(db)
     }
@@ -49,7 +47,7 @@ impl AtlasDb {
             .map_err(|e| format!("sqlite pragma error: {e}"))?;
         let db = Self { conn };
         db.init_schema()?;
-        db.seed_if_empty()?;
+        db.ensure_system_defaults()?;
         Ok(db)
     }
 
@@ -206,7 +204,7 @@ impl AtlasDb {
             .map_err(|e| format!("schema init error: {e}"))?;
         // Safe migration for pre-existing SQLite files without `source_origin`.
         let _ = self.conn.execute(
-            "ALTER TABLE character_profile ADD COLUMN source_origin TEXT NOT NULL DEFAULT 'seed'",
+            "ALTER TABLE character_profile ADD COLUMN source_origin TEXT NOT NULL DEFAULT 'unconfigured'",
             [],
         );
         // Ensure zero-config / security defaults exist even on upgraded databases.
@@ -215,6 +213,8 @@ impl AtlasDb {
             ("mode_b_strict_hotkey", "true"),
             ("mode_b_hotkey", "Ctrl+Shift+D"),
             ("clerk_gateway_url", "https://auth.openatlas.app"),
+            ("llm_mode", "local"),
+            ("setup_completed", "false"),
         ] {
             let _ = self.conn.execute(
                 "INSERT OR IGNORE INTO user_config (key, value) VALUES (?1, ?2)",
@@ -228,385 +228,36 @@ impl AtlasDb {
         Ok(())
     }
 
-    fn seed_if_empty(&self) -> Result<(), String> {
-        let count: i64 = self
-            .conn
-            .query_row("SELECT COUNT(*) FROM league", [], |r| r.get(0))
-            .map_err(|e| format!("count league error: {e}"))?;
-        if count > 0 {
-            return Ok(());
-        }
-
-        let now = Utc::now().to_rfc3339();
-        self.conn
-            .execute(
-                "INSERT INTO league (id, name, active, started_utc) VALUES (?1, ?2, 1, ?3)",
-                params![
-                    "conquerors_1_0",
-                    "Conquerors of Wraeclast (1.0.1)",
-                    "2026-12-11T19:00:00Z"
-                ],
-            )
-            .map_err(|e| e.to_string())?;
-
-        self.conn
-            .execute(
-                "INSERT INTO user_config (key, value) VALUES ('llm_mode', 'local')",
-                [],
-            )
-            .map_err(|e| e.to_string())?;
-
-        let div_in_ex = 112.0_f64;
-        let ch_in_ex = 3.2_f64;
-        self.conn
-            .execute(
-                "INSERT INTO currency_rate_snapshot (league_id, divine_in_exalted, chaos_in_exalted, divine_in_chaos, state, timestamp_utc)
-                 VALUES (?1, ?2, ?3, ?4, 'FRESH', ?5)",
-                params![
-                    "conquerors_1_0",
-                    div_in_ex,
-                    ch_in_ex,
-                    (div_in_ex / ch_in_ex * 10.0).round() / 10.0,
-                    now
-                ],
-            )
-            .map_err(|e| e.to_string())?;
-
-        // Seed items including fresh, low-liquidity, stale, and NULL (SIN_DATOS) items.
-        let items: Vec<(&str, &str, &str, u16, &str, Vec<f64>, Option<u32>, Option<f64>, &str, Vec<&str>)> = vec![
-            (
-                "divine_orb",
-                "Divine Orb",
-                "Currency",
-                1,
-                "Currency",
-                vec![110.0, 111.5, 112.0, 112.0, 113.0, 114.0, 111.8, 112.4],
-                Some(4),
-                Some(3.7),
-                "https://www.pathofexile.com/trade2/search/poe2/Conquerors",
-                vec!["Reforge numeric values of explicit modifiers", "Endgame reserve currency"],
-            ),
-            (
-                "svalinn_shield",
-                "Svalinn (Crucible Tower Shield)",
-                "Shield",
-                79,
-                "Unique",
-                vec![280.0, 290.0, 295.0, 300.0, 305.0, 315.0],
-                Some(9),
-                Some(6.2),
-                "https://www.pathofexile.com/trade2/search/poe2/Conquerors?q=Svalinn",
-                vec!["Lucky Block Chance (effective ~75%)", "+120 Armour", "-10% Max Block penalty mitigated"],
-            ),
-            (
-                "goldshaper_new",
-                "Goldshaper (1.0.1 Unique)",
-                "Belt",
-                81,
-                "Unique",
-                vec![], // SIN_DATOS / NULL — must NEVER coerce to 0 or be hidden in filter!
-                None,
-                None,
-                "https://www.pathofexile.com/trade2/search/poe2/Conquerors?q=Goldshaper",
-                vec!["1.0.1 release item — insufficient trade volume", "Fail-safe Show rule in .filter"],
-            ),
-            (
-                "essence_sanguar",
-                "Essence of the Sanguar",
-                "Essence",
-                80,
-                "Currency",
-                vec![44.0, 48.0], // n=2 LowLiquidity — excluded from Arbitrage
-                Some(18),
-                None,
-                "https://www.pathofexile.com/trade2/search/poe2/Conquerors?q=Sanguar",
-                vec!["n=2 samples: Low liquidity warning", "Excluded from Arbitrage routes"],
-            ),
-            (
-                "amethyst_ring_t11",
-                "Amethyst Ring (ilvl 75 · Chaos + Ele Res)",
-                "Ring",
-                75,
-                "Rare",
-                vec![14.0, 15.0, 16.0, 16.5, 18.0, 22.0],
-                Some(6),
-                Some(-2.1),
-                "https://www.pathofexile.com/trade2/search/poe2/Conquerors?q=AmethystRingChaos",
-                vec!["Implicit +11% Chaos Resistance", "+38% Chaos Res", "+36% Fire Res", "+68 Max Life"],
-            ),
-            (
-                "gatecrasher_stale",
-                "Gatecrasher (Stale Cache)",
-                "Boots",
-                82,
-                "Unique",
-                vec![62.0, 64.0, 65.0, 68.0, 70.0],
-                Some(110), // >75m => STALE
-                Some(0.0),
-                "https://www.pathofexile.com/trade2/search/poe2/Conquerors?q=Gatecrasher",
-                vec!["Cache age 110m (STALE > 75m)", "Excluded from Arbitrage until refreshed"],
-            ),
-        ];
-
-        for (id, name, cat, ilvl, rarity, samples, age, chg, url, affixes) in items {
-            let triple = normalize_triple_price(
-                &samples,
-                Some(div_in_ex),
-                Some(ch_in_ex),
-                age,
-                if samples.is_empty() { "poe2scout (NULL)" } else { "GGG Exchange + poe.ninja" },
-            );
-            let state_str = format!("{:?}", triple.state).to_uppercase();
-            let affixes_json = serde_json::to_string(&affixes).unwrap_or_else(|_| "[]".into());
-            self.conn
-                .execute(
-                    "INSERT INTO item_catalog (id, name, category, ilvl, rarity, trade2_url, affixes_json)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                    params![id, name, cat, ilvl as i64, rarity, url, affixes_json],
-                )
-                .map_err(|e| e.to_string())?;
-            self.conn
-                .execute(
-                    "INSERT INTO market_price_snapshot
-                     (league_id, item_id, price_exalted, price_chaos, price_divine, state, sample_size, age_minutes, change_24h_pct, source, timestamp_utc)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-                    params![
-                        "conquerors_1_0",
-                        id,
-                        triple.exalted,
-                        triple.chaos,
-                        triple.divine,
-                        state_str,
-                        triple.sample_size as i64,
-                        triple.age_minutes.map(|a| a as i64),
-                        chg,
-                        triple.source,
-                        now
-                    ],
-                )
-                .map_err(|e| e.to_string())?;
-        }
-
-        // Seed Time Machine series with explicit NULL outage gaps (never 0!)
-        let tm_points: Vec<(&str, &str, Option<f64>, Option<f64>, u32, &str)> = vec![
-            ("divine_orb", "08:00", Some(106.0), Some(2.4), 48, "FRESH"),
-            ("divine_orb", "09:00", Some(107.5), Some(2.1), 52, "FRESH"),
-            ("divine_orb", "10:00", None, None, 0, "NULL"), // real gap
-            ("divine_orb", "11:00", None, None, 0, "NULL"), // real gap
-            ("divine_orb", "12:00", Some(109.2), Some(3.0), 41, "FRESH"),
-            ("divine_orb", "13:00", Some(110.8), Some(2.8), 63, "FRESH"),
-            ("divine_orb", "14:00", Some(111.4), Some(2.5), 59, "FRESH"),
-            ("divine_orb", "15:00", Some(112.0), Some(2.2), 71, "FRESH"),
-            ("goldshaper_new", "08:00", None, None, 0, "NULL"),
-            ("goldshaper_new", "10:00", None, None, 0, "NULL"),
-            ("goldshaper_new", "12:00", None, None, 0, "NULL"),
-            ("goldshaper_new", "14:00", None, None, 0, "NULL"),
-            ("essence_sanguar", "08:00", Some(42.0), Some(4.5), 2, "LOW_LIQUIDITY"),
-            ("essence_sanguar", "10:00", None, None, 0, "NULL"),
-            ("essence_sanguar", "12:00", Some(46.0), Some(3.8), 2, "LOW_LIQUIDITY"),
-            ("essence_sanguar", "14:00", Some(45.5), Some(3.2), 3, "LOW_LIQUIDITY"),
-        ];
-        for (item_id, ts, med, mad, n, st) in tm_points {
-            self.conn
-                .execute(
-                    "INSERT INTO aggregated_candle (league_id, item_id, granularity, bucket_ts, median_exalted, mad_exalted, sample_size, state)
-                     VALUES ('conquerors_1_0', ?1, '1h', ?2, ?3, ?4, ?5, ?6)",
-                    params![item_id, ts, med, mad, n as i64, st],
-                )
-                .map_err(|e| e.to_string())?;
-        }
-
-        // Seed Arbitrage routes (with Gold fee deduction & strict NULL/Stale exclusion)
-        let routes = vec![
-            (
-                "arb_tri_ex_ch_div",
-                "Exalted → Chaos → Divine → Exalted",
-                Some(4.35),
-                1850_i64,
-                0.85_f64,
-                Some(84_i64),
-                vec![PriceState::Fresh, PriceState::Fresh, PriceState::Fresh],
-                None::<&str>,
-            ),
-            (
-                "arb_sanguar_excl",
-                "Exalted → Essence of the Sanguar → Divine",
-                None,
-                920,
-                1.40,
-                None,
-                vec![PriceState::Fresh, PriceState::LowLiquidity, PriceState::Fresh],
-                Some("Excluded: Essence of the Sanguar has Low Liquidity (n=2 < 5)"),
-            ),
-            (
-                "arb_goldshaper_excl",
-                "Exalted → Goldshaper → Divine",
-                None,
-                1100,
-                0.0,
-                None,
-                vec![PriceState::Fresh, PriceState::Null, PriceState::Fresh],
-                Some("Excluded: Goldshaper leg is NULL (SIN_DATOS) — never coerced to 0"),
-            ),
-        ];
-        for (id, path, profit, fee, slip, score, legs, reason) in routes {
-            let legs_json = serde_json::to_string(&legs).unwrap_or_else(|_| "[]".into());
-            self.conn
-                .execute(
-                    "INSERT INTO arbitrage_opportunity (id, league_id, path, net_profit_pct, gold_fee, slippage_pct, opportunity_score, leg_states_json, excluded_reason)
-                     VALUES (?1, 'conquerors_1_0', ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                    params![id, path, profit, fee, slip, score, legs_json, reason],
-                )
-                .map_err(|e| e.to_string())?;
-        }
-
-        // Seed Signal Audit logs (T0 -> T+4h with explicit NULL % disclosure)
-        let audits = vec![
-            ("sig_104", "EX → CH → DIV → EX", 84_i64, "Confirmed +3.9%", Some(3.9), "FRESH"),
-            ("sig_103", "DIV → Regal → EX", 76, "Invalidated -1.2%", Some(-1.2), "FRESH"),
-            ("sig_102", "EX → Omen Echo → DIV", 71, "Indeterminate (Illiquid)", None, "NULL"),
-        ];
-        for (id, route, score, outcome, pct, st) in audits {
-            self.conn
-                .execute(
-                    "INSERT INTO signal_audit_log (id, route, t0_score, outcome_t4h, realized_pct, state)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                    params![id, route, score, outcome, pct, st],
-                )
-                .map_err(|e| e.to_string())?;
-        }
-
-        // Seed SourceHealthState using real TokenBucket 80% math
-        let mut ggg_bucket = TokenBucket::new("GGG Currency Exchange", 30);
-        ggg_bucket.apply_rate_limit_header("30:60:120");
-        let mut ninja_bucket = TokenBucket::new("poe.ninja (PoE 2)", 60);
-        ninja_bucket.apply_rate_limit_header("60:300:600");
-        let mut scout_bucket = TokenBucket::new("poe2scout", 40);
-        scout_bucket.apply_rate_limit_header("40:60:120");
-        let mut trade_bucket = TokenBucket::new("GGG trade2 (Manual Only)", 10);
-        trade_bucket.apply_rate_limit_header("10:10:60");
+    /// Initializes non-dummy system capabilities only (built-in playbooks and unprobed rate-limiter buckets).
+    /// Zero fake leagues, market prices, characters, candles, arbitrage routes, or client logs are ever inserted.
+    fn ensure_system_defaults(&self) -> Result<(), String> {
+        let ggg_bucket = TokenBucket::new("GGG Currency Exchange", 30);
+        let ninja_bucket = TokenBucket::new("poe.ninja (PoE 2)", 60);
+        let scout_bucket = TokenBucket::new("poe2scout", 40);
+        let trade_bucket = TokenBucket::new("GGG trade2 (Manual Only)", 10);
 
         for h in [
-            ggg_bucket.to_health(Some(42), None),
-            ninja_bucket.to_health(Some(68), None),
-            scout_bucket.to_health(Some(115), None),
-            trade_bucket.to_health(None, Some("Demand-only P0/P1".to_string())),
+            ggg_bucket.to_health(None, Some("Sin consultar todavía".to_string())),
+            ninja_bucket.to_health(None, Some("Sin consultar todavía".to_string())),
+            scout_bucket.to_health(None, Some("Sin consultar todavía".to_string())),
+            trade_bucket.to_health(None, Some("Solo bajo demanda manual P0/P1".to_string())),
         ] {
-            self.upsert_source_health(&h)?;
+            let _ = self.conn.execute(
+                "INSERT OR IGNORE INTO source_health_state
+                 (source, breaker, effective_cap_80pct, reported_limit, available_tokens, latency_ms, freshness, last_error)
+                 VALUES (?1, ?2, ?3, ?4, ?5, NULL, 'NULL', ?6)",
+                params![
+                    h.source,
+                    format!("{:?}", h.breaker).to_uppercase(),
+                    h.effective_cap_80pct as i64,
+                    h.reported_limit as i64,
+                    h.available_tokens,
+                    h.last_error
+                ],
+            );
         }
 
-        // Seed CharacterProfile (Witch / Lich in T11 maps, Chaos -12% deficit matching index.html!)
-        let profile = CharacterProfile {
-            name: "Vespera_Lich".to_string(),
-            class_name: "Witch".to_string(),
-            ascendancy: "Lich".to_string(),
-            level: Some(84),
-            league: "Conquerors of Wraeclast".to_string(),
-            area_tier: "Waystone T11 (Area Level 75)".to_string(),
-            life: Some(1640),
-            energy_shield: Some(3820),
-            spirit_used: Some(150),
-            spirit_max: Some(165),
-            res_fire: Some(76),
-            res_cold: Some(75),
-            res_lightning: Some(78),
-            res_chaos: Some(-12),
-            budget_exalted: 42.0,
-            budget_divine: 1.0,
-            source_origin: CharacterSourceOrigin::Seed,
-            gems: vec![],
-            passive_nodes_count: None,
-            updated_at_utc: Some(now.clone()),
-            slots: vec![
-                CharacterSlot {
-                    slot: "Weapon".into(),
-                    item_name: "Siphoning Wand (+4 Chaos)".into(),
-                    rarity: "Rare".into(),
-                    ilvl: 81,
-                    stats_summary: "+4 Chaos Spells · 88% Spell Dmg · Cast Speed".into(),
-                },
-                CharacterSlot {
-                    slot: "Helm".into(),
-                    item_name: "Corona Astral".into(),
-                    rarity: "Rare".into(),
-                    ilvl: 76,
-                    stats_summary: "+180 ES · +32% Fire Res · +62 Life".into(),
-                },
-                CharacterSlot {
-                    slot: "Offhand".into(),
-                    item_name: "Svalinn".into(),
-                    rarity: "Unique".into(),
-                    ilvl: 79,
-                    stats_summary: "Lucky Block (~75% eff.) · +118 Armour".into(),
-                },
-                CharacterSlot {
-                    slot: "Amulet".into(),
-                    item_name: "Jade Amulet (+2 Chaos)".into(),
-                    rarity: "Rare".into(),
-                    ilvl: 78,
-                    stats_summary: "+2 Chaos Skills · +28 Spirit · +22% Chaos Res".into(),
-                },
-                CharacterSlot {
-                    slot: "Body Armour".into(),
-                    item_name: "Vile Regalia".into(),
-                    rarity: "Rare".into(),
-                    ilvl: 78,
-                    stats_summary: "610 ES · +52 Spirit · +32% Fire Res".into(),
-                },
-                CharacterSlot {
-                    slot: "Ring 1".into(),
-                    item_name: "Sapphire Ring".into(),
-                    rarity: "Rare".into(),
-                    ilvl: 71,
-                    stats_summary: "+38% Cold Res · +34% Lightning Res".into(),
-                },
-                CharacterSlot {
-                    slot: "Gloves".into(),
-                    item_name: "Guantes de Seda".into(),
-                    rarity: "Rare".into(),
-                    ilvl: 74,
-                    stats_summary: "+14% Cast Speed · +140 ES · +28% Cold Res".into(),
-                },
-                CharacterSlot {
-                    slot: "Belt".into(),
-                    item_name: "Faja Vieja (sin Caos)".into(),
-                    rarity: "Rare".into(),
-                    ilvl: 67,
-                    stats_summary: "+68 Max Life · +18% Lightning Res · 0% Chaos Res".into(),
-                },
-                CharacterSlot {
-                    slot: "Boots".into(),
-                    item_name: "Silk Slippers".into(),
-                    rarity: "Rare".into(),
-                    ilvl: 71,
-                    stats_summary: "25% MS · +36% Cold Res · +140 ES".into(),
-                },
-                CharacterSlot {
-                    slot: "Flask 1".into(),
-                    item_name: "Life Flask III".into(),
-                    rarity: "Magic".into(),
-                    ilvl: 70,
-                    stats_summary: "Recuperación instantánea de vida".into(),
-                },
-                CharacterSlot {
-                    slot: "Ring 2".into(),
-                    item_name: "Gold Ring (sin Caos)".into(),
-                    rarity: "Rare".into(),
-                    ilvl: 68,
-                    stats_summary: "14% IIR · +18% Fire Res · 0% Chaos Res (prioridad de mejora)".into(),
-                },
-                CharacterSlot {
-                    slot: "Flask 2".into(),
-                    item_name: "Mana Flask II".into(),
-                    rarity: "Magic".into(),
-                    ilvl: 70,
-                    stats_summary: "Cargas al golpear".into(),
-                },
-            ],
-        };
-        self.save_character_profile(&profile)?;
-
-        // Seed SkillRegistry playbooks with validated SHA-256 pinning
+        // Built-in SkillRegistry playbooks with validated SHA-256 pinning (system code, not dummy user data).
         let skills = vec![
             (
                 "filter_editor",
@@ -628,7 +279,7 @@ impl AtlasDb {
                     "market_price_bundle".to_string(),
                     "trade2_link_builder".to_string(),
                 ],
-                "Close Chaos/Ele caps in T11 maps within Exalted budget; exclude NULL from sums.",
+                "Close Chaos/Ele caps within Exalted budget; exclude NULL from sums.",
             ),
             (
                 "campaign_audit",
@@ -645,21 +296,12 @@ impl AtlasDb {
             let tools_json = serde_json::to_string(&tools).unwrap_or_else(|_| "[]".into());
             self.conn
                 .execute(
-                    "INSERT INTO skill_registry (id, name, version, model_profile, max_steps, allowed_tools_json, body, sha256, verified)
+                    "INSERT OR IGNORE INTO skill_registry (id, name, version, model_profile, max_steps, allowed_tools_json, body, sha256, verified)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1)",
                     params![id, name, ver, profile_m, max_s, tools_json, body, digest],
                 )
                 .map_err(|e| e.to_string())?;
         }
-
-        // Seed initial Scribe memory
-        self.conn
-            .execute(
-                "INSERT INTO scribe_memory (key, summary, updated_utc)
-                 VALUES ('poe2_t11_chaos', 'Vespera_Lich (lvl 84) en Waystone T11 tiene Caos -12% (meta T11: 75%). Prioridad: Amethyst Ring y fail-safe .filter para drops 1.0.1 SIN_DATOS.', ?1)",
-                params![now],
-            )
-            .map_err(|e| e.to_string())?;
 
         Ok(())
     }
@@ -955,7 +597,167 @@ impl AtlasDb {
         Ok(())
     }
 
+    pub fn get_setup_config(&self, effective_filter_path: &Path) -> SetupConfig {
+        let completed = self.get_config("setup_completed", "false") == "true";
+        let poe2_install_path = self.get_config("poe2_install_path", "");
+        let client_txt_path = self.get_config("client_txt_path", "");
+        let saved_filter = self.get_config("filter_path", "");
+        let filter_path = if saved_filter.is_empty() {
+            effective_filter_path.display().to_string()
+        } else {
+            saved_filter
+        };
+        let league = self.get_config("active_league", "");
+        let install_path_exists =
+            !poe2_install_path.is_empty() && Path::new(&poe2_install_path).is_dir();
+        let client_txt_exists =
+            !client_txt_path.is_empty() && Path::new(&client_txt_path).is_file();
+        let filter_path_exists = !filter_path.is_empty() && Path::new(&filter_path).is_file();
+        SetupConfig {
+            completed,
+            poe2_install_path,
+            client_txt_path,
+            filter_path,
+            league,
+            client_txt_exists,
+            install_path_exists,
+            filter_path_exists,
+        }
+    }
+
+    pub fn save_setup_config(&self, req: &SaveSetupRequest) -> Result<(), String> {
+        let install = req.poe2_install_path.trim();
+        let mut client_txt = req.client_txt_path.trim().to_string();
+        let filter_path = req.filter_path.trim();
+        let league = req.league.trim();
+
+        for (label, val) in [
+            ("poe2_install_path", install),
+            ("client_txt_path", client_txt.as_str()),
+            ("filter_path", filter_path),
+            ("active_league", league),
+        ] {
+            if val.contains('\0') {
+                return Err(format!("Ruta o valor inválido en {label}."));
+            }
+            if val.len() > 1024 {
+                return Err(format!("Valor demasiado largo en {label}."));
+            }
+        }
+
+        // Derive Client.txt from install directory when user left it empty and the file exists.
+        if client_txt.is_empty() && !install.is_empty() {
+            let candidate = Path::new(install).join("logs").join("Client.txt");
+            if candidate.is_file() {
+                client_txt = candidate.display().to_string();
+            }
+        }
+
+        self.set_config("poe2_install_path", install)?;
+        self.set_config("client_txt_path", &client_txt)?;
+        self.set_config("filter_path", filter_path)?;
+        self.set_config("active_league", league)?;
+        self.set_config("setup_completed", "true")?;
+
+        if !league.is_empty() {
+            let slug: String = league
+                .to_lowercase()
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                .collect::<String>()
+                .trim_matches('_')
+                .to_string();
+            let league_id = if slug.is_empty() {
+                "custom_league".to_string()
+            } else {
+                slug
+            };
+            let _ = self.conn.execute("UPDATE league SET active = 0", []);
+            self.conn
+                .execute(
+                    "INSERT INTO league (id, name, active, started_utc)
+                     VALUES (?1, ?2, 1, ?3)
+                     ON CONFLICT(id) DO UPDATE SET name = excluded.name, active = 1",
+                    params![league_id, league, Utc::now().to_rfc3339()],
+                )
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    pub fn save_manual_character_update(
+        &self,
+        input: &CharacterProfileUpdate,
+    ) -> Result<CharacterProfile, String> {
+        let name = input.name.trim();
+        if name.is_empty() {
+            return Err("El nombre del personaje es obligatorio.".to_string());
+        }
+        if name.chars().count() > 64 {
+            return Err("El nombre del personaje no puede superar 64 caracteres.".to_string());
+        }
+        if !input.budget_exalted.is_finite() || input.budget_exalted < 0.0 {
+            return Err("El presupuesto en Exalted debe ser >= 0.".to_string());
+        }
+        if !input.budget_divine.is_finite() || input.budget_divine < 0.0 {
+            return Err("El presupuesto en Divine debe ser >= 0.".to_string());
+        }
+        if let Some(lvl) = input.level {
+            if !(1..=100).contains(&lvl) {
+                return Err("El nivel debe estar entre 1 y 100.".to_string());
+            }
+        }
+        for (label, res) in [
+            ("Fuego", input.res_fire),
+            ("Frío", input.res_cold),
+            ("Rayo", input.res_lightning),
+            ("Caos", input.res_chaos),
+        ] {
+            if let Some(v) = res {
+                if !(-100..=90).contains(&v) {
+                    return Err(format!("Resistencia de {label} debe estar entre -100% y 90%."));
+                }
+            }
+        }
+
+        let current = self.get_character();
+        let league_clean = {
+            let l = input.league.trim();
+            if l.is_empty() {
+                self.get_config("active_league", "")
+            } else {
+                l.to_string()
+            }
+        };
+        let profile = CharacterProfile {
+            name: name.to_string(),
+            class_name: input.class_name.trim().to_string(),
+            ascendancy: input.ascendancy.trim().to_string(),
+            level: input.level,
+            league: league_clean,
+            area_tier: input.area_tier.trim().to_string(),
+            life: input.life,
+            energy_shield: input.energy_shield,
+            spirit_used: input.spirit_used,
+            spirit_max: input.spirit_max,
+            res_fire: input.res_fire,
+            res_cold: input.res_cold,
+            res_lightning: input.res_lightning,
+            res_chaos: input.res_chaos,
+            budget_exalted: input.budget_exalted,
+            budget_divine: input.budget_divine,
+            slots: current.slots,
+            source_origin: CharacterSourceOrigin::Manual,
+            gems: current.gems,
+            passive_nodes_count: current.passive_nodes_count,
+            updated_at_utc: Some(Utc::now().to_rfc3339()),
+        };
+        self.save_character_profile(&profile)?;
+        Ok(profile)
+    }
+
     pub fn get_rates(&self) -> CurrencyRates {
+        let active_league = self.get_config("active_league", "");
         self.conn
             .query_row(
                 "SELECT league_id, divine_in_exalted, chaos_in_exalted, divine_in_chaos, state, timestamp_utc
@@ -973,7 +775,7 @@ impl AtlasDb {
                 },
             )
             .unwrap_or(CurrencyRates {
-                league: "conquerors_1_0".into(),
+                league: active_league,
                 divine_in_exalted: None,
                 chaos_in_exalted: None,
                 divine_in_chaos: None,
@@ -985,15 +787,25 @@ impl AtlasDb {
     pub fn save_character_profile(&self, profile: &CharacterProfile) -> Result<(), String> {
         let json = serde_json::to_string(profile).map_err(|e| e.to_string())?;
         assert_no_poesessid(&json, "character_profile")?;
+        let league_id = if profile.league.trim().is_empty() {
+            let cfg = self.get_config("active_league", "");
+            if cfg.is_empty() {
+                "default".to_string()
+            } else {
+                cfg
+            }
+        } else {
+            profile.league.trim().to_string()
+        };
         self.conn
             .execute(
                 "INSERT INTO character_profile (id, league_id, source_origin, payload_json)
-                 VALUES ('active_char', 'conquerors_1_0', ?1, ?2)
+                 VALUES ('active_char', ?1, ?2, ?3)
                  ON CONFLICT(id) DO UPDATE SET
                     league_id = excluded.league_id,
                     source_origin = excluded.source_origin,
                     payload_json = excluded.payload_json",
-                params![profile.source_origin.as_str(), json],
+                params![league_id, profile.source_origin.as_str(), json],
             )
             .map_err(|e| e.to_string())?;
         Ok(())
@@ -1021,24 +833,24 @@ impl AtlasDb {
             }
         }
         CharacterProfile {
-            name: "Vespera_Lich".into(),
-            class_name: "Witch".into(),
-            ascendancy: "Lich".into(),
-            level: Some(84),
-            league: "Conquerors of Wraeclast".into(),
-            area_tier: "Waystone T11".into(),
-            life: Some(1640),
-            energy_shield: Some(3820),
-            spirit_used: Some(150),
-            spirit_max: Some(165),
-            res_fire: Some(76),
-            res_cold: Some(75),
-            res_lightning: Some(78),
-            res_chaos: Some(-12),
-            budget_exalted: 42.0,
-            budget_divine: 1.0,
+            name: String::new(),
+            class_name: String::new(),
+            ascendancy: String::new(),
+            level: None,
+            league: self.get_config("active_league", ""),
+            area_tier: String::new(),
+            life: None,
+            energy_shield: None,
+            spirit_used: None,
+            spirit_max: None,
+            res_fire: None,
+            res_cold: None,
+            res_lightning: None,
+            res_chaos: None,
+            budget_exalted: 0.0,
+            budget_divine: 0.0,
             slots: vec![],
-            source_origin: CharacterSourceOrigin::Seed,
+            source_origin: CharacterSourceOrigin::Unconfigured,
             gems: vec![],
             passive_nodes_count: None,
             updated_at_utc: None,
@@ -1415,12 +1227,7 @@ impl AtlasDb {
                 }],
             };
         }
-        let sample = "\
-2026/12/26 16:40:12 104122 [INFO Client 8812] : You have entered Crypt of the Forgotten (Area Level 75).
-2026/12/26 16:43:05 104295 [INFO Client 8812] : Vespera_Lich has been slain.
-2026/12/26 16:44:10 104360 [INFO Client 8812] : You have entered Ziggurat Refuge.
-2026/12/26 16:48:22 104612 [INFO Client 8812] : Vespera_Lich (Witch) is now level 84.";
-        parse_client_log_lines(sample)
+        vec![]
     }
 
     pub fn update_character_profile_patch(&self, budget_exalted: f64, res_chaos: i32) -> Result<CharacterProfile, String> {
@@ -1474,9 +1281,23 @@ impl AtlasDb {
             _ => (1_i64, "LOW_LIQUIDITY"),
         };
 
+        let active_league = {
+            let l = self.get_config("active_league", "");
+            if l.is_empty() {
+                "default".to_string()
+            } else {
+                l
+            }
+        };
         if let Some(div_ex) = div {
             let div_ch = next_chaos.map(|c| ((div_ex / c) * 100.0).round() / 100.0);
-            self.conn
+            let _ = self.conn.execute(
+                "INSERT OR IGNORE INTO item_catalog (id, name, category, ilvl, rarity, trade2_url, affixes_json)
+                 VALUES ('divine_orb', 'Divine Orb', 'Currency', 1, 'Currency', 'https://www.pathofexile.com/trade2', '[]')",
+                [],
+            );
+            let updated = self
+                .conn
                 .execute(
                     "UPDATE market_price_snapshot
                      SET price_exalted = ?1, price_chaos = ?2, price_divine = 1.0, state = ?3, sample_size = ?4, age_minutes = 1, source = ?5, timestamp_utc = ?6
@@ -1491,6 +1312,24 @@ impl AtlasDb {
                     ],
                 )
                 .map_err(|e| e.to_string())?;
+            if updated == 0 {
+                self.conn
+                    .execute(
+                        "INSERT INTO market_price_snapshot
+                         (league_id, item_id, price_exalted, price_chaos, price_divine, state, sample_size, age_minutes, change_24h_pct, source, timestamp_utc)
+                         VALUES (?1, 'divine_orb', ?2, ?3, 1.0, ?4, ?5, 1, NULL, ?6, ?7)",
+                        params![
+                            active_league,
+                            (div_ex * 100.0).round() / 100.0,
+                            div_ch,
+                            honest_state,
+                            honest_sample_size,
+                            live.source_label,
+                            now
+                        ],
+                    )
+                    .map_err(|e| e.to_string())?;
+            }
         }
 
         // Recompute cross-currency ratios (chaos/divine) for all existing non-NULL items while keeping NULL rows untouched.
@@ -1532,8 +1371,9 @@ impl AtlasDb {
             self.conn
                 .execute(
                     "INSERT INTO aggregated_candle (league_id, item_id, granularity, bucket_ts, median_exalted, mad_exalted, sample_size, state)
-                     VALUES ('conquerors_1_0', 'divine_orb', 'live', ?1, ?2, NULL, ?3, ?4)",
+                     VALUES (?1, 'divine_orb', 'live', ?2, ?3, NULL, ?4, ?5)",
                     params![
+                        active_league,
                         bucket_ts,
                         (div_ex * 100.0).round() / 100.0,
                         honest_sample_size,

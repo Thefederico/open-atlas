@@ -8,16 +8,17 @@ use crate::auth::{
     GGG_APP_VERSION, GGG_DISCLAIMER, GGG_REALM,
 };
 use crate::guild::{
-    build_poe2_filter_text, load_mission_inputs, probe_ai_provider_endpoint, run_guild_mission,
-    run_guild_mission_with_inputs, tool_character_gap_analyzer, tool_trade2_link_builder,
+    load_mission_inputs, probe_ai_provider_endpoint, run_guild_mission_with_inputs,
+    tool_character_gap_analyzer, tool_trade2_link_builder,
 };
 use crate::ingest::{fetch_live_poe2_economy, probe_live_currency_feed, TokenBucket};
 use crate::knowledge::poe2_verified_facts;
 use crate::models::{
-    AiProviderUpsert, AuthOverviewSnapshot, CharacterProfile, ClerkSessionView, FilterDiff,
-    FilterStageState, GggOAuthConfigView, GggOAuthStatusView, GuildMissionResult, LibraryRuleDto,
-    ModeBCaptureAck, ProviderApiFormat, ProviderLocality, ProviderProbeRequest,
-    ProviderProbeResult, WorkspaceSnapshot,
+    AiProviderUpsert, AuthOverviewSnapshot, CharacterProfile, CharacterProfileUpdate,
+    ClerkSessionView, DetectedPaths, FilterDiff, FilterStageState, GggOAuthConfigView,
+    GggOAuthStatusView, GuildMissionResult, LibraryRuleDto, ModeBCaptureAck, ProviderApiFormat,
+    ProviderLocality, ProviderProbeRequest, ProviderProbeResult, SaveSetupRequest,
+    WorkspaceSnapshot,
 };
 use crate::platform::{
     apply_staged_filter_atomic, detect_capabilities_with_mode_b, enforce_mode_b_capture_policy,
@@ -31,7 +32,7 @@ use std::sync::Arc;
 pub struct AppState {
     pub db: Mutex<AtlasDb>,
     pub workspace_dir: PathBuf,
-    pub filter_target: PathBuf,
+    pub filter_target: Mutex<PathBuf>,
     pub staging_dir: PathBuf,
     pub backup_dir: PathBuf,
     pub ggg_bucket: Mutex<TokenBucket>,
@@ -45,12 +46,16 @@ pub struct AppState {
     pub last_mode_b_capture_utc: Mutex<Option<String>>,
 }
 
-fn resolve_filter_target(base_dir: &PathBuf) -> PathBuf {
+fn resolve_filter_target(base_dir: &PathBuf, saved_filter_path: &str) -> PathBuf {
     if let Some(env_path) = std::env::var_os("OPEN_ATLAS_FILTER_PATH") {
         let p = PathBuf::from(env_path);
         if !p.as_os_str().is_empty() {
             return p;
         }
+    }
+    let saved = saved_filter_path.trim();
+    if !saved.is_empty() {
+        return PathBuf::from(saved);
     }
     if cfg!(not(test)) && !base_dir.starts_with(std::env::temp_dir()) {
         if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
@@ -66,11 +71,129 @@ fn resolve_filter_target(base_dir: &PathBuf) -> PathBuf {
     base_dir.join("filters").join("OpenAtlas.filter")
 }
 
+fn empty_filter_diff(target_path: &PathBuf, staging_dir: &PathBuf, backup_dir: &PathBuf) -> FilterDiff {
+    let existing = if target_path.is_file() {
+        std::fs::read_to_string(target_path).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let diff_lines = existing
+        .lines()
+        .take(200)
+        .map(|line| crate::models::DiffLine {
+            kind: "ctx".to_string(),
+            text: format!("  {line}"),
+        })
+        .collect();
+    FilterDiff {
+        target_path: target_path.display().to_string(),
+        staged_path: staging_dir.join("candidate.filter").display().to_string(),
+        backup_path: find_latest_backup(backup_dir).map(|p| p.display().to_string()),
+        stage_state: FilterStageState::Unstaged,
+        affected_rules: 0,
+        syntax_errors: vec![],
+        shadowed_warnings: vec![],
+        diff_lines,
+        staged_content: existing,
+    }
+}
+
+pub fn detect_poe2_install_paths(base_dir: &PathBuf) -> DetectedPaths {
+    let mut install_candidates: Vec<PathBuf> = Vec::new();
+    let mut checked: Vec<String> = Vec::new();
+
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        let h = PathBuf::from(home);
+        #[cfg(target_os = "macos")]
+        {
+            install_candidates.push(
+                h.join("Library")
+                    .join("Application Support")
+                    .join("Steam")
+                    .join("steamapps")
+                    .join("common")
+                    .join("Path of Exile 2"),
+            );
+            install_candidates.push(PathBuf::from("/Applications/Path of Exile 2.app"));
+        }
+        #[cfg(target_os = "linux")]
+        {
+            install_candidates.push(
+                h.join(".steam")
+                    .join("steam")
+                    .join("steamapps")
+                    .join("common")
+                    .join("Path of Exile 2"),
+            );
+            install_candidates.push(
+                h.join(".local")
+                    .join("share")
+                    .join("Steam")
+                    .join("steamapps")
+                    .join("common")
+                    .join("Path of Exile 2"),
+            );
+        }
+        let docs_poe2 = h.join("Documents").join("My Games").join("Path of Exile 2");
+        checked.push(docs_poe2.display().to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        for p in [
+            r"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2",
+            r"C:\Program Files\Grinding Gear Games\Path of Exile 2",
+            r"D:\SteamLibrary\steamapps\common\Path of Exile 2",
+        ] {
+            install_candidates.push(PathBuf::from(p));
+        }
+    }
+
+    let mut found_install: Option<String> = None;
+    let mut found_client_txt: Option<String> = None;
+    for cand in install_candidates {
+        checked.push(cand.display().to_string());
+        if cand.exists() {
+            if found_install.is_none() {
+                found_install = Some(cand.display().to_string());
+            }
+            for log_rel in ["logs/Client.txt", "Contents/Resources/logs/Client.txt"] {
+                let log_path = cand.join(log_rel);
+                if log_path.is_file() && found_client_txt.is_none() {
+                    found_client_txt = Some(log_path.display().to_string());
+                }
+            }
+        }
+    }
+
+    let mut found_filter: Option<String> = None;
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        let docs_poe2 = PathBuf::from(home)
+            .join("Documents")
+            .join("My Games")
+            .join("Path of Exile 2");
+        if docs_poe2.is_dir() {
+            found_filter = Some(docs_poe2.join("OpenAtlas.filter").display().to_string());
+        }
+    }
+    if found_filter.is_none() {
+        found_filter = Some(base_dir.join("filters").join("OpenAtlas.filter").display().to_string());
+    }
+
+    DetectedPaths {
+        poe2_install_path: found_install,
+        client_txt_path: found_client_txt,
+        filter_path: found_filter,
+        checked_locations: checked,
+    }
+}
+
 impl AppState {
     pub fn initialize(base_dir: PathBuf) -> Result<Self, String> {
         let db_path = base_dir.join("open_atlas.sqlite");
         let db = AtlasDb::open(&db_path)?;
-        let filter_target = resolve_filter_target(&base_dir);
+        let saved_filter_path = db.get_config("filter_path", "");
+        let filter_target = resolve_filter_target(&base_dir, &saved_filter_path);
         let staging_dir = base_dir.join("staging");
         let backup_dir = base_dir.join("backups");
 
@@ -98,7 +221,8 @@ impl AppState {
             eco_bucket.breaker = saved.breaker;
         }
 
-        if !filter_target.exists() {
+        // Never fabricate a baseline filter inside an external user directory before setup.
+        if !filter_target.exists() && filter_target.starts_with(&base_dir) {
             if let Some(p) = filter_target.parent() {
                 let _ = std::fs::create_dir_all(p);
             }
@@ -106,33 +230,12 @@ impl AppState {
             let _ = std::fs::write(&filter_target, baseline);
         }
 
-        let restricted: Vec<String> = db
-            .get_market_items()
-            .into_iter()
-            .filter(|m| m.price.state != crate::models::PriceState::Fresh)
-            .map(|m| m.name)
-            .collect();
+        // Restore persisted mission from SQLite if present; otherwise start honestly empty (no dummy mission).
+        let last_mission = db.get_last_mission();
 
-        // Restore persisted mission from SQLite if present; otherwise seed initial run once.
-        let restored_mission = db.get_last_mission();
-        let last_mission = match restored_mission {
-            Some(m) => m,
-            None => run_guild_mission(
-                &db,
-                "Cerrar Caos -12% en Waystone T11 con 42 Ex y proteger Goldshaper SIN_DATOS en .filter",
-                &db.get_config("llm_mode", "local"),
-                &filter_target,
-                &staging_dir,
-                0,
-            ),
-        };
-
-        let mut initial_diff = match &last_mission.filter_diff {
-            Some(d) => d.clone(),
-            None => {
-                let proposal = build_poe2_filter_text("T11 Conquerors · Vespera_Lich", &restricted);
-                stage_filter_proposal(&filter_target, &staging_dir, &proposal)?
-            }
+        let mut initial_diff = match last_mission.as_ref().and_then(|m| m.filter_diff.clone()) {
+            Some(d) => d,
+            None => empty_filter_diff(&filter_target, &staging_dir, &backup_dir),
         };
 
         // Reattach latest persisted .bak on disk so page reloads preserve rollback capability.
@@ -158,13 +261,13 @@ impl AppState {
         Ok(Self {
             db: Mutex::new(db),
             workspace_dir: base_dir,
-            filter_target,
+            filter_target: Mutex::new(filter_target),
             staging_dir,
             backup_dir,
             ggg_bucket: Mutex::new(initial_bucket),
             eco_bucket: Mutex::new(eco_bucket),
             last_bucket_tick: Mutex::new(Instant::now()),
-            last_mission: Mutex::new(Some(last_mission)),
+            last_mission: Mutex::new(last_mission),
             staged_diff: Mutex::new(initial_diff),
             vault: default_secret_vault(),
             clerk_auth: Mutex::new(ClerkAuthState::new()),
@@ -173,8 +276,50 @@ impl AppState {
         })
     }
 
+    pub fn filter_target_path(&self) -> PathBuf {
+        self.filter_target.lock().expect("filter_target lock").clone()
+    }
+
+    pub fn detect_poe2_paths(&self) -> DetectedPaths {
+        detect_poe2_install_paths(&self.workspace_dir)
+    }
+
+    pub fn save_setup_config(&self, req: SaveSetupRequest) -> Result<WorkspaceSnapshot, String> {
+        let new_filter_path = {
+            let db = self.db.lock().expect("db lock");
+            db.save_setup_config(&req)?;
+            if let Some(ref char_update) = req.character {
+                let updated = db.save_manual_character_update(char_update)?;
+                self.recompute_mission_for_character_locked(&db, &updated);
+            }
+            let saved_filter = db.get_config("filter_path", "");
+            resolve_filter_target(&self.workspace_dir, &saved_filter)
+        };
+        let old_target = self.filter_target_path();
+        if new_filter_path != old_target {
+            *self.filter_target.lock().expect("filter_target lock") = new_filter_path.clone();
+            let refreshed = empty_filter_diff(&new_filter_path, &self.staging_dir, &self.backup_dir);
+            *self.staged_diff.lock().expect("diff lock") = refreshed;
+        }
+        Ok(self.snapshot())
+    }
+
+    pub fn update_character_full(
+        &self,
+        input: CharacterProfileUpdate,
+    ) -> Result<WorkspaceSnapshot, String> {
+        {
+            let db = self.db.lock().expect("db lock");
+            let updated = db.save_manual_character_update(&input)?;
+            self.recompute_mission_for_character_locked(&db, &updated);
+        }
+        Ok(self.snapshot())
+    }
+
     pub fn snapshot(&self) -> WorkspaceSnapshot {
+        let filter_target = self.filter_target_path();
         let db = self.db.lock().expect("db lock");
+        let setup = db.get_setup_config(&filter_target);
         let (active_provider_id, active_model) = db.get_active_model_selection();
         let providers = db.get_ai_provider_views();
         let llm_mode = providers
@@ -191,7 +336,8 @@ impl AppState {
         let filter_preview = self.staged_diff.lock().expect("diff lock").clone();
 
         WorkspaceSnapshot {
-            league: "Conquerors of Wraeclast (1.0.1)".to_string(),
+            league: setup.league.clone(),
+            setup,
             llm_mode,
             active_provider_id,
             active_model,
@@ -293,11 +439,12 @@ impl AppState {
             let inputs = load_mission_inputs(&db, &llm_mode);
             (llm_mode, inputs)
         };
+        let filter_target = self.filter_target_path();
         let result = run_guild_mission_with_inputs(
             inputs,
             prompt,
             &llm_mode,
-            &self.filter_target,
+            &filter_target,
             &self.staging_dir,
             if simulate_flaw_first { 1 } else { 0 },
         );
@@ -316,8 +463,9 @@ impl AppState {
     }
 
     pub fn apply_staged_filter(&self) -> Result<FilterDiff, String> {
+        let filter_target = self.filter_target_path();
         let current = self.staged_diff.lock().expect("diff lock").clone();
-        let applied = apply_staged_filter_atomic(&self.filter_target, &self.backup_dir, &current)?;
+        let applied = apply_staged_filter_atomic(&filter_target, &self.backup_dir, &current)?;
         *self.staged_diff.lock().expect("diff lock") = applied.clone();
         if let Some(m) = self.last_mission.lock().expect("mission lock").as_mut() {
             m.filter_diff = Some(applied.clone());
@@ -328,6 +476,7 @@ impl AppState {
     }
 
     pub fn rollback_filter(&self) -> Result<FilterDiff, String> {
+        let filter_target = self.filter_target_path();
         let current = self.staged_diff.lock().expect("diff lock").clone();
         let bak_path = current
             .backup_path
@@ -335,18 +484,17 @@ impl AppState {
             .ok_or_else(|| "No hay archivo .bak previo disponible para revertir.".to_string())?;
         let bak_content =
             std::fs::read_to_string(bak_path).map_err(|e| format!("Error leyendo respaldo: {e}"))?;
-        let parent = self
-            .filter_target
+        let parent = filter_target
             .parent()
             .unwrap_or_else(|| std::path::Path::new("."));
         let tmp = parent.join(".open_atlas_rollback.tmp");
         std::fs::write(&tmp, &bak_content).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &self.filter_target).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, &filter_target).map_err(|e| e.to_string())?;
         // Consume the applied .bak -> .bak.restored so consecutive rollbacks walk back in history.
         let consumed = format!("{bak_path}.restored");
         let _ = std::fs::rename(bak_path, &consumed);
 
-        let mut restored = stage_filter_proposal(&self.filter_target, &self.staging_dir, &bak_content)?;
+        let mut restored = stage_filter_proposal(&filter_target, &self.staging_dir, &bak_content)?;
         restored.stage_state = FilterStageState::Unstaged;
         restored.backup_path = find_latest_backup(&self.backup_dir).map(|p| p.display().to_string());
         *self.staged_diff.lock().expect("diff lock") = restored.clone();
@@ -704,7 +852,7 @@ impl AppState {
         let health = match probe_res {
             Ok(body) => {
                 let leagues_note = if body.contains("result") {
-                    "probe vivo GGG OK (catálogo PoE 2 demo offline en precios)".to_string()
+                    "probe vivo GGG OK".to_string()
                 } else {
                     "probe GGG completado".to_string()
                 };
@@ -720,11 +868,21 @@ impl AppState {
             .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
             .unwrap_or(false);
         if !disable_live {
+            let active_league = {
+                let db = self.db.lock().expect("db lock");
+                let l = db.get_config("active_league", "");
+                if l.trim().is_empty() {
+                    "Standard".to_string()
+                } else {
+                    l
+                }
+            };
+            let encoded_league: String = url::form_urlencoded::byte_serialize(active_league.as_bytes()).collect();
             let feed_url = std::env::var("OPEN_ATLAS_MARKET_FEED_URL")
                 .ok()
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| {
-                    "https://poe.ninja/poe2/api/economy/exchange/current/overview?league=Conquerors%20of%20Wraeclast&type=Currency".to_string()
+                    format!("https://poe.ninja/poe2/api/economy/exchange/current/overview?league={encoded_league}&type=Currency")
                 });
             let mut eco_bucket = self.eco_bucket.lock().expect("eco bucket lock");
             eco_bucket.refill_elapsed(elapsed_secs);

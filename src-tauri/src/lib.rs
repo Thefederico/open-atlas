@@ -22,14 +22,36 @@ use tauri::{
 
 use crate::commands::AppState;
 use crate::models::{
-    AiProviderUpsert, CharacterProfile, ClerkSessionView, FilterDiff, GggOAuthStatusView,
-    GuildMissionResult, LibraryRuleDto, ModeBCaptureAck, ProviderProbeRequest,
-    ProviderProbeResult, TimeMachinePoint, WorkspaceSnapshot,
+    AiProviderUpsert, CharacterProfile, CharacterProfileUpdate, ClerkSessionView, DetectedPaths,
+    FilterDiff, GggOAuthStatusView, GuildMissionResult, LibraryRuleDto, ModeBCaptureAck,
+    ProviderProbeRequest, ProviderProbeResult, SaveSetupRequest, TimeMachinePoint,
+    WorkspaceSnapshot,
 };
 
 #[tauri::command]
 fn get_workspace_snapshot(state: State<'_, Arc<AppState>>) -> WorkspaceSnapshot {
     state.snapshot()
+}
+
+#[tauri::command]
+fn detect_poe2_paths_cmd(state: State<'_, Arc<AppState>>) -> DetectedPaths {
+    state.detect_poe2_paths()
+}
+
+#[tauri::command]
+fn save_setup_config_cmd(
+    state: State<'_, Arc<AppState>>,
+    req: SaveSetupRequest,
+) -> Result<WorkspaceSnapshot, String> {
+    state.save_setup_config(req)
+}
+
+#[tauri::command]
+fn update_character_full_cmd(
+    state: State<'_, Arc<AppState>>,
+    input: CharacterProfileUpdate,
+) -> Result<WorkspaceSnapshot, String> {
+    state.update_character_full(input)
 }
 
 #[tauri::command]
@@ -318,6 +340,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_workspace_snapshot,
+            detect_poe2_paths_cmd,
+            save_setup_config_cmd,
+            update_character_full_cmd,
             get_time_machine_cmd,
             select_active_model_cmd,
             upsert_ai_provider_cmd,

@@ -1242,3 +1242,229 @@ body.is-thinking .prompt-form { border-bottom-color: #fb923c; }
   .cursor-block { animation: none; opacity: 1; }
   * { transition: none !important; }
 }
+
+/* Setup wizard flow & empty-state banner */
+body.is-setup .shell,
+body.is-setup .workspace-dock .prompt-wrap {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.setup-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.setup-overlay {
+  position: fixed;
+  inset: 64px 0 0;
+  z-index: 20;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 20px 24px 120px;
+  overflow-y: auto;
+  background: linear-gradient(180deg, rgba(9, 8, 9, 0.94) 0%, rgba(9, 8, 9, 0.88) 78%, rgba(9, 8, 9, 0.35) 100%);
+}
+
+.setup-overlay[hidden] {
+  display: none;
+}
+
+body.theme-instrument .setup-overlay {
+  background: linear-gradient(180deg, rgba(11, 18, 32, 0.95) 0%, rgba(11, 18, 32, 0.88) 78%, rgba(11, 18, 32, 0.35) 100%);
+}
+
+.setup-card {
+  width: 100%;
+  max-width: 760px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  padding: 24px 26px;
+}
+
+.setup-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.setup-eyebrow {
+  color: var(--ruby-bright);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  margin-bottom: 4px;
+}
+
+.setup-title {
+  margin: 0 0 6px;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.setup-lead {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.setup-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  padding: 10px 0 14px;
+  margin-bottom: 18px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.setup-step-tab {
+  appearance: none;
+  background: none;
+  border: 0;
+  min-height: 36px;
+  padding: 4px 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-mute);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.setup-step-tab.active {
+  color: var(--ruby-bright);
+}
+
+.setup-step-tab.done .sq {
+  background: var(--fresh);
+}
+
+.setup-step-tab.active .sq {
+  background: var(--ruby-bright);
+}
+
+.setup-panel[hidden] {
+  display: none;
+}
+
+.setup-panel-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.setup-subhead {
+  margin: 18px 0 8px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.setup-grid-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.path-badge {
+  color: var(--ink-mute);
+  font-size: 11px;
+  margin-left: 6px;
+}
+
+.path-badge.ok {
+  color: var(--fresh);
+}
+
+.path-badge.missing {
+  color: var(--warn);
+}
+
+.setup-review {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+}
+
+.setup-review-block {
+  border: 1px solid var(--line);
+  padding: 12px 14px;
+  background: var(--bg);
+}
+
+.setup-review-block h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--ruby-soft);
+  font-weight: 600;
+}
+
+.setup-review-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+  padding: 3px 0;
+  color: var(--ink-soft);
+}
+
+.setup-review-row strong {
+  color: var(--ink);
+  text-align: right;
+  word-break: break-all;
+}
+
+.setup-review-row .is-null {
+  color: var(--warn);
+}
+
+.setup-footer {
+  margin-top: 22px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.setup-error {
+  color: var(--ruby-bright);
+  min-height: 20px;
+}
+
+.empty-doll-cta {
+  padding: 12px 0 4px;
+  color: var(--ink-mute);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+@media (max-width: 720px) {
+  .setup-overlay {
+    inset: 56px 0 0;
+    padding: 12px 12px 96px;
+  }
+  .setup-card {
+    padding: 16px;
+  }
+  .setup-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

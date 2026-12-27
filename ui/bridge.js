@@ -21,6 +21,18 @@ export const atlasBridge = {
     if (isTauri()) return tauriInvoke("get_workspace_snapshot");
     return httpJson("/api/snapshot");
   },
+  async detectPaths() {
+    if (isTauri()) return tauriInvoke("detect_poe2_paths_cmd");
+    return httpJson("/api/setup/detect");
+  },
+  async saveSetupConfig(req) {
+    if (isTauri()) return tauriInvoke("save_setup_config_cmd", { req });
+    return httpJson("/api/setup", "POST", req);
+  },
+  async updateCharacterFull(input) {
+    if (isTauri()) return tauriInvoke("update_character_full_cmd", { input });
+    return httpJson("/api/character/full", "POST", input);
+  },
   async getTimeMachine(itemId) {
     if (isTauri()) return tauriInvoke("get_time_machine_cmd", { itemId });
     return httpJson(`/api/time-machine?item=${encodeURIComponent(itemId)}`);
