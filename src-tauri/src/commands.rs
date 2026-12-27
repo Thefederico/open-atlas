@@ -3,6 +3,10 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use crate::db::{locality_str, same_url_origin, AtlasDb};
+use crate::auth::{
+    build_ggg_user_agent, validate_ggg_scopes, ClerkAuthState, GggOAuthState, GGG_ALLOWED_SCOPES,
+    GGG_APP_VERSION, GGG_DISCLAIMER, GGG_REALM,
+};
 use crate::guild::{
     build_poe2_filter_text, load_mission_inputs, probe_ai_provider_endpoint, run_guild_mission,
     run_guild_mission_with_inputs, tool_character_gap_analyzer, tool_trade2_link_builder,
@@ -10,11 +14,19 @@ use crate::guild::{
 use crate::ingest::{fetch_live_poe2_economy, probe_live_currency_feed, TokenBucket};
 use crate::knowledge::poe2_verified_facts;
 use crate::models::{
-    AiProviderUpsert, CharacterProfile, FilterDiff, FilterStageState, GuildMissionResult,
-    LibraryRuleDto, ProviderApiFormat, ProviderLocality, ProviderProbeRequest, ProviderProbeResult,
-    WorkspaceSnapshot,
+    AiProviderUpsert, AuthOverviewSnapshot, CharacterProfile, ClerkSessionView, FilterDiff,
+    FilterStageState, GggOAuthConfigView, GggOAuthStatusView, GuildMissionResult, LibraryRuleDto,
+    ModeBCaptureAck, ProviderApiFormat, ProviderLocality, ProviderProbeRequest,
+    ProviderProbeResult, WorkspaceSnapshot,
 };
-use crate::platform::{apply_staged_filter_atomic, detect_capabilities, stage_filter_proposal};
+use crate::platform::{
+    apply_staged_filter_atomic, detect_capabilities_with_mode_b, enforce_mode_b_capture_policy,
+    stage_filter_proposal,
+};
+use crate::pob2::{decode_pob2_xml, parse_clipboard_item_or_stats, parse_pob2_xml};
+use crate::vault::{default_secret_vault, SecretVault};
+use chrono::Utc;
+use std::sync::Arc;
 
 pub struct AppState {
     pub db: Mutex<AtlasDb>,
@@ -27,6 +39,10 @@ pub struct AppState {
     pub last_bucket_tick: Mutex<Instant>,
     pub last_mission: Mutex<Option<GuildMissionResult>>,
     pub staged_diff: Mutex<FilterDiff>,
+    pub vault: Arc<dyn SecretVault>,
+    pub clerk_auth: Mutex<ClerkAuthState>,
+    pub ggg_oauth: Mutex<GggOAuthState>,
+    pub last_mode_b_capture_utc: Mutex<Option<String>>,
 }
 
 fn resolve_filter_target(base_dir: &PathBuf) -> PathBuf {
@@ -150,6 +166,10 @@ impl AppState {
             last_bucket_tick: Mutex::new(Instant::now()),
             last_mission: Mutex::new(Some(last_mission)),
             staged_diff: Mutex::new(initial_diff),
+            vault: default_secret_vault(),
+            clerk_auth: Mutex::new(ClerkAuthState::new()),
+            ggg_oauth: Mutex::new(GggOAuthState::new()),
+            last_mode_b_capture_utc: Mutex::new(None),
         })
     }
 
@@ -162,6 +182,11 @@ impl AppState {
             .find(|p| p.id == active_provider_id)
             .map(|p| locality_str(p.locality).to_string())
             .unwrap_or_else(|| db.get_config("llm_mode", "local"));
+        let mode_b_strict = db.get_config("mode_b_strict_hotkey", "true") != "false";
+        let mode_b_hotkey = db.get_config("mode_b_hotkey", "Ctrl+Shift+D");
+        let last_capture = self.last_mode_b_capture_utc.lock().expect("capture lock").clone();
+        let platform = detect_capabilities_with_mode_b(mode_b_strict, &mode_b_hotkey, last_capture);
+        let auth = self.build_auth_overview_locked(&db);
         let last_mission = self.last_mission.lock().expect("mission lock").clone();
         let filter_preview = self.staged_diff.lock().expect("diff lock").clone();
 
@@ -180,7 +205,8 @@ impl AppState {
             signal_audit: db.get_signal_audit(),
             client_events: db.get_client_events(),
             skills: db.get_skills(),
-            platform: detect_capabilities(),
+            platform,
+            auth,
             last_mission,
             filter_preview,
         }
@@ -335,13 +361,18 @@ impl AppState {
     pub fn update_character_profile(&self, budget_exalted: f64, res_chaos: i32) -> Result<CharacterProfile, String> {
         let db = self.db.lock().expect("db lock");
         let profile = db.update_character_profile_patch(budget_exalted, res_chaos)?;
+        self.recompute_mission_for_character_locked(&db, &profile);
+        Ok(profile)
+    }
+
+    fn recompute_mission_for_character_locked(&self, db: &AtlasDb, profile: &CharacterProfile) {
         let market_items = db.get_market_items();
         let restricted_count = market_items
             .iter()
             .filter(|i| i.price.state != crate::models::PriceState::Fresh)
             .count();
         if let Some(m) = self.last_mission.lock().expect("mission lock").as_mut() {
-            m.upgrades = tool_trade2_link_builder(&profile, &market_items, &m.prompt);
+            m.upgrades = tool_trade2_link_builder(profile, &market_items, &m.prompt);
             let in_budget = m
                 .upgrades
                 .iter()
@@ -350,9 +381,10 @@ impl AppState {
                         && u.est_exalted.is_some_and(|v| v <= profile.budget_exalted)
                 })
                 .count();
-            let gap = tool_character_gap_analyzer(&profile);
+            let gap = tool_character_gap_analyzer(profile);
             let mago_text = format!(
-                "[perfil actualizado] {gap} Presupuesto: {:.0} Exalted.",
+                "[perfil actualizado · {}] {gap} Presupuesto: {:.0} Exalted.",
+                profile.source_origin.as_str(),
                 profile.budget_exalted
             );
             let herrero_text = format!(
@@ -369,7 +401,276 @@ impl AppState {
             m.answer_summary = format!("{mago_text} {herrero_text}");
             let _ = db.update_mission_result(m);
         }
-        Ok(profile)
+    }
+
+    pub fn import_pob2_character(&self, raw: &str) -> Result<WorkspaceSnapshot, String> {
+        let xml = decode_pob2_xml(raw)?;
+        {
+            let db = self.db.lock().expect("db lock");
+            let current = db.get_character();
+            let imported = parse_pob2_xml(&xml, current.budget_exalted, current.budget_divine)?;
+            db.save_character_profile(&imported)?;
+            self.recompute_mission_for_character_locked(&db, &imported);
+        }
+        Ok(self.snapshot())
+    }
+
+    pub fn import_clipboard_character(&self, raw: &str) -> Result<WorkspaceSnapshot, String> {
+        {
+            let db = self.db.lock().expect("db lock");
+            let current = db.get_character();
+            let updated = parse_clipboard_item_or_stats(raw, &current)?;
+            db.save_character_profile(&updated)?;
+            self.recompute_mission_for_character_locked(&db, &updated);
+        }
+        Ok(self.snapshot())
+    }
+
+    pub fn sync_client_log_character(&self) -> Result<WorkspaceSnapshot, String> {
+        {
+            let db = self.db.lock().expect("db lock");
+            let events = db.get_client_events();
+            let updated = db.sync_character_from_client_log(&events)?;
+            self.recompute_mission_for_character_locked(&db, &updated);
+        }
+        Ok(self.snapshot())
+    }
+
+    fn build_auth_overview_locked(&self, db: &AtlasDb) -> AuthOverviewSnapshot {
+        let (clerk_user_id, display_name, provider_label, access_expires_at_utc, credit_cache) =
+            db.get_credit_account_cache();
+        let (clerk_login_url, clerk_redirect_uri) =
+            self.clerk_auth.lock().expect("clerk lock").pending_urls();
+        let clerk_authenticated = clerk_user_id.is_some();
+        let gateway_base_url = db.get_config("clerk_gateway_url", "https://auth.openatlas.app");
+
+        let feature_enabled = db.get_config("feature_ggg_oauth", "false") == "true";
+        let ggg_client_id = db.get_config("ggg_oauth_client_id", "");
+        let ggg_contact_email = db.get_config("ggg_oauth_contact_email", "");
+        let raw_scopes = db.get_config(
+            "ggg_oauth_scopes_json",
+            r#"["account:profile","account:leagues","account:characters","account:item_filter"]"#,
+        );
+        let parsed_scopes: Vec<String> = serde_json::from_str(&raw_scopes)
+            .unwrap_or_else(|_| GGG_ALLOWED_SCOPES.iter().map(|s| (*s).to_string()).collect());
+        let user_agent_preview =
+            build_ggg_user_agent(&ggg_client_id, GGG_APP_VERSION, &ggg_contact_email).ok();
+        let ggg_account = {
+            let v = db.get_config("ggg_oauth_account_name", "");
+            if v.is_empty() { None } else { Some(v) }
+        };
+        let ggg_access_exp = {
+            let v = db.get_config("ggg_oauth_access_exp", "");
+            if v.is_empty() { None } else { Some(v) }
+        };
+        let ggg_refresh_exp = {
+            let v = db.get_config("ggg_oauth_refresh_exp", "");
+            if v.is_empty() { None } else { Some(v) }
+        };
+        let (pending_authorize_url, ephemeral_redirect_uri) =
+            self.ggg_oauth.lock().expect("ggg lock").pending_info();
+        let ggg_authenticated = ggg_account.is_some();
+        let status_note = if !feature_enabled {
+            "Desactivado por defecto (feature_ggg_oauth=false). GGG mantiene pausado el registro de nuevas apps OAuth; Open Atlas opera al 100% en Zero-Config.".to_string()
+        } else if ggg_authenticated {
+            "Conectado vía GGG OAuth 2.1 Public Client + PKCE (tokens en bóveda del SO, realm=poe2).".to_string()
+        } else {
+            "Feature flag activo. Requiere client_id público registrado en pathofexile.com/developer/docs (sin client_secret).".to_string()
+        };
+
+        let vault_name = self.vault.backend_name().to_string();
+
+        AuthOverviewSnapshot {
+            poesessid_forbidden: true,
+            zero_config_active: true,
+            clerk: ClerkSessionView {
+                authenticated: clerk_authenticated,
+                clerk_user_id,
+                display_name,
+                provider_label,
+                access_expires_at_utc,
+                vault_backend: vault_name.clone(),
+                gateway_base_url,
+                pending_login_url: clerk_login_url,
+                redirect_uri: clerk_redirect_uri,
+                credit_cache,
+            },
+            ggg_oauth: GggOAuthStatusView {
+                feature_enabled,
+                authenticated: ggg_authenticated,
+                account_name: ggg_account,
+                realm: GGG_REALM.to_string(),
+                scopes: parsed_scopes.clone(),
+                access_expires_at_utc: ggg_access_exp,
+                refresh_expires_at_utc: ggg_refresh_exp,
+                vault_backend: vault_name,
+                pending_authorize_url,
+                ephemeral_redirect_uri,
+                config: GggOAuthConfigView {
+                    client_id: ggg_client_id,
+                    contact_email: ggg_contact_email,
+                    scopes: parsed_scopes,
+                    user_agent_preview,
+                },
+                ggg_disclaimer: GGG_DISCLAIMER.to_string(),
+                status_note,
+            },
+        }
+    }
+
+    pub fn auth_overview(&self) -> AuthOverviewSnapshot {
+        let db = self.db.lock().expect("db lock");
+        self.build_auth_overview_locked(&db)
+    }
+
+    pub fn start_clerk_login(&self, use_loopback_fallback: bool) -> Result<ClerkSessionView, String> {
+        let gateway_url = {
+            let db = self.db.lock().expect("db lock");
+            db.get_config("clerk_gateway_url", "https://auth.openatlas.app")
+        };
+        let fallback_redirect = if use_loopback_fallback {
+            Some("http://127.0.0.1:0/callback")
+        } else {
+            None
+        };
+        {
+            let mut clerk = self.clerk_auth.lock().expect("clerk lock");
+            clerk.start_handoff(&gateway_url, fallback_redirect)?;
+        }
+        Ok(self.auth_overview().clerk)
+    }
+
+    pub fn complete_clerk_callback(&self, code: &str, state: &str) -> Result<WorkspaceSnapshot, String> {
+        let res = {
+            let mut clerk = self.clerk_auth.lock().expect("clerk lock");
+            clerk.complete_callback(code, state, self.vault.as_ref())?
+        };
+        {
+            let db = self.db.lock().expect("db lock");
+            db.upsert_clerk_session_meta(
+                &res.clerk_user_id,
+                &res.display_name,
+                &res.provider_label,
+                &res.access_expires_at_utc,
+                res.balance_credits,
+                &res.tier,
+            )?;
+        }
+        Ok(self.snapshot())
+    }
+
+    pub fn logout_clerk(&self) -> Result<WorkspaceSnapshot, String> {
+        {
+            let mut clerk = self.clerk_auth.lock().expect("clerk lock");
+            clerk.logout(self.vault.as_ref())?;
+        }
+        {
+            let db = self.db.lock().expect("db lock");
+            db.clear_clerk_session_meta()?;
+        }
+        Ok(self.snapshot())
+    }
+
+    pub fn set_billing_mode(&self, mode: &str) -> Result<WorkspaceSnapshot, String> {
+        {
+            let db = self.db.lock().expect("db lock");
+            db.set_billing_mode(mode)?;
+        }
+        Ok(self.snapshot())
+    }
+
+    pub fn set_ggg_oauth_flag(&self, enabled: bool) -> Result<WorkspaceSnapshot, String> {
+        {
+            let db = self.db.lock().expect("db lock");
+            db.set_config("feature_ggg_oauth", if enabled { "true" } else { "false" })?;
+        }
+        Ok(self.snapshot())
+    }
+
+    pub fn update_ggg_oauth_config(
+        &self,
+        client_id: &str,
+        contact_email: &str,
+        scopes: Vec<String>,
+    ) -> Result<WorkspaceSnapshot, String> {
+        let validated_scopes = validate_ggg_scopes(&scopes)?;
+        if !client_id.trim().is_empty() || !contact_email.trim().is_empty() {
+            let _ = build_ggg_user_agent(client_id, GGG_APP_VERSION, contact_email)?;
+        }
+        let scopes_json = serde_json::to_string(&validated_scopes).map_err(|e| e.to_string())?;
+        {
+            let db = self.db.lock().expect("db lock");
+            db.set_config("ggg_oauth_client_id", client_id.trim())?;
+            db.set_config("ggg_oauth_contact_email", contact_email.trim())?;
+            db.set_config("ggg_oauth_scopes_json", &scopes_json)?;
+        }
+        Ok(self.snapshot())
+    }
+
+    pub fn start_ggg_oauth_login(&self) -> Result<GggOAuthStatusView, String> {
+        let (enabled, client_id, contact_email, scopes) = {
+            let db = self.db.lock().expect("db lock");
+            let enabled = db.get_config("feature_ggg_oauth", "false") == "true";
+            let client_id = db.get_config("ggg_oauth_client_id", "");
+            let contact_email = db.get_config("ggg_oauth_contact_email", "");
+            let raw_scopes = db.get_config(
+                "ggg_oauth_scopes_json",
+                r#"["account:profile","account:leagues","account:characters","account:item_filter"]"#,
+            );
+            let scopes: Vec<String> = serde_json::from_str(&raw_scopes)
+                .unwrap_or_else(|_| GGG_ALLOWED_SCOPES.iter().map(|s| (*s).to_string()).collect());
+            (enabled, client_id, contact_email, scopes)
+        };
+        let ephemeral = crate::auth::EphemeralLoopbackCapture::bind()?;
+        let redirect_uri = ephemeral.redirect_uri.clone();
+        drop(ephemeral); // Ephemeral listener is opened only during the active browser wait window.
+        {
+            let mut ggg = self.ggg_oauth.lock().expect("ggg lock");
+            ggg.start_authorization(enabled, &client_id, &contact_email, &scopes, &redirect_uri)?;
+        }
+        Ok(self.auth_overview().ggg_oauth)
+    }
+
+    pub fn logout_ggg_oauth(&self) -> Result<WorkspaceSnapshot, String> {
+        {
+            let mut ggg = self.ggg_oauth.lock().expect("ggg lock");
+            ggg.logout(self.vault.as_ref())?;
+        }
+        {
+            let db = self.db.lock().expect("db lock");
+            db.set_config("ggg_oauth_account_name", "")?;
+            db.set_config("ggg_oauth_access_exp", "")?;
+            db.set_config("ggg_oauth_refresh_exp", "")?;
+        }
+        Ok(self.snapshot())
+    }
+
+    pub fn set_mode_b_strict_hotkey(&self, enabled: bool) -> Result<WorkspaceSnapshot, String> {
+        {
+            let db = self.db.lock().expect("db lock");
+            db.set_config("mode_b_strict_hotkey", if enabled { "true" } else { "false" })?;
+        }
+        Ok(self.snapshot())
+    }
+
+    pub fn trigger_mode_b_capture(
+        &self,
+        manual_hotkey_triggered: bool,
+    ) -> Result<ModeBCaptureAck, String> {
+        let strict = {
+            let db = self.db.lock().expect("db lock");
+            db.get_config("mode_b_strict_hotkey", "true") != "false"
+        };
+        enforce_mode_b_capture_policy(strict, manual_hotkey_triggered)?;
+        let now = Utc::now().to_rfc3339();
+        *self.last_mode_b_capture_utc.lock().expect("capture lock") = Some(now.clone());
+        Ok(ModeBCaptureAck {
+            allowed: true,
+            captured_at_utc: Some(now),
+            strict_hotkey: strict,
+            wgc_ocr_supported: false,
+            message: "1 captura manual autorizada (política GGG 1 acción humana = 1 captura; WGC/OCR real pendiente en Windows).".to_string(),
+        })
     }
 
     pub fn library_facts(&self) -> Vec<LibraryRuleDto> {

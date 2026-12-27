@@ -375,35 +375,57 @@ pub fn tool_market_price_bundle(db: &AtlasDb, query: &str) -> Vec<MarketItem> {
 
 pub fn tool_character_gap_analyzer(c: &CharacterProfile) -> String {
     let mut deficits = Vec::new();
-    for (name, val) in [
+    let mut unobserved = Vec::new();
+    for (name, val_opt) in [
         ("Fuego", c.res_fire),
         ("Frío", c.res_cold),
         ("Rayo", c.res_lightning),
         ("Caos", c.res_chaos),
     ] {
-        if val < 75 {
-            deficits.push(format!("{name} {}% (faltan +{}% para 75%)", val, 75 - val));
+        match val_opt {
+            Some(val) if val < 75 => {
+                deficits.push(format!("{name} {}% (faltan +{}% para 75%)", val, 75 - val));
+            }
+            Some(_) => {}
+            None => unobserved.push(name.to_string()),
         }
     }
-    if c.spirit_used > c.spirit_max {
-        deficits.push(format!("Spirit excedido ({}/{})", c.spirit_used, c.spirit_max));
+    if let (Some(used), Some(max)) = (c.spirit_used, c.spirit_max) {
+        if used > max {
+            deficits.push(format!("Spirit excedido ({used}/{max})"));
+        }
     }
-    if c.life + c.energy_shield < 4500 {
-        deficits.push(format!("EHP combinado bajo ({} vida + {} ES)", c.life, c.energy_shield));
+    match (c.life, c.energy_shield) {
+        (Some(life), Some(es)) if life + es < 4500 => {
+            deficits.push(format!("EHP combinado bajo ({life} vida + {es} ES)"));
+        }
+        (None, None) => unobserved.push("Vida/ES".to_string()),
+        _ => {}
     }
+    let lvl_label = c
+        .level
+        .map(|l| format!("lvl {l}"))
+        .unwrap_or_else(|| "lvl SIN_DATOS".to_string());
+    let origin = c.source_origin.as_str();
+    let unobserved_note = if unobserved.is_empty() {
+        String::new()
+    } else {
+        format!(" Sin observar (NULL): {}.", unobserved.join(", "))
+    };
     if deficits.is_empty() {
         format!(
-            "{} ({}, lvl {}) cumple caps elementales/caos y reservas de Spirit en {}.",
-            c.name, c.ascendancy, c.level, c.area_tier
+            "{} ({}, {}, origen: {origin}) cumple caps elementales/caos observados y reservas de Spirit en {}.{}",
+            c.name, c.ascendancy, lvl_label, c.area_tier, unobserved_note
         )
     } else {
         format!(
-            "{} ({}, lvl {}) en {}: déficits en {}.",
+            "{} ({}, {}, origen: {origin}) en {}: déficits en {}.{}",
             c.name,
             c.ascendancy,
-            c.level,
+            lvl_label,
             c.area_tier,
-            deficits.join("; ")
+            deficits.join("; "),
+            unobserved_note
         )
     }
 }
@@ -458,30 +480,46 @@ pub fn tool_trade2_link_builder(
                         }
                     }
                     "amethyst_ring_t11" => {
-                        if char_profile.res_chaos >= 75 {
-                            if over_budget {
-                                format!(
-                                    "Excede presupuesto ({:.1} Ex > {:.0} Ex disponibles). Caos ya está en tope ({}%).",
-                                    est, char_profile.budget_exalted, char_profile.res_chaos
-                                )
-                            } else {
-                                format!(
-                                    "Caos ya está en tope ({}%). Solo evaluar si buscas más IIR o resistencias elementales.",
-                                    char_profile.res_chaos
-                                )
+                        match char_profile.res_chaos {
+                            Some(chaos) if chaos >= 75 => {
+                                if over_budget {
+                                    format!(
+                                        "Excede presupuesto ({:.1} Ex > {:.0} Ex disponibles). Caos ya está en tope ({}%).",
+                                        est, char_profile.budget_exalted, chaos
+                                    )
+                                } else {
+                                    format!(
+                                        "Caos ya está en tope ({}%). Solo evaluar si buscas más IIR o resistencias elementales.",
+                                        chaos
+                                    )
+                                }
                             }
-                        } else {
-                            let target_chaos = (char_profile.res_chaos + 38).min(75);
-                            if over_budget {
-                                format!(
-                                    "Excede presupuesto ({:.1} Ex > {:.0} Ex disponibles). Subiría Caos de {}% a {}%.",
-                                    est, char_profile.budget_exalted, char_profile.res_chaos, target_chaos
-                                )
-                            } else {
-                                format!(
-                                    "Cierra resistencia de Caos ({}% → {}%) dentro de {:.0} Exalted disponibles.",
-                                    char_profile.res_chaos, target_chaos, char_profile.budget_exalted
-                                )
+                            Some(chaos) => {
+                                let target_chaos = (chaos + 38).min(75);
+                                if over_budget {
+                                    format!(
+                                        "Excede presupuesto ({:.1} Ex > {:.0} Ex disponibles). Subiría Caos de {}% a {}%.",
+                                        est, char_profile.budget_exalted, chaos, target_chaos
+                                    )
+                                } else {
+                                    format!(
+                                        "Cierra resistencia de Caos ({}% → {}%) dentro de {:.0} Exalted disponibles.",
+                                        chaos, target_chaos, char_profile.budget_exalted
+                                    )
+                                }
+                            }
+                            None => {
+                                if over_budget {
+                                    format!(
+                                        "Excede presupuesto ({:.1} Ex > {:.0} Ex disponibles). Resistencia de Caos SIN_DATOS (importa PoB2 o perfil).",
+                                        est, char_profile.budget_exalted
+                                    )
+                                } else {
+                                    format!(
+                                        "Opción recomendada para Caos (actualmente SIN_DATOS; no se asume 0%) dentro de {:.0} Exalted.",
+                                        char_profile.budget_exalted
+                                    )
+                                }
                             }
                         }
                     }
@@ -582,6 +620,9 @@ fn mentions_zero_price(lower: &str) -> bool {
 
 pub fn audit_text_output(text: &str, restricted_item_names: &[String], label: &str) -> Result<(), String> {
     let lower = text.to_lowercase();
+    if lower.contains("poesessid") {
+        return Err("VETO (Seguridad GGG): Prohibido solicitar, leer o almacenar POESESSID.".to_string());
+    }
     for item in restricted_item_names {
         let short = item.split('(').next().unwrap_or(item).trim().to_lowercase();
         if !short.is_empty() && lower.contains(&short) && mentions_zero_price(&lower) {
@@ -958,9 +999,13 @@ pub fn run_guild_mission_with_inputs(
 
     // 6. El Escriba — Compact & persist in El Consejo / SQLite (count includes this step!)
     let total_steps = steps.len() + 1;
+    let chaos_note = char_profile
+        .res_chaos
+        .map(|v| format!("{v}%"))
+        .unwrap_or_else(|| "SIN_DATOS".to_string());
     let memory_note = format!(
-        "Misión '{intent}' ({clean_prompt}) -> {:?} (vetos {retries}/{MAX_GUARDIAN_RETRIES}, Caos {}%).",
-        final_state, char_profile.res_chaos
+        "Misión '{intent}' ({clean_prompt}) -> {:?} (vetos {retries}/{MAX_GUARDIAN_RETRIES}, Caos {chaos_note}).",
+        final_state
     );
     steps.push(CouncilStep {
         step_index: step_idx,

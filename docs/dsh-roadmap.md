@@ -3,6 +3,7 @@
 Saved for upcoming iterations after the current 100x baseline run.
 
 ## Architecture Baseline (Updated)
+- **Decoupled Identity (Clerk), Zero-Config PoE 2, & Optional GGG OAuth 2.1:** Open Atlas ships 100% Zero-Config for PoE 2 (PoB2 Base64+zlib/XML + clipboard importer with `source_origin` and `NULL != 0` stats, passive `Client.txt`, `.filter`/`.bak`, public market feeds). `POESESSID` is strictly forbidden. Optional Clerk Desktop Auth Handoff (for Cloud Credits) and `feature_ggg_oauth` (GGG OAuth 2.1 Public Client + PKCE + ephemeral `127.0.0.1` 60s socket) persist tokens exclusively in the OS credential vault (`src-tauri/src/vault.rs`), never in SQLite. See [oauth-clerk-architecture.md](oauth-clerk-architecture.md).
 - **Multi-Provider BYOK + Local AI Routing (no binary `local/nube` toggle or Cloud Credits proxy):** Users configure any local (`Ollama`, `LM Studio`) or remote (`OpenAI`, `Anthropic`, `OpenRouter`, `Groq`, `Custom`) provider directly in `#view-config`, with masked API keys in `AiProviderView`, live endpoint probing/model discovery, and unified model selection (`#activeModelSelect`) in the composer. Future `dsh` / Strands agent stages route directly through `resolve_active_provider()` instead of a bespoke Cloud Gateway.
 
 ## P0 (Core & Protocol & HITL)

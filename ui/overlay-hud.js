@@ -1,10 +1,16 @@
 import { atlasBridge } from "./bridge.js";
 
 const strip = document.getElementById("hudPills");
+const modeLabel = document.getElementById("hudModeLabel");
 
 async function hydrateHud() {
   try {
     const snap = await atlasBridge.getSnapshot();
+    if (modeLabel && snap.platform) {
+      modeLabel.textContent = snap.platform.mode_b_strict_hotkey
+        ? `Modo B · Hotkey ${snap.platform.mode_b_hotkey} (1 acción = 1 captura · stub Windows)`
+        : "Modo B · Flexible (no apto para revisión OAuth GGG · stub Windows)";
+    }
     const div = snap.market_items.find((m) => m.id === "divine_orb");
     const nul = snap.market_items.find((m) => m.price.state === "NULL");
     const items = [];

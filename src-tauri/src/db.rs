@@ -3,6 +3,7 @@ use std::path::Path;
 use chrono::Utc;
 use rusqlite::{params, Connection};
 
+use crate::auth::assert_no_poesessid;
 use crate::ingest::{
     normalize_triple_price, parse_client_log_lines, read_client_log_tail, LiveEconomyRates,
     TokenBucket,
@@ -10,9 +11,9 @@ use crate::ingest::{
 use crate::knowledge::validate_skill_manifest;
 use crate::models::{
     AiProviderRecord, AiProviderUpsert, AiProviderView, ArbitrageRoute, BreakerState,
-    CharacterProfile, CharacterSlot, ClientLogEvent, CurrencyRates, GuildMissionResult,
-    MarketItem, PriceState, ProviderApiFormat, ProviderLocality, SignalAuditEntry,
-    SignalAuditSummary, SkillEntry, SourceHealth, TimeMachinePoint, TriplePrice,
+    CharacterProfile, CharacterSlot, CharacterSourceOrigin, ClientLogEvent, CreditAccountCache,
+    CurrencyRates, GuildMissionResult, MarketItem, PriceState, ProviderApiFormat, ProviderLocality,
+    SignalAuditEntry, SignalAuditSummary, SkillEntry, SourceHealth, TimeMachinePoint, TriplePrice,
 };
 
 pub struct AtlasDb {
@@ -141,7 +142,19 @@ impl AtlasDb {
                 CREATE TABLE IF NOT EXISTS character_profile (
                     id TEXT PRIMARY KEY,
                     league_id TEXT NOT NULL,
+                    source_origin TEXT NOT NULL DEFAULT 'seed',
                     payload_json TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS credit_account_cache (
+                    id TEXT PRIMARY KEY,
+                    clerk_user_id TEXT,
+                    display_name TEXT,
+                    provider_label TEXT,
+                    access_expires_at_utc TEXT,
+                    balance_credits INTEGER,
+                    tier TEXT NOT NULL DEFAULT 'local_free',
+                    billing_mode TEXT NOT NULL DEFAULT 'local',
+                    last_synced_utc TEXT
                 );
                 CREATE TABLE IF NOT EXISTS skill_registry (
                     id TEXT PRIMARY KEY,
@@ -190,7 +203,29 @@ impl AtlasDb {
                 );
                 ",
             )
-            .map_err(|e| format!("schema init error: {e}"))
+            .map_err(|e| format!("schema init error: {e}"))?;
+        // Safe migration for pre-existing SQLite files without `source_origin`.
+        let _ = self.conn.execute(
+            "ALTER TABLE character_profile ADD COLUMN source_origin TEXT NOT NULL DEFAULT 'seed'",
+            [],
+        );
+        // Ensure zero-config / security defaults exist even on upgraded databases.
+        for (k, v) in [
+            ("feature_ggg_oauth", "false"),
+            ("mode_b_strict_hotkey", "true"),
+            ("mode_b_hotkey", "Ctrl+Shift+D"),
+            ("clerk_gateway_url", "https://auth.openatlas.app"),
+        ] {
+            let _ = self.conn.execute(
+                "INSERT OR IGNORE INTO user_config (key, value) VALUES (?1, ?2)",
+                params![k, v],
+            );
+        }
+        let _ = self.conn.execute(
+            "INSERT OR IGNORE INTO credit_account_cache (id, tier, billing_mode) VALUES ('active', 'local_free', 'local')",
+            [],
+        );
+        Ok(())
     }
 
     fn seed_if_empty(&self) -> Result<(), String> {
@@ -465,19 +500,23 @@ impl AtlasDb {
             name: "Vespera_Lich".to_string(),
             class_name: "Witch".to_string(),
             ascendancy: "Lich".to_string(),
-            level: 84,
+            level: Some(84),
             league: "Conquerors of Wraeclast".to_string(),
             area_tier: "Waystone T11 (Area Level 75)".to_string(),
-            life: 1640,
-            energy_shield: 3820,
-            spirit_used: 150,
-            spirit_max: 165,
-            res_fire: 76,
-            res_cold: 75,
-            res_lightning: 78,
-            res_chaos: -12,
+            life: Some(1640),
+            energy_shield: Some(3820),
+            spirit_used: Some(150),
+            spirit_max: Some(165),
+            res_fire: Some(76),
+            res_cold: Some(75),
+            res_lightning: Some(78),
+            res_chaos: Some(-12),
             budget_exalted: 42.0,
             budget_divine: 1.0,
+            source_origin: CharacterSourceOrigin::Seed,
+            gems: vec![],
+            passive_nodes_count: None,
+            updated_at_utc: Some(now.clone()),
             slots: vec![
                 CharacterSlot {
                     slot: "Weapon".into(),
@@ -565,13 +604,7 @@ impl AtlasDb {
                 },
             ],
         };
-        let char_json = serde_json::to_string(&profile).map_err(|e| e.to_string())?;
-        self.conn
-            .execute(
-                "INSERT INTO character_profile (id, league_id, payload_json) VALUES ('active_char', 'conquerors_1_0', ?1)",
-                params![char_json],
-            )
-            .map_err(|e| e.to_string())?;
+        self.save_character_profile(&profile)?;
 
         // Seed SkillRegistry playbooks with validated SHA-256 pinning
         let skills = vec![
@@ -673,6 +706,8 @@ impl AtlasDb {
     }
 
     pub fn set_config(&self, key: &str, value: &str) -> Result<(), String> {
+        assert_no_poesessid(key, "user_config key")?;
+        assert_no_poesessid(value, "user_config value")?;
         self.conn
             .execute(
                 "INSERT INTO user_config (key, value) VALUES (?1, ?2)
@@ -774,7 +809,12 @@ impl AtlasDb {
         if name.is_empty() {
             return Err("El nombre del proveedor es obligatorio.".to_string());
         }
+        assert_no_poesessid(&name, "AI provider name")?;
         let base_url = input.base_url.trim().trim_end_matches('/').to_string();
+        assert_no_poesessid(&base_url, "AI provider base_url")?;
+        if let Some(k) = input.api_key.as_deref() {
+            assert_no_poesessid(k, "AI provider api_key")?;
+        }
         if !(base_url.starts_with("http://") || base_url.starts_with("https://")) {
             return Err("La URL base debe empezar con http:// o https://.".to_string());
         }
@@ -942,34 +982,206 @@ impl AtlasDb {
             })
     }
 
+    pub fn save_character_profile(&self, profile: &CharacterProfile) -> Result<(), String> {
+        let json = serde_json::to_string(profile).map_err(|e| e.to_string())?;
+        assert_no_poesessid(&json, "character_profile")?;
+        self.conn
+            .execute(
+                "INSERT INTO character_profile (id, league_id, source_origin, payload_json)
+                 VALUES ('active_char', 'conquerors_1_0', ?1, ?2)
+                 ON CONFLICT(id) DO UPDATE SET
+                    league_id = excluded.league_id,
+                    source_origin = excluded.source_origin,
+                    payload_json = excluded.payload_json",
+                params![profile.source_origin.as_str(), json],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
     pub fn get_character(&self) -> CharacterProfile {
-        let json: String = self
+        let row: Option<(String, String)> = self
             .conn
             .query_row(
-                "SELECT payload_json FROM character_profile WHERE id = 'active_char'",
+                "SELECT source_origin, payload_json FROM character_profile WHERE id = 'active_char'",
                 [],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
-            .unwrap_or_default();
-        serde_json::from_str(&json).unwrap_or(CharacterProfile {
+            .ok();
+        if let Some((origin_col, json)) = row {
+            if let Ok(mut profile) = serde_json::from_str::<CharacterProfile>(&json) {
+                profile.source_origin = CharacterSourceOrigin::from_db_str(
+                    if origin_col.trim().is_empty() {
+                        profile.source_origin.as_str()
+                    } else {
+                        &origin_col
+                    },
+                );
+                return profile;
+            }
+        }
+        CharacterProfile {
             name: "Vespera_Lich".into(),
             class_name: "Witch".into(),
             ascendancy: "Lich".into(),
-            level: 84,
+            level: Some(84),
             league: "Conquerors of Wraeclast".into(),
             area_tier: "Waystone T11".into(),
-            life: 1640,
-            energy_shield: 3820,
-            spirit_used: 150,
-            spirit_max: 165,
-            res_fire: 76,
-            res_cold: 75,
-            res_lightning: 78,
-            res_chaos: -12,
+            life: Some(1640),
+            energy_shield: Some(3820),
+            spirit_used: Some(150),
+            spirit_max: Some(165),
+            res_fire: Some(76),
+            res_cold: Some(75),
+            res_lightning: Some(78),
+            res_chaos: Some(-12),
             budget_exalted: 42.0,
             budget_divine: 1.0,
             slots: vec![],
-        })
+            source_origin: CharacterSourceOrigin::Seed,
+            gems: vec![],
+            passive_nodes_count: None,
+            updated_at_utc: None,
+        }
+    }
+
+    pub fn sync_character_from_client_log(
+        &self,
+        events: &[ClientLogEvent],
+    ) -> Result<CharacterProfile, String> {
+        let mut profile = self.get_character();
+        let mut changed = false;
+        if let Some(last_zone) = events.iter().rev().find(|e| e.kind == "zone_enter") {
+            if !last_zone.zone.trim().is_empty() {
+                profile.area_tier = last_zone.zone.clone();
+                changed = true;
+            }
+        }
+        if let Some(last_lvl) = events.iter().rev().find(|e| e.kind == "level_up") {
+            if let Some(pos) = last_lvl.detail.rfind("level ") {
+                let digits: String = last_lvl.detail[pos + 6..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect();
+                if let Ok(lvl) = digits.parse::<u16>() {
+                    if lvl >= 1 {
+                        profile.level = Some(lvl);
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if changed {
+            profile.source_origin = CharacterSourceOrigin::ClientLog;
+            profile.updated_at_utc = Some(Utc::now().to_rfc3339());
+            self.save_character_profile(&profile)?;
+        }
+        Ok(profile)
+    }
+
+    /// Reads non-secret Clerk session metadata + cached credit balance (ZERO tokens in SQLite).
+    pub fn get_credit_account_cache(
+        &self,
+    ) -> (
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        CreditAccountCache,
+    ) {
+        self.conn
+            .query_row(
+                "SELECT clerk_user_id, display_name, provider_label, access_expires_at_utc,
+                        balance_credits, tier, billing_mode, last_synced_utc
+                 FROM credit_account_cache WHERE id = 'active'",
+                [],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        CreditAccountCache {
+                            balance_credits: r.get(4)?,
+                            tier: r.get(5)?,
+                            billing_mode: r.get(6)?,
+                            last_synced_utc: r.get(7)?,
+                        },
+                    ))
+                },
+            )
+            .unwrap_or_else(|_| {
+                (
+                    None,
+                    None,
+                    None,
+                    None,
+                    CreditAccountCache {
+                        balance_credits: None,
+                        tier: "local_free".into(),
+                        billing_mode: "local".into(),
+                        last_synced_utc: None,
+                    },
+                )
+            })
+    }
+
+    pub fn upsert_clerk_session_meta(
+        &self,
+        clerk_user_id: &str,
+        display_name: &str,
+        provider_label: &str,
+        access_expires_at_utc: &str,
+        balance_credits: Option<i64>,
+        tier: &str,
+    ) -> Result<(), String> {
+        assert_no_poesessid(clerk_user_id, "clerk_user_id")?;
+        let now = Utc::now().to_rfc3339();
+        self.conn
+            .execute(
+                "INSERT INTO credit_account_cache
+                 (id, clerk_user_id, display_name, provider_label, access_expires_at_utc, balance_credits, tier, billing_mode, last_synced_utc)
+                 VALUES ('active', ?1, ?2, ?3, ?4, ?5, ?6, COALESCE((SELECT billing_mode FROM credit_account_cache WHERE id = 'active'), 'local'), ?7)
+                 ON CONFLICT(id) DO UPDATE SET
+                    clerk_user_id = excluded.clerk_user_id,
+                    display_name = excluded.display_name,
+                    provider_label = excluded.provider_label,
+                    access_expires_at_utc = excluded.access_expires_at_utc,
+                    balance_credits = excluded.balance_credits,
+                    tier = excluded.tier,
+                    last_synced_utc = excluded.last_synced_utc",
+                params![clerk_user_id, display_name, provider_label, access_expires_at_utc, balance_credits, tier, now],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn clear_clerk_session_meta(&self) -> Result<(), String> {
+        self.conn
+            .execute(
+                "UPDATE credit_account_cache
+                 SET clerk_user_id = NULL, display_name = NULL, provider_label = NULL,
+                     access_expires_at_utc = NULL, balance_credits = NULL, tier = 'local_free',
+                     billing_mode = 'local', last_synced_utc = NULL
+                 WHERE id = 'active'",
+                [],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn set_billing_mode(&self, mode: &str) -> Result<(), String> {
+        let clean = match mode.trim().to_ascii_lowercase().as_str() {
+            "cloud_credits" | "credits" => "cloud_credits",
+            _ => "local",
+        };
+        self.conn
+            .execute(
+                "UPDATE credit_account_cache SET billing_mode = ?1 WHERE id = 'active'",
+                params![clean],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     pub fn get_market_items(&self) -> Vec<MarketItem> {
@@ -1220,14 +1432,9 @@ impl AtlasDb {
         }
         let mut profile = self.get_character();
         profile.budget_exalted = budget_exalted;
-        profile.res_chaos = res_chaos as i16;
-        let json = serde_json::to_string(&profile).map_err(|e| e.to_string())?;
-        self.conn
-            .execute(
-                "INSERT OR REPLACE INTO character_profile (id, league_id, payload_json) VALUES ('active_char', 'conquerors_1_0', ?1)",
-                params![json],
-            )
-            .map_err(|e| e.to_string())?;
+        profile.res_chaos = Some(res_chaos as i16);
+        profile.updated_at_utc = Some(Utc::now().to_rfc3339());
+        self.save_character_profile(&profile)?;
         Ok(profile)
     }
 

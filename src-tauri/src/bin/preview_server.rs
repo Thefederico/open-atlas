@@ -34,6 +34,45 @@ struct CharacterPatchPayload {
     res_chaos: i32,
 }
 
+#[derive(Deserialize)]
+struct RawTextPayload {
+    raw: String,
+}
+
+#[derive(Deserialize)]
+struct ClerkStartPayload {
+    #[serde(default)]
+    use_loopback_fallback: bool,
+}
+
+#[derive(Deserialize)]
+struct ClerkCallbackPayload {
+    code: String,
+    state: String,
+}
+
+#[derive(Deserialize)]
+struct BillingModePayload {
+    mode: String,
+}
+
+#[derive(Deserialize)]
+struct FlagPayload {
+    enabled: bool,
+}
+
+#[derive(Deserialize)]
+struct GggConfigPayload {
+    client_id: String,
+    contact_email: String,
+    scopes: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct ModeBCapturePayload {
+    manual_hotkey_triggered: bool,
+}
+
 fn content_type(path: &Path) -> &'static str {
     match path.extension().and_then(|e| e.to_str()).unwrap_or("") {
         "html" => "text/html; charset=utf-8",
@@ -288,6 +327,238 @@ fn handle_request(mut req: Request, state: &AppState, canon_root: &Path, port: &
                     match state.update_character_profile(p.budget_exalted, p.res_chaos) {
                         Ok(profile) => {
                             let _ = req.respond(json_response(200, serde_json::to_string(&profile).unwrap()));
+                        }
+                        Err(e) => {
+                            let _ = req.respond(json_error(400, &e));
+                        }
+                    }
+                } else {
+                    let _ = req.respond(json_error(400, "invalid payload"));
+                }
+            }
+            (&Method::Post, "/api/character/import-pob2") => {
+                let buf = match read_bounded_body(&mut req) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, e));
+                        return;
+                    }
+                };
+                if let Ok(p) = serde_json::from_str::<RawTextPayload>(&buf) {
+                    match state.import_pob2_character(&p.raw) {
+                        Ok(snap) => {
+                            let _ = req.respond(json_response(200, serde_json::to_string(&snap).unwrap()));
+                        }
+                        Err(e) => {
+                            let _ = req.respond(json_error(400, &e));
+                        }
+                    }
+                } else {
+                    let _ = req.respond(json_error(400, "invalid payload"));
+                }
+            }
+            (&Method::Post, "/api/character/import-clipboard") => {
+                let buf = match read_bounded_body(&mut req) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, e));
+                        return;
+                    }
+                };
+                if let Ok(p) = serde_json::from_str::<RawTextPayload>(&buf) {
+                    match state.import_clipboard_character(&p.raw) {
+                        Ok(snap) => {
+                            let _ = req.respond(json_response(200, serde_json::to_string(&snap).unwrap()));
+                        }
+                        Err(e) => {
+                            let _ = req.respond(json_error(400, &e));
+                        }
+                    }
+                } else {
+                    let _ = req.respond(json_error(400, "invalid payload"));
+                }
+            }
+            (&Method::Post, "/api/character/sync-client-log") => {
+                match state.sync_client_log_character() {
+                    Ok(snap) => {
+                        let _ = req.respond(json_response(200, serde_json::to_string(&snap).unwrap()));
+                    }
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, &e));
+                    }
+                }
+            }
+            (&Method::Get, "/api/auth/status") => {
+                let auth = state.auth_overview();
+                let _ = req.respond(json_response(200, serde_json::to_string(&auth).unwrap()));
+            }
+            (&Method::Post, "/api/auth/clerk/start") => {
+                let buf = match read_bounded_body(&mut req) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, e));
+                        return;
+                    }
+                };
+                let use_fallback = serde_json::from_str::<ClerkStartPayload>(&buf)
+                    .map(|p| p.use_loopback_fallback)
+                    .unwrap_or(false);
+                match state.start_clerk_login(use_fallback) {
+                    Ok(view) => {
+                        let _ = req.respond(json_response(200, serde_json::to_string(&view).unwrap()));
+                    }
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, &e));
+                    }
+                }
+            }
+            (&Method::Post, "/api/auth/clerk/callback") => {
+                let buf = match read_bounded_body(&mut req) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, e));
+                        return;
+                    }
+                };
+                if let Ok(p) = serde_json::from_str::<ClerkCallbackPayload>(&buf) {
+                    match state.complete_clerk_callback(&p.code, &p.state) {
+                        Ok(snap) => {
+                            let _ = req.respond(json_response(200, serde_json::to_string(&snap).unwrap()));
+                        }
+                        Err(e) => {
+                            let _ = req.respond(json_error(400, &e));
+                        }
+                    }
+                } else {
+                    let _ = req.respond(json_error(400, "invalid payload"));
+                }
+            }
+            (&Method::Post, "/api/auth/clerk/logout") => {
+                match state.logout_clerk() {
+                    Ok(snap) => {
+                        let _ = req.respond(json_response(200, serde_json::to_string(&snap).unwrap()));
+                    }
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, &e));
+                    }
+                }
+            }
+            (&Method::Post, "/api/auth/billing-mode") => {
+                let buf = match read_bounded_body(&mut req) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, e));
+                        return;
+                    }
+                };
+                if let Ok(p) = serde_json::from_str::<BillingModePayload>(&buf) {
+                    match state.set_billing_mode(&p.mode) {
+                        Ok(snap) => {
+                            let _ = req.respond(json_response(200, serde_json::to_string(&snap).unwrap()));
+                        }
+                        Err(e) => {
+                            let _ = req.respond(json_error(400, &e));
+                        }
+                    }
+                } else {
+                    let _ = req.respond(json_error(400, "invalid payload"));
+                }
+            }
+            (&Method::Post, "/api/auth/ggg/flag") => {
+                let buf = match read_bounded_body(&mut req) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, e));
+                        return;
+                    }
+                };
+                if let Ok(p) = serde_json::from_str::<FlagPayload>(&buf) {
+                    match state.set_ggg_oauth_flag(p.enabled) {
+                        Ok(snap) => {
+                            let _ = req.respond(json_response(200, serde_json::to_string(&snap).unwrap()));
+                        }
+                        Err(e) => {
+                            let _ = req.respond(json_error(400, &e));
+                        }
+                    }
+                } else {
+                    let _ = req.respond(json_error(400, "invalid payload"));
+                }
+            }
+            (&Method::Post, "/api/auth/ggg/config") => {
+                let buf = match read_bounded_body(&mut req) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, e));
+                        return;
+                    }
+                };
+                if let Ok(p) = serde_json::from_str::<GggConfigPayload>(&buf) {
+                    match state.update_ggg_oauth_config(&p.client_id, &p.contact_email, p.scopes) {
+                        Ok(snap) => {
+                            let _ = req.respond(json_response(200, serde_json::to_string(&snap).unwrap()));
+                        }
+                        Err(e) => {
+                            let _ = req.respond(json_error(400, &e));
+                        }
+                    }
+                } else {
+                    let _ = req.respond(json_error(400, "invalid payload"));
+                }
+            }
+            (&Method::Post, "/api/auth/ggg/start") => {
+                match state.start_ggg_oauth_login() {
+                    Ok(view) => {
+                        let _ = req.respond(json_response(200, serde_json::to_string(&view).unwrap()));
+                    }
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, &e));
+                    }
+                }
+            }
+            (&Method::Post, "/api/auth/ggg/logout") => {
+                match state.logout_ggg_oauth() {
+                    Ok(snap) => {
+                        let _ = req.respond(json_response(200, serde_json::to_string(&snap).unwrap()));
+                    }
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, &e));
+                    }
+                }
+            }
+            (&Method::Post, "/api/overlay/mode-b-strict") => {
+                let buf = match read_bounded_body(&mut req) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, e));
+                        return;
+                    }
+                };
+                if let Ok(p) = serde_json::from_str::<FlagPayload>(&buf) {
+                    match state.set_mode_b_strict_hotkey(p.enabled) {
+                        Ok(snap) => {
+                            let _ = req.respond(json_response(200, serde_json::to_string(&snap).unwrap()));
+                        }
+                        Err(e) => {
+                            let _ = req.respond(json_error(400, &e));
+                        }
+                    }
+                } else {
+                    let _ = req.respond(json_error(400, "invalid payload"));
+                }
+            }
+            (&Method::Post, "/api/overlay/mode-b-capture") => {
+                let buf = match read_bounded_body(&mut req) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, e));
+                        return;
+                    }
+                };
+                if let Ok(p) = serde_json::from_str::<ModeBCapturePayload>(&buf) {
+                    match state.trigger_mode_b_capture(p.manual_hotkey_triggered) {
+                        Ok(ack) => {
+                            let _ = req.respond(json_response(200, serde_json::to_string(&ack).unwrap()));
                         }
                         Err(e) => {
                             let _ = req.respond(json_error(400, &e));

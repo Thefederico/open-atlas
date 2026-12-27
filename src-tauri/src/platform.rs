@@ -6,15 +6,46 @@ use chrono::Utc;
 use crate::models::{DiffLine, FilterDiff, FilterStageState, PlatformCapabilities};
 
 pub fn detect_capabilities() -> PlatformCapabilities {
+    detect_capabilities_with_mode_b(true, "Ctrl+Shift+D", None)
+}
+
+pub fn detect_capabilities_with_mode_b(
+    mode_b_strict_hotkey: bool,
+    mode_b_hotkey: &str,
+    last_mode_b_capture_utc: Option<String>,
+) -> PlatformCapabilities {
     // Win32 WS_EX_NOACTIVATE / WS_EX_TRANSPARENT and WGC+OCR are staged as Windows-target
     // stubs until verified on Windows hardware (next ask: Windows CI + hardware verification).
+    let capture_rule = if mode_b_strict_hotkey {
+        format!("Estricto GGG: 1 pulsación manual de {mode_b_hotkey} = 1 captura WGC/OCR (sin polling continuo)")
+    } else {
+        "Modo flexible (desactivado para revisión OAuth de GGG; activa hotkey estricto antes de solicitar client_id)".to_string()
+    };
     PlatformCapabilities {
         os: std::env::consts::OS.to_string(),
         win32_noactivate_supported: false,
         wgc_ocr_supported: false,
         mode_a_rule: "1 manual keypress = 1 read (preview/desktop window; Win32 NOACTIVATE pending Windows test)".to_string(),
-        ggg_tos_note: "Compliant: passive Client.txt reader + staging .filter/.bak active; WGC/OCR not yet implemented".to_string(),
+        ggg_tos_note: "Compliant: Zero-Config (PoB2 + Client.txt + .filter/.bak); POESESSID strictly forbidden; WGC/OCR pending Windows test".to_string(),
+        mode_b_strict_hotkey,
+        mode_b_hotkey: mode_b_hotkey.to_string(),
+        mode_b_capture_rule: capture_rule,
+        last_mode_b_capture_utc,
     }
+}
+
+/// Enforces GGG Developer Docs rule: screen/clipboard capture is only allowed once per manual keypress.
+pub fn enforce_mode_b_capture_policy(
+    strict_hotkey: bool,
+    manual_hotkey_triggered: bool,
+) -> Result<(), String> {
+    if strict_hotkey && !manual_hotkey_triggered {
+        return Err(
+            "Política GGG (Modo B estricto): captura rechazada porque no provino de una pulsación manual de tecla (1 acción humana = 1 captura)."
+                .to_string(),
+        );
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]

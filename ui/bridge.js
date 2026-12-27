@@ -86,6 +86,72 @@ export const atlasBridge = {
       res_chaos: resChaos,
     });
   },
+  async importPob2(raw) {
+    if (isTauri()) return tauriInvoke("import_pob2_character_cmd", { raw });
+    return httpJson("/api/character/import-pob2", "POST", { raw });
+  },
+  async importClipboard(raw) {
+    if (isTauri()) return tauriInvoke("import_clipboard_character_cmd", { raw });
+    return httpJson("/api/character/import-clipboard", "POST", { raw });
+  },
+  async syncClientLogCharacter() {
+    if (isTauri()) return tauriInvoke("sync_client_log_character_cmd");
+    return httpJson("/api/character/sync-client-log", "POST", {});
+  },
+  async getAuthStatus() {
+    if (isTauri()) return tauriInvoke("get_auth_status_cmd");
+    return httpJson("/api/auth/status");
+  },
+  async startClerkLogin(useLoopbackFallback = false) {
+    if (isTauri()) return tauriInvoke("start_clerk_login_cmd", { useLoopbackFallback });
+    return httpJson("/api/auth/clerk/start", "POST", {
+      use_loopback_fallback: useLoopbackFallback,
+    });
+  },
+  async completeClerkCallback(code, stateParam) {
+    if (isTauri()) return tauriInvoke("complete_clerk_callback_cmd", { code, stateParam });
+    return httpJson("/api/auth/clerk/callback", "POST", { code, state: stateParam });
+  },
+  async logoutClerk() {
+    if (isTauri()) return tauriInvoke("logout_clerk_cmd");
+    return httpJson("/api/auth/clerk/logout", "POST", {});
+  },
+  async setBillingMode(mode) {
+    if (isTauri()) return tauriInvoke("set_billing_mode_cmd", { mode });
+    return httpJson("/api/auth/billing-mode", "POST", { mode });
+  },
+  async setGggOAuthFlag(enabled) {
+    if (isTauri()) return tauriInvoke("set_ggg_oauth_flag_cmd", { enabled });
+    return httpJson("/api/auth/ggg/flag", "POST", { enabled });
+  },
+  async updateGggOAuthConfig(clientId, contactEmail, scopes) {
+    if (isTauri()) {
+      return tauriInvoke("update_ggg_oauth_config_cmd", { clientId, contactEmail, scopes });
+    }
+    return httpJson("/api/auth/ggg/config", "POST", {
+      client_id: clientId,
+      contact_email: contactEmail,
+      scopes,
+    });
+  },
+  async startGggOAuthLogin() {
+    if (isTauri()) return tauriInvoke("start_ggg_oauth_login_cmd");
+    return httpJson("/api/auth/ggg/start", "POST", {});
+  },
+  async logoutGggOAuth() {
+    if (isTauri()) return tauriInvoke("logout_ggg_oauth_cmd");
+    return httpJson("/api/auth/ggg/logout", "POST", {});
+  },
+  async setModeBStrictHotkey(enabled) {
+    if (isTauri()) return tauriInvoke("set_mode_b_strict_hotkey_cmd", { enabled });
+    return httpJson("/api/overlay/mode-b-strict", "POST", { enabled });
+  },
+  async triggerModeBCapture(manualHotkeyTriggered) {
+    if (isTauri()) return tauriInvoke("trigger_mode_b_capture_cmd", { manualHotkeyTriggered });
+    return httpJson("/api/overlay/mode-b-capture", "POST", {
+      manual_hotkey_triggered: manualHotkeyTriggered,
+    });
+  },
   async toggleWindow(label, visible) {
     if (isTauri()) return tauriInvoke("toggle_window", { label, visible });
     return { label, visible, preview: true };

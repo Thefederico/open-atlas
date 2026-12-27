@@ -1,3 +1,4 @@
+pub mod auth;
 pub mod commands;
 pub mod db;
 pub mod guild;
@@ -5,6 +6,8 @@ pub mod ingest;
 pub mod knowledge;
 pub mod models;
 pub mod platform;
+pub mod pob2;
+pub mod vault;
 #[cfg(test)]
 mod tests;
 
@@ -19,8 +22,9 @@ use tauri::{
 
 use crate::commands::AppState;
 use crate::models::{
-    AiProviderUpsert, CharacterProfile, FilterDiff, GuildMissionResult, LibraryRuleDto,
-    ProviderProbeRequest, ProviderProbeResult, TimeMachinePoint, WorkspaceSnapshot,
+    AiProviderUpsert, CharacterProfile, ClerkSessionView, FilterDiff, GggOAuthStatusView,
+    GuildMissionResult, LibraryRuleDto, ModeBCaptureAck, ProviderProbeRequest,
+    ProviderProbeResult, TimeMachinePoint, WorkspaceSnapshot,
 };
 
 #[tauri::command]
@@ -113,6 +117,115 @@ fn set_character_profile_cmd(
     res_chaos: i32,
 ) -> Result<CharacterProfile, String> {
     state.update_character_profile(budget_exalted, res_chaos)
+}
+
+#[tauri::command]
+fn import_pob2_character_cmd(
+    state: State<'_, Arc<AppState>>,
+    raw: String,
+) -> Result<WorkspaceSnapshot, String> {
+    state.import_pob2_character(&raw)
+}
+
+#[tauri::command]
+fn import_clipboard_character_cmd(
+    state: State<'_, Arc<AppState>>,
+    raw: String,
+) -> Result<WorkspaceSnapshot, String> {
+    state.import_clipboard_character(&raw)
+}
+
+#[tauri::command]
+fn sync_client_log_character_cmd(
+    state: State<'_, Arc<AppState>>,
+) -> Result<WorkspaceSnapshot, String> {
+    state.sync_client_log_character()
+}
+
+#[tauri::command]
+fn get_auth_status_cmd(
+    state: State<'_, Arc<AppState>>,
+) -> crate::models::AuthOverviewSnapshot {
+    state.auth_overview()
+}
+
+#[tauri::command]
+fn start_clerk_login_cmd(
+    state: State<'_, Arc<AppState>>,
+    use_loopback_fallback: bool,
+) -> Result<ClerkSessionView, String> {
+    state.start_clerk_login(use_loopback_fallback)
+}
+
+#[tauri::command]
+async fn complete_clerk_callback_cmd(
+    state: State<'_, Arc<AppState>>,
+    code: String,
+    state_param: String,
+) -> Result<WorkspaceSnapshot, String> {
+    let st = Arc::clone(&state);
+    tauri::async_runtime::spawn_blocking(move || st.complete_clerk_callback(&code, &state_param))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn logout_clerk_cmd(state: State<'_, Arc<AppState>>) -> Result<WorkspaceSnapshot, String> {
+    state.logout_clerk()
+}
+
+#[tauri::command]
+fn set_billing_mode_cmd(
+    state: State<'_, Arc<AppState>>,
+    mode: String,
+) -> Result<WorkspaceSnapshot, String> {
+    state.set_billing_mode(&mode)
+}
+
+#[tauri::command]
+fn set_ggg_oauth_flag_cmd(
+    state: State<'_, Arc<AppState>>,
+    enabled: bool,
+) -> Result<WorkspaceSnapshot, String> {
+    state.set_ggg_oauth_flag(enabled)
+}
+
+#[tauri::command]
+fn update_ggg_oauth_config_cmd(
+    state: State<'_, Arc<AppState>>,
+    client_id: String,
+    contact_email: String,
+    scopes: Vec<String>,
+) -> Result<WorkspaceSnapshot, String> {
+    state.update_ggg_oauth_config(&client_id, &contact_email, scopes)
+}
+
+#[tauri::command]
+fn start_ggg_oauth_login_cmd(
+    state: State<'_, Arc<AppState>>,
+) -> Result<GggOAuthStatusView, String> {
+    state.start_ggg_oauth_login()
+}
+
+#[tauri::command]
+fn logout_ggg_oauth_cmd(state: State<'_, Arc<AppState>>) -> Result<WorkspaceSnapshot, String> {
+    state.logout_ggg_oauth()
+}
+
+#[tauri::command]
+fn set_mode_b_strict_hotkey_cmd(
+    state: State<'_, Arc<AppState>>,
+    enabled: bool,
+) -> Result<WorkspaceSnapshot, String> {
+    state.set_mode_b_strict_hotkey(enabled)
+}
+
+#[tauri::command]
+fn trigger_mode_b_capture_cmd(
+    state: State<'_, Arc<AppState>>,
+    manual_hotkey_triggered: bool,
+) -> Result<ModeBCaptureAck, String> {
+    state.trigger_mode_b_capture(manual_hotkey_triggered)
 }
 
 #[tauri::command]
@@ -216,6 +329,20 @@ pub fn run() {
             get_library_facts,
             refresh_market_sources_cmd,
             set_character_profile_cmd,
+            import_pob2_character_cmd,
+            import_clipboard_character_cmd,
+            sync_client_log_character_cmd,
+            get_auth_status_cmd,
+            start_clerk_login_cmd,
+            complete_clerk_callback_cmd,
+            logout_clerk_cmd,
+            set_billing_mode_cmd,
+            set_ggg_oauth_flag_cmd,
+            update_ggg_oauth_config_cmd,
+            start_ggg_oauth_login_cmd,
+            logout_ggg_oauth_cmd,
+            set_mode_b_strict_hotkey_cmd,
+            trigger_mode_b_capture_cmd,
             toggle_window
         ])
         .run(tauri::generate_context!())

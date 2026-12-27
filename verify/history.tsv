@@ -133,3 +133,20 @@ ts	id	event	commit	hash	note	result
 2026-12-27T02:20:39Z	guild-max-retries	sync	57a1261	2c8f9743484d6f62	Round 6 fixed audit_text_output numeric boundary matching (10/50/100 Ex never false-veto) and Herrero in_budget count; max-3-retry and NULL!=0 invariants verified	holds
 2026-12-27T02:20:39Z	filter-atomic-bak	sync	57a1261	d941b92171c4e88f	Round 6 updated Herrero step summary and answer_summary on update_character_profile; atomic .bak invariants unchanged	holds
 2026-12-27T02:20:39Z	ai-provider-key-mask-and-fallback	sync	57a1261	2b673952e0ff8200	Round 6 refreshed Herrero and answer_summary on profile save; AI key masking and fallback unchanged	holds
+2026-12-27T03:50:15Z	guild-max-retries	run	9d3b11b	c60ed3db785f559e	exit 0, 4.1 s	holds
+2026-12-27T03:50:20Z	guild-max-retries	sync	9d3b11b	c60ed3db785f559e	Updated for Option<T> CharacterProfile, POESESSID guard, and Mode B strict hotkey; all tests pass	holds
+2026-12-27T03:50:20Z	filter-atomic-bak	run	9d3b11b	8c3886f6a75d4176	exit 0, 0.1 s	holds
+2026-12-27T03:50:20Z	filter-atomic-bak	sync	9d3b11b	8c3886f6a75d4176	Updated for Option<T> CharacterProfile, POESESSID guard, and Mode B strict hotkey; all tests pass	holds
+2026-12-27T03:50:20Z	null-not-zero-arbitrage	run	9d3b11b	c208922da31fe49a	exit 0, 0.2 s	holds
+2026-12-27T03:50:20Z	null-not-zero-arbitrage	sync	9d3b11b	c208922da31fe49a	Updated for Option<T> CharacterProfile, POESESSID guard, and Mode B strict hotkey; all tests pass	holds
+2026-12-27T03:50:20Z	ai-provider-key-mask-and-fallback	run	9d3b11b	3f60aebf2bdbbcf8	exit 0, 0.1 s	holds
+2026-12-27T03:50:21Z	ai-provider-key-mask-and-fallback	sync	9d3b11b	3f60aebf2bdbbcf8	Updated for Option<T> CharacterProfile, POESESSID guard, and Mode B strict hotkey; all tests pass	holds
+2026-12-27T03:50:26Z	pob2-null-and-origin	add	9d3b11b	ccd9c879f236a601	PoB2 Base64+zlib/XML and clipboard importers preserve source_origin, leave unobserved stats as None (NULL!=0), and reject POESESSID and oversized payloads.	unchecked
+2026-12-27T03:50:26Z	oauth-clerk-pkce-vault-poesessid	add	9d3b11b	99a8d19600b44bc7	Clerk handoff and optional GGG OAuth 2.1 enforce PKCE S256, CSRF state, Vault-only tokens (zero in SQLite), disabled-by-default flag, allowlisted scopes, and POESESSID rejection.	unchecked
+2026-12-27T03:50:26Z	mode-b-strict-hotkey	add	9d3b11b	bec707f0dbd6ff54	enforce_mode_b_capture_policy blocks non-manual Mode B captures when mode_b_strict_hotkey is true (GGG 1 human action = 1 capture).	unchecked
+2026-12-27T03:50:30Z	pob2-null-and-origin	run	9d3b11b	ccd9c879f236a601	exit 0, 0.5 s	holds
+2026-12-27T03:51:00Z	pob2-null-and-origin	mutate	9d3b11b	ccd9c879f236a601	killed 1, survived 1, invalid 0. 2 planted. Report in verify/mutation/pob2-null-and-origin.txt	killed 1 of 2
+2026-12-27T03:51:00Z	oauth-clerk-pkce-vault-poesessid	run	9d3b11b	99a8d19600b44bc7	exit 0, 0.5 s	holds
+2026-12-27T03:51:30Z	oauth-clerk-pkce-vault-poesessid	mutate	9d3b11b	99a8d19600b44bc7	killed 1, survived 1, invalid 0. 2 planted. Report in verify/mutation/oauth-clerk-pkce-vault-poesessid.txt	killed 1 of 2
+2026-12-27T03:51:30Z	mode-b-strict-hotkey	run	9d3b11b	bec707f0dbd6ff54	exit 0, 0.2 s	holds
+2026-12-27T03:51:56Z	mode-b-strict-hotkey	mutate	9d3b11b	bec707f0dbd6ff54	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/mode-b-strict-hotkey.txt	killed 1 of 1

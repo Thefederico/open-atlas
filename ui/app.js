@@ -429,10 +429,11 @@ function renderSnapshot(data) {
   const budgetInput = document.getElementById("inputBudgetEx");
   const chaosInput = document.getElementById("inputResChaos");
   if (budgetInput) budgetInput.value = String(Math.round(data.character.budget_exalted));
-  if (chaosInput) chaosInput.value = String(data.character.res_chaos);
+  if (chaosInput) chaosInput.value = data.character.res_chaos != null ? String(data.character.res_chaos) : "";
 
   renderModelSelector(data);
   renderProvidersConfig(data);
+  renderAuthAndPolicyPanels(data);
   renderDoll(data.character);
   renderFilterDiff(data.filter_preview);
   renderOverlayItems(data.market_items);
@@ -440,7 +441,7 @@ function renderSnapshot(data) {
   renderSkills(data.skills || []);
   renderClientEvents(data.client_events || []);
   document.getElementById("platformNote").textContent =
-    `Sistema: ${data.platform.os}. ${data.platform.mode_a_rule}. ${data.platform.ggg_tos_note}.`;
+    `Sistema: ${data.platform.os}. ${data.platform.mode_a_rule}. ${data.platform.mode_b_capture_rule}. ${data.platform.ggg_tos_note}.`;
 
   if (data.last_mission) {
     renderMission(data.last_mission, { syncFilterDiff: false });
@@ -717,11 +718,117 @@ function renderProvidersConfig(data) {
   });
 }
 
+const SOURCE_ORIGIN_LABELS = {
+  pob2: "PoB2 local",
+  client_log: "Client.txt",
+  clipboard: "Portapapeles",
+  oauth: "GGG OAuth 2.1",
+  seed: "Seed offline",
+};
+
+function renderAuthAndPolicyPanels(data) {
+  const auth = data.auth;
+  const plat = data.platform;
+
+  // Mode B strict hotkey policy box
+  const chkStrict = document.getElementById("chkModeBStrict");
+  const hotkeyLabel = document.getElementById("modeBHotkeyLabel");
+  const policyTag = document.getElementById("modeBPolicyTag");
+  if (chkStrict && plat) chkStrict.checked = Boolean(plat.mode_b_strict_hotkey);
+  if (hotkeyLabel && plat) hotkeyLabel.textContent = plat.mode_b_hotkey || "Ctrl+Shift+D";
+  if (policyTag && plat) {
+    policyTag.textContent = plat.mode_b_strict_hotkey
+      ? "Estricto · 1 acción humana = 1 captura"
+      : "Flexible (activar estricto antes de OAuth GGG)";
+  }
+
+  if (!auth) return;
+
+  // Plane 1: Clerk internal identity
+  const clerk = auth.clerk;
+  const clerkStateTag = document.getElementById("clerkStateTag");
+  const clerkVaultLabel = document.getElementById("clerkVaultLabel");
+  const clerkCreditNote = document.getElementById("clerkCreditNote");
+  const btnClerkLogin = document.getElementById("btnClerkLogin");
+  const btnClerkLogout = document.getElementById("btnClerkLogout");
+  const btnBillingLocal = document.getElementById("btnBillingLocal");
+  const btnBillingCredits = document.getElementById("btnBillingCredits");
+  if (clerkStateTag) {
+    clerkStateTag.textContent = clerk.authenticated
+      ? `Sesión activa: ${clerk.display_name || clerk.clerk_user_id}`
+      : "Modo Local $0 (sin sesión)";
+  }
+  if (clerkVaultLabel) clerkVaultLabel.textContent = clerk.vault_backend || "in-memory";
+  if (clerkCreditNote) {
+    const bal =
+      clerk.credit_cache?.balance_credits != null
+        ? `${clerk.credit_cache.balance_credits} créditos`
+        : "sin saldo remoto sincronizado";
+    clerkCreditNote.textContent = `Caché de créditos: ${bal} · modo activo: ${clerk.credit_cache?.billing_mode || "local"}.`;
+  }
+  if (btnClerkLogin) btnClerkLogin.style.display = clerk.authenticated ? "none" : "";
+  if (btnClerkLogout) btnClerkLogout.style.display = clerk.authenticated ? "" : "none";
+  if (btnBillingLocal && btnBillingCredits) {
+    const isCredits = clerk.credit_cache?.billing_mode === "cloud_credits";
+    btnBillingLocal.classList.toggle("active", !isCredits);
+    btnBillingCredits.classList.toggle("active", isCredits);
+  }
+
+  // Plane 2: Optional GGG OAuth 2.1 module
+  const ggg = auth.ggg_oauth;
+  const gggFlagTag = document.getElementById("gggFlagTag");
+  const chkGgg = document.getElementById("chkGggOAuthFlag");
+  const gggBox = document.getElementById("gggOAuthConfigBox");
+  const gggClientId = document.getElementById("gggClientId");
+  const gggEmail = document.getElementById("gggContactEmail");
+  const gggUa = document.getElementById("gggUaPreview");
+  const gggNote = document.getElementById("gggOAuthNote");
+  const btnLogoutGgg = document.getElementById("btnLogoutGggOAuth");
+  if (gggFlagTag) {
+    gggFlagTag.textContent = ggg.feature_enabled
+      ? "feature_ggg_oauth: activo"
+      : "feature_ggg_oauth: desactivado";
+  }
+  if (chkGgg) chkGgg.checked = Boolean(ggg.feature_enabled);
+  if (gggBox) gggBox.style.display = ggg.feature_enabled ? "" : "none";
+  if (gggClientId && document.activeElement !== gggClientId) gggClientId.value = ggg.config?.client_id || "";
+  if (gggEmail && document.activeElement !== gggEmail) gggEmail.value = ggg.config?.contact_email || "";
+  if (Array.isArray(ggg.config?.scopes)) {
+    document.querySelectorAll(".ggg-scope-chk").forEach((chk) => {
+      chk.checked = ggg.config.scopes.includes(chk.value);
+    });
+  }
+  if (gggUa) {
+    const ua = ggg.config?.user_agent_preview;
+    gggUa.textContent = ua
+      ? `User-Agent: ${ua} · Scopes prohibidos: service:*, account:stashes. Tokens 10h/7d solo en ${ggg.vault_backend}.`
+      : `Configura client_id y email para previsualizar User-Agent. Tokens 10h/7d solo en ${ggg.vault_backend}.`;
+  }
+  if (gggNote) gggNote.textContent = ggg.status_note || "";
+  if (btnLogoutGgg) btnLogoutGgg.style.display = ggg.authenticated ? "" : "none";
+}
+
+function formatResItem(label, val) {
+  if (val == null) {
+    return `<div class="res-item is-null">${label}<b>—</b></div>`;
+  }
+  return `<div class="res-item ${val < 75 ? "low" : ""}">${label}<b>${val}%</b></div>`;
+}
+
 function renderDoll(c) {
+  const originLabel = SOURCE_ORIGIN_LABELS[c.source_origin] || c.source_origin || "seed";
+  const lvlText = c.level != null ? `Nivel ${c.level}` : "Nivel —";
   document.getElementById("charPortrait").innerHTML = pixelIcon("invoker", 34);
   document.getElementById("charName").textContent = c.name;
-  document.getElementById("charSub").textContent = `Nivel ${c.level} ${c.ascendancy}`;
+  document.getElementById("charSub").textContent = `${lvlText} ${c.ascendancy}`;
   document.getElementById("charLeague").textContent = `${c.area_tier} (${c.budget_exalted} Ex)`;
+  const originRow = document.getElementById("charOriginRow");
+  if (originRow) {
+    const extras = [];
+    if (c.gems?.length) extras.push(`${c.gems.length} gemas`);
+    if (c.passive_nodes_count != null) extras.push(`${c.passive_nodes_count} nodos`);
+    originRow.textContent = `Zero-Config · origen: ${originLabel}${extras.length ? ` (${extras.join(", ")})` : ""}`;
+  }
 
   const slots = c.slots || [];
   if (selectedSlotIdx >= slots.length) selectedSlotIdx = 0;
@@ -763,10 +870,10 @@ function renderDoll(c) {
   });
 
   document.getElementById("dollRes").innerHTML = `
-    <div class="res-item ${c.res_fire < 75 ? "low" : ""}">fuego<b>${c.res_fire}%</b></div>
-    <div class="res-item ${c.res_cold < 75 ? "low" : ""}">frío<b>${c.res_cold}%</b></div>
-    <div class="res-item ${c.res_lightning < 75 ? "low" : ""}">rayo<b>${c.res_lightning}%</b></div>
-    <div class="res-item ${c.res_chaos < 75 ? "low" : ""}">caos<b>${c.res_chaos}%</b></div>
+    ${formatResItem("fuego", c.res_fire)}
+    ${formatResItem("frío", c.res_cold)}
+    ${formatResItem("rayo", c.res_lightning)}
+    ${formatResItem("caos", c.res_chaos)}
   `;
 
   const sel = slots[selectedSlotIdx];
@@ -1616,6 +1723,144 @@ function wireControls() {
       }
     });
   }
+
+  // Zero-Config character import (PoB2, Clipboard, Client.txt)
+  const importNote = document.getElementById("importCharNote");
+  const importRaw = document.getElementById("importRawInput");
+  document.getElementById("btnImportPob2")?.addEventListener("click", async () => {
+    try {
+      const updated = await atlasBridge.importPob2(importRaw?.value || "");
+      renderSnapshot(updated);
+      if (importNote) {
+        importNote.textContent = `PoB2 importado: ${updated.character.name} (${updated.character.slots.length} ítems, ${updated.character.gems.length} gemas, origen: ${updated.character.source_origin}).`;
+      }
+    } catch (err) {
+      if (importNote) importNote.textContent = err.message;
+    }
+  });
+  document.getElementById("btnImportClipboard")?.addEventListener("click", async () => {
+    try {
+      const updated = await atlasBridge.importClipboard(importRaw?.value || "");
+      renderSnapshot(updated);
+      if (importNote) {
+        importNote.textContent = `Portapapeles aplicado (origen: ${updated.character.source_origin}). Campos no observados se conservan NULL.`;
+      }
+    } catch (err) {
+      if (importNote) importNote.textContent = err.message;
+    }
+  });
+  document.getElementById("btnSyncClientLog")?.addEventListener("click", async () => {
+    try {
+      const updated = await atlasBridge.syncClientLogCharacter();
+      renderSnapshot(updated);
+      if (importNote) {
+        importNote.textContent = `Sincronizado con Client.txt: zona "${updated.character.area_tier}", nivel ${updated.character.level ?? "—"}.`;
+      }
+    } catch (err) {
+      if (importNote) importNote.textContent = err.message;
+    }
+  });
+
+  // Mode B strict hotkey controls (1 manual keypress = 1 capture)
+  const modeBNote = document.getElementById("modeBCaptureNote");
+  document.getElementById("chkModeBStrict")?.addEventListener("change", async (e) => {
+    try {
+      const updated = await atlasBridge.setModeBStrictHotkey(Boolean(e.target.checked));
+      renderSnapshot(updated);
+      document.getElementById("iframeOverlayHud")?.contentWindow?.postMessage(
+        { type: "open-atlas:refresh" },
+        window.location.origin
+      );
+      if (modeBNote) modeBNote.textContent = updated.platform.mode_b_capture_rule;
+    } catch (err) {
+      if (modeBNote) modeBNote.textContent = err.message;
+    }
+  });
+  document.getElementById("btnModeBCapture")?.addEventListener("click", async () => {
+    try {
+      const ack = await atlasBridge.triggerModeBCapture(true);
+      if (modeBNote) modeBNote.textContent = ack.message;
+    } catch (err) {
+      if (modeBNote) modeBNote.textContent = err.message;
+    }
+  });
+
+  // Plane 1: Clerk internal identity controls
+  const clerkNote = document.getElementById("clerkActionNote");
+  document.getElementById("btnClerkLogin")?.addEventListener("click", async () => {
+    try {
+      const view = await atlasBridge.startClerkLogin(false);
+      if (clerkNote) {
+        clerkNote.textContent = `Handoff PKCE generado. Abrir en navegador externo: ${view.pending_login_url} (redirect: ${view.redirect_uri})`;
+      }
+    } catch (err) {
+      if (clerkNote) clerkNote.textContent = err.message;
+    }
+  });
+  document.getElementById("btnClerkLogout")?.addEventListener("click", async () => {
+    try {
+      renderSnapshot(await atlasBridge.logoutClerk());
+      if (clerkNote) clerkNote.textContent = "Sesión Clerk cerrada y tokens eliminados de la bóveda SO.";
+    } catch (err) {
+      if (clerkNote) clerkNote.textContent = err.message;
+    }
+  });
+  document.getElementById("btnBillingLocal")?.addEventListener("click", async () => {
+    try {
+      renderSnapshot(await atlasBridge.setBillingMode("local"));
+      if (clerkNote) clerkNote.textContent = "Modo Local / BYOK ($0) activo.";
+    } catch (err) {
+      if (clerkNote) clerkNote.textContent = err.message;
+    }
+  });
+  document.getElementById("btnBillingCredits")?.addEventListener("click", async () => {
+    try {
+      renderSnapshot(await atlasBridge.setBillingMode("cloud_credits"));
+      if (clerkNote) clerkNote.textContent = "Modo Cloud Credits seleccionado (requiere sesión Clerk).";
+    } catch (err) {
+      if (clerkNote) clerkNote.textContent = err.message;
+    }
+  });
+
+  // Plane 2: Optional GGG OAuth 2.1 controls
+  const gggNote = document.getElementById("gggOAuthNote");
+  const selectedGggScopes = () =>
+    Array.from(document.querySelectorAll(".ggg-scope-chk:checked")).map((el) => el.value);
+  document.getElementById("chkGggOAuthFlag")?.addEventListener("change", async (e) => {
+    try {
+      renderSnapshot(await atlasBridge.setGggOAuthFlag(Boolean(e.target.checked)));
+    } catch (err) {
+      if (gggNote) gggNote.textContent = err.message;
+    }
+  });
+  document.getElementById("btnSaveGggConfig")?.addEventListener("click", async () => {
+    try {
+      const cid = document.getElementById("gggClientId")?.value || "";
+      const email = document.getElementById("gggContactEmail")?.value || "";
+      renderSnapshot(await atlasBridge.updateGggOAuthConfig(cid, email, selectedGggScopes()));
+      if (gggNote) gggNote.textContent = "Configuración Public Client guardada (sin client_secret).";
+    } catch (err) {
+      if (gggNote) gggNote.textContent = err.message;
+    }
+  });
+  document.getElementById("btnStartGggOAuth")?.addEventListener("click", async () => {
+    try {
+      const view = await atlasBridge.startGggOAuthLogin();
+      if (gggNote) {
+        gggNote.textContent = `PKCE S256 preparado. Redirect efímero: ${view.ephemeral_redirect_uri}. Authorize URL: ${view.pending_authorize_url}`;
+      }
+    } catch (err) {
+      if (gggNote) gggNote.textContent = err.message;
+    }
+  });
+  document.getElementById("btnLogoutGggOAuth")?.addEventListener("click", async () => {
+    try {
+      renderSnapshot(await atlasBridge.logoutGggOAuth());
+      if (gggNote) gggNote.textContent = "Sesión GGG desconectada y tokens borrados de la bóveda SO.";
+    } catch (err) {
+      if (gggNote) gggNote.textContent = err.message;
+    }
+  });
 
   window.addEventListener("message", (ev) => {
     if (ev.origin !== window.location.origin) return;

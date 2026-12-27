@@ -1,0 +1,28 @@
+# made by 100x verify mutate
+# command: cargo test --offline --manifest-path src-tauri/Cargo.toml poesessid_strictly_blocked_across_guardian_auth_and_config && cargo test --offline --manifest-path src-tauri/Cargo.toml clerk_desktop_handoff_pkce_state_vault_and_zero_sqlite_tokens && cargo test --offline --manifest-path src-tauri/Cargo.toml ggg_oauth_flag_scopes_user_agent_and_ephemeral_loopback_socket
+# defect: src-tauri/src/auth.rs:43 edit: Bypass non-negotiable POESESSID rejection guard
+# exit: 101
+# digest: f34a9543400123a4
+FAIL  oauth-clerk-pkce-vault-poesessid. a planted defect made the check fail at src-tauri/src/auth.rs:43: edit: Bypass non-negotiable POESESSID rejection guard (exit 101)
+Compiling open-atlas v0.1.0 (<project>/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.63s
+     Running unittests src/lib.rs (src-tauri/target/debug/deps/open_atlas_lib-3623b8bc764c57e6)
+
+running 1 test
+test tests::tests::poesessid_strictly_blocked_across_guardian_auth_and_config ... FAILED
+
+failures:
+
+---- tests::tests::poesessid_strictly_blocked_across_guardian_auth_and_config stdout ----
+
+thread 'tests::tests::poesessid_strictly_blocked_across_guardian_auth_and_config' (6802744) panicked at src/tests.rs:808:9:
+assertion failed: crate::auth::assert_no_poesessid("Cookie: POESESSID=abc123", "test").is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::tests::poesessid_strictly_blocked_across_guardian_auth_and_config
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

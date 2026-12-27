@@ -969,6 +969,48 @@ body.theme-instrument .diff-add { color: var(--fresh); background: rgba(74, 222,
   accent-color: var(--ruby-bright);
 }
 
+.compliance-panel {
+  margin-top: 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.zero-config-import {
+  padding-top: 8px;
+}
+
+.import-textarea {
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  resize: vertical;
+}
+
+.scope-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+}
+
+.res-item.is-null b {
+  color: var(--ink-mute);
+}
+
+.origin-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border: 1px solid var(--line-strong);
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
 @media (max-width: 780px) {
   .config-grid {
     grid-template-columns: 1fr;

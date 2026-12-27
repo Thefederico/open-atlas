@@ -521,17 +521,17 @@ mod tests {
         let state = AppState::initialize(tmp.path().to_path_buf()).unwrap();
         let updated = state.update_character_profile(150.0, 60).unwrap();
         assert!((updated.budget_exalted - 150.0).abs() < 0.01);
-        assert_eq!(updated.res_chaos, 60);
+        assert_eq!(updated.res_chaos, Some(60));
 
         let snap = state.snapshot();
         assert!((snap.character.budget_exalted - 150.0).abs() < 0.01);
-        assert_eq!(snap.character.res_chaos, 60);
+        assert_eq!(snap.character.res_chaos, Some(60));
 
         // Survives full SQLite reload from disk and recomputes last_mission.upgrades dynamically.
         let reloaded = AppState::initialize(tmp.path().to_path_buf()).unwrap();
         let snap2 = reloaded.snapshot();
         assert!((snap2.character.budget_exalted - 150.0).abs() < 0.01);
-        assert_eq!(snap2.character.res_chaos, 60);
+        assert_eq!(snap2.character.res_chaos, Some(60));
         let ring = snap2
             .last_mission
             .unwrap()
@@ -685,5 +685,330 @@ mod tests {
         let tail_events = crate::ingest::read_client_log_tail(&log_path, 10).unwrap();
         assert_eq!(tail_events.len(), 1);
         assert!(tail_events[0].zone.contains("TailZone"));
+    }
+
+    #[test]
+    fn pob2_importer_decodes_base64_zlib_and_xml_preserving_null_unobserved_fields() {
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        use base64::Engine;
+        use flate2::write::ZlibEncoder;
+        use flate2::Compression;
+        use std::io::Write;
+
+        let xml = r#"<PathOfBuilding2>
+  <Build characterName="Alder_Monk" level="91" className="Monk" ascendClassName="Invoker">
+    <PlayerStat stat="Life" value="2450"/>
+    <PlayerStat stat="FireResist" value="75"/>
+    <PlayerStat stat="ColdResist" value="76"/>
+  </Build>
+  <Tree><Spec nodes="101,102,103,104"/></Tree>
+  <Skills>
+    <Skill><Gem nameSpec="Tempest Flurry"/><Gem nameSpec="Ice Strike"/><Gem nameSpec="Tempest Flurry"/></Skill>
+  </Skills>
+  <Items>
+    <Item id="1">
+Rarity: Unique
+Svalinn
+Crucible Tower Shield
+Item Level: 79
++118 to Armour
+    </Item>
+    <Slot name="Weapon 2" itemId="1"/>
+  </Items>
+</PathOfBuilding2>"#;
+
+        let mut enc = ZlibEncoder::new(Vec::new(), Compression::default());
+        enc.write_all(xml.as_bytes()).unwrap();
+        let compressed = enc.finish().unwrap();
+        let pob_code = URL_SAFE_NO_PAD.encode(compressed);
+
+        let tmp = TempDir::new().unwrap();
+        let state = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        let snap = state.import_pob2_character(&pob_code).unwrap();
+        assert_eq!(snap.character.name, "Alder_Monk");
+        assert_eq!(snap.character.source_origin, crate::models::CharacterSourceOrigin::Pob2);
+        assert_eq!(snap.character.level, Some(91));
+        assert_eq!(snap.character.life, Some(2450));
+        assert_eq!(snap.character.res_fire, Some(75));
+        assert_eq!(snap.character.res_cold, Some(76));
+        // Unobserved fields MUST remain None (NULL != 0)!
+        assert_eq!(snap.character.energy_shield, None);
+        assert_eq!(snap.character.res_lightning, None);
+        assert_eq!(snap.character.res_chaos, None);
+        assert_eq!(snap.character.spirit_max, None);
+        assert_eq!(snap.character.passive_nodes_count, Some(4));
+        assert_eq!(snap.character.gems, vec!["Tempest Flurry", "Ice Strike"]);
+        assert_eq!(snap.character.slots.len(), 1);
+        assert_eq!(snap.character.slots[0].slot, "Offhand");
+
+        // Survives SQLite reload with source_origin column preserved
+        let reloaded = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        let c2 = reloaded.snapshot().character;
+        assert_eq!(c2.source_origin, crate::models::CharacterSourceOrigin::Pob2);
+        assert_eq!(c2.res_chaos, None);
+
+        // Direct XML import works too
+        let snap_xml = reloaded.import_pob2_character(xml).unwrap();
+        assert_eq!(snap_xml.character.name, "Alder_Monk");
+
+        // Oversized input (>256 KiB) rejected cleanly
+        let huge = "A".repeat(270 * 1024);
+        assert!(crate::pob2::decode_pob2_xml(&huge).is_err());
+
+        // Zip-bomb exceeding 4 MiB decompressed cap rejected cleanly
+        let bomb_raw = format!("<PathOfBuilding>{}</PathOfBuilding>", "x".repeat(5 * 1024 * 1024));
+        let mut enc_bomb = ZlibEncoder::new(Vec::new(), Compression::best());
+        enc_bomb.write_all(bomb_raw.as_bytes()).unwrap();
+        let bomb_b64 = URL_SAFE_NO_PAD.encode(enc_bomb.finish().unwrap());
+        assert!(crate::pob2::decode_pob2_xml(&bomb_b64).is_err());
+    }
+
+    #[test]
+    fn clipboard_and_client_log_preserve_source_origin_and_nulls() {
+        let tmp = TempDir::new().unwrap();
+        let state = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        // Start from a sparse PoB2 character with Chaos/ES unobserved (None)
+        let sparse_xml = r#"<PathOfBuilding2><Build characterName="Sparse" level="60" className="Witch" ascendClassName="Lich"/></PathOfBuilding2>"#;
+        state.import_pob2_character(sparse_xml).unwrap();
+
+        let item_clip = "\
+Item Class: Rings
+Rarity: Rare
+Grim Coil
+Amethyst Ring
+--------
+Item Level: 75
+--------
++24% to Chaos Resistance
++65 to maximum Life";
+        let after_clip = state.import_clipboard_character(item_clip).unwrap();
+        assert_eq!(after_clip.character.source_origin, crate::models::CharacterSourceOrigin::Clipboard);
+        assert_eq!(after_clip.character.res_chaos, None);
+        assert_eq!(after_clip.character.energy_shield, None);
+        assert!(after_clip.character.slots.iter().any(|s| s.slot == "Ring 2" && s.item_name.contains("Grim Coil")));
+
+        // Sync from real Client.txt updates level & zone while preserving NULL stats
+        let log_path = tmp.path().join("Client.txt");
+        fs::write(
+            &log_path,
+            "2026/12/26 20:00:00 100 [INFO Client 1] : You have entered Oriath Square (Area Level 64).\n\
+             2026/12/26 20:05:00 100 [INFO Client 1] : Sparse (Witch) is now level 62.\n",
+        )
+        .unwrap();
+        state.db.lock().unwrap().set_config("client_txt_path", log_path.to_str().unwrap()).unwrap();
+        let after_log = state.sync_client_log_character().unwrap();
+        assert_eq!(after_log.character.source_origin, crate::models::CharacterSourceOrigin::ClientLog);
+        assert_eq!(after_log.character.level, Some(62));
+        assert!(after_log.character.area_tier.contains("Oriath Square"));
+        assert_eq!(after_log.character.res_chaos, None);
+    }
+
+    #[test]
+    fn poesessid_strictly_blocked_across_guardian_auth_and_config() {
+        assert!(crate::auth::assert_no_poesessid("Cookie: POESESSID=abc123", "test").is_err());
+        assert!(crate::pob2::decode_pob2_xml("POESESSID=secret").is_err());
+        assert!(crate::pob2::parse_clipboard_item_or_stats("poesessid=123", &AtlasDb::open_in_memory().unwrap().get_character()).is_err());
+
+        let db = AtlasDb::open_in_memory().unwrap();
+        assert!(db.set_config("poesessid", "abc").is_err());
+        assert!(db.set_config("token", "my_POESESSID_val").is_err());
+
+        // Guardián vetoes POESESSID mentions in synthesis output
+        let res = crate::guild::audit_text_output(
+            "Usa tu cookie POESESSID para leer pestañas de alijo",
+            &[],
+            "La síntesis",
+        );
+        assert!(res.is_err());
+        assert!(res.unwrap_err().contains("POESESSID"));
+    }
+
+    #[test]
+    fn clerk_desktop_handoff_pkce_state_vault_and_zero_sqlite_tokens() {
+        let tmp = TempDir::new().unwrap();
+        let state = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        let view = state.start_clerk_login(false).unwrap();
+        let login_url = view.pending_login_url.expect("expected login url");
+        assert!(login_url.contains("challenge_method=S256"));
+        assert!(login_url.contains("openatlas%3A%2F%2Fauth%2Fcallback"));
+
+        let _parsed = url::Url::parse(&login_url).unwrap();
+
+        // Wrong state MUST fail without consuming valid tokens into Vault
+        {
+            let mut clerk = state.clerk_auth.lock().unwrap();
+            let bad = clerk.complete_callback_with_tokens(
+                "one_time_code_1",
+                "wrong_state",
+                state.vault.as_ref(),
+                "clerk_jwt_secret_value",
+                "clerk_refresh_secret_value",
+                "user_123",
+                "ExileOne",
+                "Discord",
+                Some(500),
+            );
+            assert!(bad.is_err());
+        }
+
+        // Re-start and complete with valid state + PKCE S256
+        let view2 = state.start_clerk_login(false).unwrap();
+        let state_param2 = url::Url::parse(view2.pending_login_url.as_deref().unwrap())
+            .unwrap()
+            .query_pairs()
+            .find(|(k, _)| k == "state")
+            .map(|(_, v)| v.into_owned())
+            .unwrap();
+        let access_secret = "clerk_super_secret_jwt_998877";
+        let refresh_secret = "clerk_super_secret_refresh_445566";
+        let exchange = state
+            .clerk_auth
+            .lock()
+            .unwrap()
+            .complete_callback_with_tokens(
+                "one_time_code_2",
+                &state_param2,
+                state.vault.as_ref(),
+                access_secret,
+                refresh_secret,
+                "user_abc",
+                "Fede#PoE2",
+                "Discord",
+                Some(1200),
+            )
+            .unwrap();
+        state
+            .db
+            .lock()
+            .unwrap()
+            .upsert_clerk_session_meta(
+                &exchange.clerk_user_id,
+                &exchange.display_name,
+                &exchange.provider_label,
+                &exchange.access_expires_at_utc,
+                exchange.balance_credits,
+                &exchange.tier,
+            )
+            .unwrap();
+
+        // Tokens MUST reside in SecretVault
+        assert_eq!(
+            state
+                .vault
+                .load_secret(crate::auth::CLERK_VAULT_SERVICE, crate::auth::CLERK_ACCESS_KEY)
+                .unwrap()
+                .as_deref(),
+            Some(access_secret)
+        );
+        assert_eq!(
+            state
+                .vault
+                .load_secret(crate::auth::CLERK_VAULT_SERVICE, crate::auth::CLERK_REFRESH_KEY)
+                .unwrap()
+                .as_deref(),
+            Some(refresh_secret)
+        );
+
+        // ZERO tokens inside snapshot JSON or SQLite file bytes!
+        let snap_json = serde_json::to_string(&state.snapshot()).unwrap();
+        assert!(!snap_json.contains(access_secret));
+        assert!(!snap_json.contains(refresh_secret));
+        let sqlite_bytes = fs::read(tmp.path().join("open_atlas.sqlite")).unwrap();
+        let sqlite_lossy = String::from_utf8_lossy(&sqlite_bytes);
+        assert!(!sqlite_lossy.contains(access_secret));
+        assert!(!sqlite_lossy.contains(refresh_secret));
+
+        // Logout clears vault & metadata
+        let after_logout = state.logout_clerk().unwrap();
+        assert!(!after_logout.auth.clerk.authenticated);
+        assert!(state
+            .vault
+            .load_secret(crate::auth::CLERK_VAULT_SERVICE, crate::auth::CLERK_ACCESS_KEY)
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
+    fn ggg_oauth_flag_scopes_user_agent_and_ephemeral_loopback_socket() {
+        let tmp = TempDir::new().unwrap();
+        let state = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+
+        // Feature flag MUST be disabled by default
+        assert!(!state.auth_overview().ggg_oauth.feature_enabled);
+        assert!(state.start_ggg_oauth_login().is_err());
+
+        // Forbidden scopes rejected strictly
+        assert!(crate::auth::validate_ggg_scopes(&["service:psapi".to_string()]).is_err());
+        assert!(crate::auth::validate_ggg_scopes(&["account:stashes".to_string()]).is_err());
+        assert!(crate::auth::validate_ggg_scopes(&["account:league_accounts".to_string()]).is_err());
+        let ok_scopes = crate::auth::validate_ggg_scopes(&[
+            "account:profile".to_string(),
+            "account:leagues".to_string(),
+            "account:characters".to_string(),
+            "account:item_filter".to_string(),
+        ])
+        .unwrap();
+        assert_eq!(ok_scopes.len(), 4);
+
+        // User-Agent format strictly matches GGG Developer Docs
+        let ua = crate::auth::build_ggg_user_agent("open_atlas", "0.1.0", "dev@openatlas.app").unwrap();
+        assert_eq!(ua, "OAuth open_atlas/0.1.0 (contact: dev@openatlas.app)");
+
+        // Enable feature flag + configure Public Client (no client_secret!)
+        state.set_ggg_oauth_flag(true).unwrap();
+        state
+            .update_ggg_oauth_config("open_atlas", "dev@openatlas.app", ok_scopes)
+            .unwrap();
+        let view = state.start_ggg_oauth_login().unwrap();
+        let auth_url = view.pending_authorize_url.expect("expected authorize url");
+        assert!(auth_url.starts_with("https://www.pathofexile.com/oauth/authorize?"));
+        assert!(auth_url.contains("code_challenge_method=S256"));
+        assert!(!auth_url.contains("client_secret"));
+
+        // Ephemeral TCP loopback captures ONE callback and closes immediately
+        let capture = crate::auth::EphemeralLoopbackCapture::bind().unwrap();
+        let port = capture.port;
+        let sender = std::thread::spawn(move || {
+            let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            use std::io::{Read, Write};
+            stream
+                .write_all(b"GET /callback?code=ggg_code_99&state=ggg_state_42 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+                .unwrap();
+            let mut resp = String::new();
+            let _ = stream.read_to_string(&mut resp);
+            assert!(resp.starts_with("HTTP/1.1 200 OK"));
+        });
+        let (code, st) = capture
+            .wait_for_callback(std::time::Duration::from_secs(5))
+            .unwrap();
+        sender.join().unwrap();
+        assert_eq!(code, "ggg_code_99");
+        assert_eq!(st, "ggg_state_42");
+        // Port MUST be closed immediately after capturing the single code
+        assert!(
+            std::net::TcpStream::connect(("127.0.0.1", port)).is_err(),
+            "ephemeral loopback port {port} must be closed immediately after callback"
+        );
+    }
+
+    #[test]
+    fn mode_b_strict_hotkey_blocks_unprompted_capture_and_allows_manual_keypress() {
+        let tmp = TempDir::new().unwrap();
+        let state = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+
+        // Strict hotkey MUST be ON by default (1 human action = 1 capture)
+        assert!(state.snapshot().platform.mode_b_strict_hotkey);
+        assert!(state.trigger_mode_b_capture(false).is_err());
+
+        let ack = state.trigger_mode_b_capture(true).unwrap();
+        assert!(ack.allowed);
+        assert!(ack.captured_at_utc.is_some());
+        assert!(ack.strict_hotkey);
+        assert!(!ack.wgc_ocr_supported);
+
+        // Disabling strict mode allows non-manual capture (with warning in platform note)
+        let flexible = state.set_mode_b_strict_hotkey(false).unwrap();
+        assert!(!flexible.platform.mode_b_strict_hotkey);
+        assert!(state.trigger_mode_b_capture(false).unwrap().allowed);
     }
 }

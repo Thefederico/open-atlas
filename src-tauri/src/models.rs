@@ -126,25 +126,79 @@ pub struct CharacterSlot {
     pub stats_summary: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CharacterSourceOrigin {
+    Pob2,
+    ClientLog,
+    Clipboard,
+    Oauth,
+    Seed,
+}
+
+impl CharacterSourceOrigin {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Pob2 => "pob2",
+            Self::ClientLog => "client_log",
+            Self::Clipboard => "clipboard",
+            Self::Oauth => "oauth",
+            Self::Seed => "seed",
+        }
+    }
+
+    pub fn from_db_str(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "pob2" => Self::Pob2,
+            "client_log" => Self::ClientLog,
+            "clipboard" => Self::Clipboard,
+            "oauth" => Self::Oauth,
+            _ => Self::Seed,
+        }
+    }
+}
+
+fn default_source_origin() -> CharacterSourceOrigin {
+    CharacterSourceOrigin::Seed
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CharacterProfile {
     pub name: String,
     pub class_name: String,
     pub ascendancy: String,
-    pub level: u16,
+    #[serde(default)]
+    pub level: Option<u16>,
     pub league: String,
     pub area_tier: String,
-    pub life: u32,
-    pub energy_shield: u32,
-    pub spirit_used: u16,
-    pub spirit_max: u16,
-    pub res_fire: i16,
-    pub res_cold: i16,
-    pub res_lightning: i16,
-    pub res_chaos: i16,
+    #[serde(default)]
+    pub life: Option<u32>,
+    #[serde(default)]
+    pub energy_shield: Option<u32>,
+    #[serde(default)]
+    pub spirit_used: Option<u16>,
+    #[serde(default)]
+    pub spirit_max: Option<u16>,
+    #[serde(default)]
+    pub res_fire: Option<i16>,
+    #[serde(default)]
+    pub res_cold: Option<i16>,
+    #[serde(default)]
+    pub res_lightning: Option<i16>,
+    #[serde(default)]
+    pub res_chaos: Option<i16>,
     pub budget_exalted: f64,
     pub budget_divine: f64,
+    #[serde(default)]
     pub slots: Vec<CharacterSlot>,
+    #[serde(default = "default_source_origin")]
+    pub source_origin: CharacterSourceOrigin,
+    #[serde(default)]
+    pub gems: Vec<String>,
+    #[serde(default)]
+    pub passive_nodes_count: Option<u16>,
+    #[serde(default)]
+    pub updated_at_utc: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -331,6 +385,74 @@ pub struct PlatformCapabilities {
     pub wgc_ocr_supported: bool,
     pub mode_a_rule: String,
     pub ggg_tos_note: String,
+    pub mode_b_strict_hotkey: bool,
+    pub mode_b_hotkey: String,
+    pub mode_b_capture_rule: String,
+    pub last_mode_b_capture_utc: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModeBCaptureAck {
+    pub allowed: bool,
+    pub captured_at_utc: Option<String>,
+    pub strict_hotkey: bool,
+    pub wgc_ocr_supported: bool,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreditAccountCache {
+    pub balance_credits: Option<i64>,
+    pub tier: String,
+    pub billing_mode: String,
+    pub last_synced_utc: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClerkSessionView {
+    pub authenticated: bool,
+    pub clerk_user_id: Option<String>,
+    pub display_name: Option<String>,
+    pub provider_label: Option<String>,
+    pub access_expires_at_utc: Option<String>,
+    pub vault_backend: String,
+    pub gateway_base_url: String,
+    pub pending_login_url: Option<String>,
+    pub redirect_uri: Option<String>,
+    pub credit_cache: CreditAccountCache,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GggOAuthConfigView {
+    pub client_id: String,
+    pub contact_email: String,
+    pub scopes: Vec<String>,
+    pub user_agent_preview: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GggOAuthStatusView {
+    pub feature_enabled: bool,
+    pub authenticated: bool,
+    pub account_name: Option<String>,
+    pub realm: String,
+    pub scopes: Vec<String>,
+    pub access_expires_at_utc: Option<String>,
+    pub refresh_expires_at_utc: Option<String>,
+    pub vault_backend: String,
+    pub pending_authorize_url: Option<String>,
+    pub ephemeral_redirect_uri: Option<String>,
+    pub config: GggOAuthConfigView,
+    pub ggg_disclaimer: String,
+    pub status_note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuthOverviewSnapshot {
+    pub poesessid_forbidden: bool,
+    pub zero_config_active: bool,
+    pub clerk: ClerkSessionView,
+    pub ggg_oauth: GggOAuthStatusView,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -369,6 +491,7 @@ pub struct WorkspaceSnapshot {
     pub client_events: Vec<ClientLogEvent>,
     pub skills: Vec<SkillEntry>,
     pub platform: PlatformCapabilities,
+    pub auth: AuthOverviewSnapshot,
     pub last_mission: Option<GuildMissionResult>,
     pub filter_preview: FilterDiff,
 }

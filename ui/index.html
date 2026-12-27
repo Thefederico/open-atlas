@@ -116,6 +116,20 @@
 
       <p class="reply-text" id="upgradesTotal"></p>
 
+      <details class="quiet-details" id="zeroConfigImportDetails">
+        <summary>Importar personaje sin OAuth (PoB2 / Portapapeles / Client.txt)</summary>
+        <div class="zero-config-import">
+          <p class="league-tag">Decodifica códigos PoB2 (Base64 + zlib), XML o ítem Ctrl+C localmente. Los campos no observados se guardan como NULL (nunca 0). Prohibido POESESSID.</p>
+          <textarea id="importRawInput" class="import-textarea" rows="4" placeholder="Pega aquí un código de Path of Building 2, XML (&lt;PathOfBuilding&gt;), un ítem Ctrl+C o líneas como: Life: 2100&#10;Chaos Res: 18%"></textarea>
+          <div class="action-row" style="margin-top:8px;">
+            <button type="button" class="btn btn-primary" id="btnImportPob2">Importar PoB2</button>
+            <button type="button" class="btn btn-quiet" id="btnImportClipboard">Importar Portapapeles</button>
+            <button type="button" class="btn btn-quiet" id="btnSyncClientLog">Sincronizar Client.txt</button>
+          </div>
+          <div class="league-tag" id="importCharNote"></div>
+        </div>
+      </details>
+
       <details class="quiet-details">
         <summary>Registro pasivo de Client.txt</summary>
         <div class="quiet-list" id="clientLogList"></div>
@@ -142,6 +156,21 @@
           <button type="button" class="btn btn-quiet" id="btnOpenModeA">Ventana Modo A</button>
           <button type="button" class="btn btn-quiet" id="btnOpenModeB">Ventana Modo B</button>
         </div>
+      </div>
+
+      <div class="compliance-panel" id="modeBPolicyBox">
+        <div class="config-section-head">
+          <strong>Modo B (WGC / OCR) — Política GGG</strong>
+          <span class="league-tag" id="modeBPolicyTag">1 acción humana = 1 captura</span>
+        </div>
+        <label class="config-check">
+          <input type="checkbox" id="chkModeBStrict" checked>
+          <span>Modo estricto por hotkey manual (<span id="modeBHotkeyLabel">Ctrl+Shift+D</span>) — obligatorio para revisión OAuth de GGG</span>
+        </label>
+        <div class="action-row" style="margin-top:6px;">
+          <button type="button" class="btn btn-quiet" id="btnModeBCapture">Capturar 1 vez (hotkey manual)</button>
+        </div>
+        <div class="league-tag" id="modeBCaptureNote"></div>
       </div>
 
       <details class="quiet-details">
@@ -296,6 +325,66 @@
         </div>
         <div class="league-tag" id="providerFormNote"></div>
       </form>
+
+      <div class="compliance-panel" id="clerkAuthPanel">
+        <div class="config-section-head">
+          <strong>Identidad Interna (Clerk — Opcional)</strong>
+          <span class="league-tag" id="clerkStateTag">Modo Local $0 (sin sesión)</span>
+        </div>
+        <p class="league-tag" style="margin:0 0 10px;">
+          Plano desacoplado de PoE 2: solo necesario para Cloud Credits o portal de recargas. El login ocurre en tu navegador externo vía <code>openatlas://auth/callback</code> (fallback <code>127.0.0.1</code>) y los tokens viven únicamente en la bóveda del SO (<span id="clerkVaultLabel">in-memory</span>).
+        </p>
+        <div class="mode-inline" role="group" aria-label="Modo de cómputo">
+          <span class="preset-label">Facturación:</span>
+          <button type="button" class="mode-link active" id="btnBillingLocal">Local / BYOK ($0)</button>
+          <button type="button" class="mode-link" id="btnBillingCredits">Cloud Credits</button>
+        </div>
+        <div class="league-tag" id="clerkCreditNote" style="margin-top:8px;"></div>
+        <div class="action-row" style="margin-top:10px;">
+          <button type="button" class="btn btn-primary" id="btnClerkLogin">Iniciar sesión con Clerk (Navegador)</button>
+          <button type="button" class="btn btn-quiet" id="btnClerkLogout" style="display:none;">Cerrar sesión Clerk</button>
+        </div>
+        <div class="league-tag" id="clerkActionNote"></div>
+      </div>
+
+      <div class="compliance-panel" id="gggOAuthPanel">
+        <div class="config-section-head">
+          <strong>Datos PoE 2 — Zero-Config y GGG OAuth 2.1 (Opcional)</strong>
+          <span class="league-tag" id="gggFlagTag">feature_ggg_oauth: desactivado</span>
+        </div>
+        <p class="league-tag" style="margin:0 0 10px;">
+          Open Atlas funciona al 100% sin OAuth (PoB2 + <code>Client.txt</code> + <code>.filter</code> + APIs públicas). <strong>Prohibido solicitar, leer o almacenar <code>POESESSID</code>.</strong>
+        </p>
+        <label class="config-check">
+          <input type="checkbox" id="chkGggOAuthFlag">
+          <span>Activar módulo futuro GGG OAuth 2.1 Public Client + PKCE (desactivado por defecto)</span>
+        </label>
+        <div id="gggOAuthConfigBox" style="display:none; margin-top:10px;">
+          <div class="config-grid">
+            <label class="inline-field config-field">
+              <span>Client ID (Public Client, sin secret)</span>
+              <input type="text" id="gggClientId" placeholder="open_atlas_desktop">
+            </label>
+            <label class="inline-field config-field">
+              <span>Email de contacto (User-Agent GGG)</span>
+              <input type="email" id="gggContactEmail" placeholder="dev@openatlas.app">
+            </label>
+          </div>
+          <div class="scope-checks">
+            <label class="config-check"><input type="checkbox" class="ggg-scope-chk" value="account:profile" checked><span>account:profile</span></label>
+            <label class="config-check"><input type="checkbox" class="ggg-scope-chk" value="account:leagues" checked><span>account:leagues</span></label>
+            <label class="config-check"><input type="checkbox" class="ggg-scope-chk" value="account:characters" checked><span>account:characters</span></label>
+            <label class="config-check"><input type="checkbox" class="ggg-scope-chk" value="account:item_filter" checked><span>account:item_filter</span></label>
+          </div>
+          <div class="league-tag" id="gggUaPreview" style="margin:4px 0 8px;">Scopes prohibidos: <code>service:*</code>, <code>account:stashes</code>. Tokens: 10 h / 7 días solo en bóveda SO.</div>
+          <div class="action-row" style="margin-top:8px;">
+            <button type="button" class="btn btn-quiet" id="btnSaveGggConfig">Guardar config OAuth</button>
+            <button type="button" class="btn btn-primary" id="btnStartGggOAuth">Preparar login PKCE (127.0.0.1 efímero 60 s)</button>
+            <button type="button" class="btn btn-quiet" id="btnLogoutGggOAuth" style="display:none;">Desconectar GGG</button>
+          </div>
+        </div>
+        <div class="league-tag" id="gggOAuthNote" style="margin-top:6px;"></div>
+      </div>
     </section>
   </main>
 
@@ -315,7 +404,7 @@
       <div class="doll-detail" id="dollDetail"></div>
 
       <div class="oauth-row">
-        <span>datos locales en SQLite WAL</span>
+        <span id="charOriginRow">Zero-Config (sin OAuth) · SQLite WAL</span>
       </div>
     </div>
   </aside>

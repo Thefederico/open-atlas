@@ -1,0 +1,30 @@
+# made by 100x verify mutate
+# command: cargo test --offline --manifest-path src-tauri/Cargo.toml pob2_importer_decodes_base64_zlib_and_xml_preserving_null_unobserved_fields && cargo test --offline --manifest-path src-tauri/Cargo.toml clipboard_and_client_log_preserve_source_origin_and_nulls && cargo test --offline --manifest-path src-tauri/Cargo.toml poesessid_strictly_blocked_across_guardian_auth_and_config
+# defect: src-tauri/src/pob2.rs:251 edit: Coerce missing ChaosResist in PoB2 XML to 0 instead of preserving None (NULL != 0)
+# exit: 101
+# digest: 95de6eda4402bd7b
+FAIL  pob2-null-and-origin. a planted defect made the check fail at src-tauri/src/pob2.rs:251: edit: Coerce missing ChaosResist in PoB2 XML to 0 instead of preserving None (NULL != 0) (exit 101)
+Compiling open-atlas v0.1.0 (<project>/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.45s
+     Running unittests src/lib.rs (src-tauri/target/debug/deps/open_atlas_lib-3623b8bc764c57e6)
+
+running 1 test
+test tests::tests::pob2_importer_decodes_base64_zlib_and_xml_preserving_null_unobserved_fields ... FAILED
+
+failures:
+
+---- tests::tests::pob2_importer_decodes_base64_zlib_and_xml_preserving_null_unobserved_fields stdout ----
+
+thread 'tests::tests::pob2_importer_decodes_base64_zlib_and_xml_preserving_null_unobserved_fields' (6792085) panicked at src/tests.rs:737:9:
+assertion `left == right` failed
+  left: Some(0)
+ right: None
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::tests::pob2_importer_decodes_base64_zlib_and_xml_preserving_null_unobserved_fields
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `--lib`
