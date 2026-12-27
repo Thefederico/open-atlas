@@ -681,6 +681,35 @@ pub fn tool_trade2_link_builder(
             trade2_url: item.trade2_query_url.clone(),
         });
     }
+    if upgrades.is_empty() && !char_profile.name.trim().is_empty() {
+        let gap_defs = [
+            ("Ring / Boots", "Resistencia de Fuego", char_profile.res_fire, "Búsqueda manual para cerrar cap de Fuego (75%)"),
+            ("Ring / Boots", "Resistencia de Frío", char_profile.res_cold, "Búsqueda manual para cerrar cap de Frío (75%)"),
+            ("Ring / Boots", "Resistencia de Rayo", char_profile.res_lightning, "Búsqueda manual para cerrar cap de Rayo (75%)"),
+            ("Amethyst Ring", "Resistencia de Caos", char_profile.res_chaos, "Búsqueda manual para cerrar cap de Caos (75%)"),
+        ];
+        for (slot, label, val, desc) in gap_defs {
+            match val {
+                Some(v) if v < 75 => upgrades.push(UpgradeSuggestion {
+                    slot: slot.to_string(),
+                    target_item: format!("{label} (+{}%)", 75 - v),
+                    reason: format!("{desc} (actual {v}%, sin precio en SQLite → verificar en trade2)."),
+                    est_exalted: None,
+                    price_state: PriceState::Null,
+                    trade2_url: "https://www.pathofexile.com/trade2/search/poe2".to_string(),
+                }),
+                None => upgrades.push(UpgradeSuggestion {
+                    slot: slot.to_string(),
+                    target_item: format!("{label} (NULL)"),
+                    reason: format!("Stat no observado (NULL): verifica tu {label} antes de comprar en trade2."),
+                    est_exalted: None,
+                    price_state: PriceState::Null,
+                    trade2_url: "https://www.pathofexile.com/trade2/search/poe2".to_string(),
+                }),
+                _ => {}
+            }
+        }
+    }
     upgrades
 }
 
@@ -1526,25 +1555,28 @@ pub fn build_poe2_filter_text(focus_hint: &str, restricted_items: &[String]) -> 
     } else {
         ""
     };
-    let protected_bases = if restricted_items.is_empty() {
-        "\"Goldshaper\" \"Gatecrasher\" \"Essence of the Sanguar\"".to_string()
+    let protected_section = if restricted_items.is_empty() {
+        "# Regla de Oro SIN_DATOS (NULL != 0): sin ítems restringidos cargados todavía en SQLite.\n".to_string()
     } else {
-        restricted_items
+        let protected_bases = restricted_items
             .iter()
             .map(|n| {
                 let short = sanitize_single_line(n.split('(').next().unwrap_or(n).trim());
                 format!("\"{short}\"")
             })
             .collect::<Vec<_>>()
-            .join(" ")
+            .join(" ");
+        format!(
+            "# Regla de Oro SIN_DATOS (NULL != 0): nunca ocultar drops sin historial verificable\n\
+             Show\n  BaseType {protected_bases}\n  SetBorderColor 251 191 36 255\n  SetFontSize 38\n"
+        )
     };
 
     format!(
-        "# Open Atlas · PoE 2 v1.0.1 Conquerors of Wraeclast\n\
+        "# Open Atlas · PoE 2 v1.0.1\n\
          # Context: {safe_hint}\n\
          Show\n  Rarity Unique\n  SetBorderColor 225 29 72 255\n  SetFontSize 40\n\n\
-         # Regla de Oro SIN_DATOS (NULL != 0): nunca ocultar drops sin historial verificable\n\
-         Show\n  BaseType {protected_bases}\n  SetBorderColor 251 191 36 255\n  SetFontSize 38\n\n\
+         {protected_section}\n\
          Show\n  Class \"Waystones\"\n  WaystoneTier >= {waystone_tier}\n  SetBorderColor 225 29 72 255\n  SetFontSize 38\n\n\
          Show\n  Class \"Currency\"\n  BaseType \"Divine Orb\" \"Exalted Orb\" \"Chaos Orb\"\n  SetFontSize 42\n{extra_focus_block}\n\
          Hide\n  Rarity <= Rare\n  UnidentifiedItemTier < 2\n  AreaLevel >= 70\n"

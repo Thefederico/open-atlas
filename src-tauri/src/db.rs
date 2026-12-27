@@ -8,7 +8,8 @@ use crate::ingest::{read_client_log_tail, LiveEconomyRates, TokenBucket};
 use crate::knowledge::validate_skill_manifest;
 use crate::models::{
     AiProviderRecord, AiProviderUpsert, AiProviderView, ArbitrageRoute, BreakerState,
-    CharacterProfile, CharacterProfileUpdate, CharacterSourceOrigin, ClientLogEvent,
+    CharacterImportMeta, CharacterProfile, CharacterProfileUpdate, CharacterSourceOrigin,
+    ClientLogEvent,
     CreditAccountCache, CurrencyRates, GuildMissionResult, MarketItem, PriceState,
     ProviderApiFormat, ProviderLocality, SaveSetupRequest, SetupConfig, SignalAuditEntry,
     SignalAuditSummary, SkillEntry, SourceHealth, TimeMachinePoint, TriplePrice,
@@ -140,7 +141,7 @@ impl AtlasDb {
                 CREATE TABLE IF NOT EXISTS character_profile (
                     id TEXT PRIMARY KEY,
                     league_id TEXT NOT NULL,
-                    source_origin TEXT NOT NULL DEFAULT 'seed',
+                    source_origin TEXT NOT NULL DEFAULT 'unconfigured',
                     payload_json TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS credit_account_cache (
@@ -653,6 +654,20 @@ impl AtlasDb {
             }
         }
 
+        // Reject directory targets and non-.filter files to prevent arbitrary file overwrites.
+        if !client_txt.is_empty() && Path::new(&client_txt).is_dir() {
+            return Err("La ruta de Client.txt no puede ser una carpeta; selecciona el archivo Client.txt.".to_string());
+        }
+        if !filter_path.is_empty() {
+            let fp = Path::new(filter_path);
+            if fp.is_dir() {
+                return Err("La ruta del filtro no puede ser una carpeta; debe terminar en .filter.".to_string());
+            }
+            if !filter_path.to_ascii_lowercase().ends_with(".filter") {
+                return Err("La ruta del archivo de filtro debe terminar en .filter.".to_string());
+            }
+        }
+
         self.set_config("poe2_install_path", install)?;
         self.set_config("client_txt_path", &client_txt)?;
         self.set_config("filter_path", filter_path)?;
@@ -685,9 +700,50 @@ impl AtlasDb {
         Ok(())
     }
 
+    pub fn save_setup_config_atomic(
+        &self,
+        req: &SaveSetupRequest,
+    ) -> Result<Option<CharacterProfile>, String> {
+        self.conn
+            .execute_batch("BEGIN IMMEDIATE")
+            .map_err(|e| e.to_string())?;
+        let res = (|| {
+            self.save_setup_config(req)?;
+            if let Some(ref char_update) = req.character {
+                let profile = self.save_manual_character_update_with_meta(
+                    char_update,
+                    req.character_meta.as_ref(),
+                )?;
+                Ok(Some(profile))
+            } else {
+                Ok(None)
+            }
+        })();
+        match res {
+            Ok(opt_profile) => {
+                self.conn
+                    .execute_batch("COMMIT")
+                    .map_err(|e| e.to_string())?;
+                Ok(opt_profile)
+            }
+            Err(err) => {
+                let _ = self.conn.execute_batch("ROLLBACK");
+                Err(err)
+            }
+        }
+    }
+
     pub fn save_manual_character_update(
         &self,
         input: &CharacterProfileUpdate,
+    ) -> Result<CharacterProfile, String> {
+        self.save_manual_character_update_with_meta(input, None)
+    }
+
+    pub fn save_manual_character_update_with_meta(
+        &self,
+        input: &CharacterProfileUpdate,
+        meta: Option<&CharacterImportMeta>,
     ) -> Result<CharacterProfile, String> {
         let name = input.name.trim();
         if name.is_empty() {
@@ -729,6 +785,24 @@ impl AtlasDb {
                 l.to_string()
             }
         };
+        let next_origin = if let Some(m_origin) = meta.and_then(|m| m.source_origin) {
+            m_origin
+        } else if current.source_origin != CharacterSourceOrigin::Unconfigured
+            && current.name.trim().eq_ignore_ascii_case(name)
+        {
+            current.source_origin
+        } else {
+            CharacterSourceOrigin::Manual
+        };
+        let next_slots = meta
+            .and_then(|m| m.slots.clone())
+            .unwrap_or_else(|| current.slots.clone());
+        let next_gems = meta
+            .and_then(|m| m.gems.clone())
+            .unwrap_or_else(|| current.gems.clone());
+        let next_passives = meta
+            .and_then(|m| m.passive_nodes_count)
+            .or(current.passive_nodes_count);
         let profile = CharacterProfile {
             name: name.to_string(),
             class_name: input.class_name.trim().to_string(),
@@ -746,10 +820,10 @@ impl AtlasDb {
             res_chaos: input.res_chaos,
             budget_exalted: input.budget_exalted,
             budget_divine: input.budget_divine,
-            slots: current.slots,
-            source_origin: CharacterSourceOrigin::Manual,
-            gems: current.gems,
-            passive_nodes_count: current.passive_nodes_count,
+            slots: next_slots,
+            source_origin: next_origin,
+            gems: next_gems,
+            passive_nodes_count: next_passives,
             updated_at_utc: Some(Utc::now().to_rfc3339()),
         };
         self.save_character_profile(&profile)?;
@@ -1266,11 +1340,19 @@ impl AtlasDb {
                 }
                 _ => None,
             });
+        let active_league = {
+            let l = self.get_config("active_league", "");
+            if l.is_empty() {
+                "default".to_string()
+            } else {
+                l
+            }
+        };
         self.conn
             .execute(
                 "INSERT INTO currency_rate_snapshot (league_id, divine_in_exalted, chaos_in_exalted, divine_in_chaos, state, timestamp_utc)
-                 VALUES ('conquerors_1_0', ?1, ?2, ?3, 'FRESH', ?4)",
-                params![next_div, next_chaos, next_div_in_chaos, now],
+                 VALUES (?1, ?2, ?3, ?4, 'FRESH', ?5)",
+                params![active_league, next_div, next_chaos, next_div_in_chaos, now],
             )
             .map_err(|e| e.to_string())?;
 
@@ -1279,15 +1361,6 @@ impl AtlasDb {
             Some(vol) if vol.is_finite() && vol >= 5.0 => (vol.round().min(9999.0) as i64, "FRESH"),
             Some(vol) if vol.is_finite() && vol >= 1.0 => (vol.round() as i64, "LOW_LIQUIDITY"),
             _ => (1_i64, "LOW_LIQUIDITY"),
-        };
-
-        let active_league = {
-            let l = self.get_config("active_league", "");
-            if l.is_empty() {
-                "default".to_string()
-            } else {
-                l
-            }
         };
         if let Some(div_ex) = div {
             let div_ch = next_chaos.map(|c| ((div_ex / c) * 100.0).round() / 100.0);
@@ -1350,11 +1423,11 @@ impl AtlasDb {
             }
         }
 
-        // Prevent mixing stale 112 Ex seed candles with a live divine_in_exalted divisor (which plotted ~0.30 DIV for 1 Divine Orb).
+        // Prevent mixing non-live candles with a live divine_in_exalted divisor.
         if let Some(div_ex) = div {
-            let was_seed = self.get_config("market_feed_mode", "seed") != "live";
+            let was_non_live = self.get_config("market_feed_mode", "empty") != "live";
             let bucket_ts = Utc::now().format("%H:%M").to_string();
-            if was_seed {
+            if was_non_live {
                 self.conn
                     .execute(
                         "DELETE FROM aggregated_candle WHERE item_id = 'divine_orb'",
@@ -1383,14 +1456,14 @@ impl AtlasDb {
                 .map_err(|e| e.to_string())?;
         }
 
-        // Never show stale demo +4.35% arbitrage profit under a live market banner.
+        // Invalidate any stale arbitrage profit when switching to live rates without a live multi-leg orderbook.
         self.conn
             .execute(
                 "UPDATE arbitrage_opportunity
                  SET net_profit_pct = NULL,
                      opportunity_score = NULL,
                      excluded_reason = 'Sin orderbook multi-leg en vivo: verificar spreads reales manualmente en Currency Exchange.'
-                 WHERE id = 'arb_tri_ex_ch_div'",
+                 WHERE net_profit_pct IS NOT NULL",
                 [],
             )
             .map_err(|e| e.to_string())?;

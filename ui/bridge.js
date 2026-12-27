@@ -98,6 +98,10 @@ export const atlasBridge = {
       res_chaos: resChaos,
     });
   },
+  async parsePob2Preview(raw) {
+    if (isTauri()) return tauriInvoke("parse_pob2_character_cmd", { raw });
+    return httpJson("/api/character/parse-pob2", "POST", { raw });
+  },
   async importPob2(raw) {
     if (isTauri()) return tauriInvoke("import_pob2_character_cmd", { raw });
     return httpJson("/api/character/import-pob2", "POST", { raw });

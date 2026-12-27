@@ -328,7 +328,7 @@ pub fn parse_pob2_xml(
         class_name,
         ascendancy,
         level,
-        league: "Conquerors of Wraeclast".to_string(),
+        league: String::new(),
         area_tier: "PoB2 Import".to_string(),
         life,
         energy_shield,

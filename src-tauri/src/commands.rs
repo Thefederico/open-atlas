@@ -16,9 +16,9 @@ use crate::knowledge::poe2_verified_facts;
 use crate::models::{
     AiProviderUpsert, AuthOverviewSnapshot, CharacterProfile, CharacterProfileUpdate,
     ClerkSessionView, DetectedPaths, FilterDiff, FilterStageState, GggOAuthConfigView,
-    GggOAuthStatusView, GuildMissionResult, LibraryRuleDto, ModeBCaptureAck, ProviderApiFormat,
-    ProviderLocality, ProviderProbeRequest, ProviderProbeResult, SaveSetupRequest,
-    WorkspaceSnapshot,
+    GggOAuthStatusView, GuildMissionResult, LibraryRuleDto, ModeBCaptureAck, PriceState,
+    ProviderApiFormat, ProviderLocality, ProviderProbeRequest, ProviderProbeResult,
+    SaveSetupRequest, WorkspaceSnapshot,
 };
 use crate::platform::{
     apply_staged_filter_atomic, detect_capabilities_with_mode_b, enforce_mode_b_capture_policy,
@@ -287,9 +287,7 @@ impl AppState {
     pub fn save_setup_config(&self, req: SaveSetupRequest) -> Result<WorkspaceSnapshot, String> {
         let new_filter_path = {
             let db = self.db.lock().expect("db lock");
-            db.save_setup_config(&req)?;
-            if let Some(ref char_update) = req.character {
-                let updated = db.save_manual_character_update(char_update)?;
+            if let Some(updated) = db.save_setup_config_atomic(&req)? {
                 self.recompute_mission_for_character_locked(&db, &updated);
             }
             let saved_filter = db.get_config("filter_path", "");
@@ -551,12 +549,33 @@ impl AppState {
         }
     }
 
+    pub fn parse_pob2_preview(&self, raw: &str) -> Result<CharacterProfile, String> {
+        let xml = decode_pob2_xml(raw)?;
+        let (budget_ex, budget_div, active_league) = {
+            let db = self.db.lock().expect("db lock");
+            let current = db.get_character();
+            (
+                current.budget_exalted,
+                current.budget_divine,
+                db.get_config("active_league", ""),
+            )
+        };
+        let mut parsed = parse_pob2_xml(&xml, budget_ex, budget_div)?;
+        if parsed.league.trim().is_empty() && !active_league.trim().is_empty() {
+            parsed.league = active_league;
+        }
+        Ok(parsed)
+    }
+
     pub fn import_pob2_character(&self, raw: &str) -> Result<WorkspaceSnapshot, String> {
         let xml = decode_pob2_xml(raw)?;
         {
             let db = self.db.lock().expect("db lock");
             let current = db.get_character();
-            let imported = parse_pob2_xml(&xml, current.budget_exalted, current.budget_divine)?;
+            let mut imported = parse_pob2_xml(&xml, current.budget_exalted, current.budget_divine)?;
+            if imported.league.trim().is_empty() {
+                imported.league = db.get_config("active_league", "");
+            }
             db.save_character_profile(&imported)?;
             self.recompute_mission_for_character_locked(&db, &imported);
         }
@@ -895,18 +914,31 @@ impl AppState {
                     match db.apply_live_economy_rates(&live) {
                         Ok(true) => {
                             live_note = Some("poe.ninja en vivo aplicado".to_string());
-                            eco_bucket.to_health(Some(eco_ms.max(1)), Some("poe.ninja en vivo aplicado".to_string()))
+                            eco_bucket.to_health_with_freshness(
+                                Some(eco_ms.max(1)),
+                                PriceState::Fresh,
+                                Some("poe.ninja en vivo aplicado".to_string()),
+                            )
                         }
-                        Ok(false) => eco_bucket.to_health(
+                        Ok(false) => eco_bucket.to_health_with_freshness(
                             Some(eco_ms.max(1)),
+                            PriceState::Null,
                             Some("Feed respondió sin tasas positivas válidas".to_string()),
                         ),
-                        Err(e) => eco_bucket.to_health(Some(eco_ms.max(1)), Some(e)),
+                        Err(e) => eco_bucket.to_health_with_freshness(
+                            Some(eco_ms.max(1)),
+                            PriceState::Null,
+                            Some(e),
+                        ),
                     }
                 }
                 Err(err) => {
                     let err_note = err.clone();
-                    eco_bucket.to_health(Some(eco_ms.max(1)), Some(err_note))
+                    eco_bucket.to_health_with_freshness(
+                        Some(eco_ms.max(1)),
+                        PriceState::Null,
+                        Some(err_note),
+                    )
                 }
             };
             drop(eco_bucket);

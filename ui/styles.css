@@ -1149,6 +1149,23 @@ body.is-thinking .prompt-form { border-bottom-color: #fb923c; }
   .quiet-details {
     margin-top: 8px;
   }
+  #view-mercado .chart-wrap {
+    margin: 6px 0 8px;
+    padding: 8px 10px;
+  }
+  #view-mercado #timeMachineSvg {
+    max-height: 148px;
+  }
+  #view-mercado .table-wrap {
+    margin-top: 6px;
+  }
+  #view-mercado .clean-table th,
+  #view-mercado .clean-table td {
+    padding: 6px 8px 6px 0;
+  }
+  #view-mercado #auditSummary {
+    font-size: 12px;
+  }
   .workspace-dock {
     flex-shrink: 0;
     border-top: 1px solid var(--line);

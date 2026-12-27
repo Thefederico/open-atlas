@@ -169,3 +169,17 @@ ts	id	event	commit	hash	note	result
 2026-12-27T23:44:14Z	filter-atomic-bak	sync	e78b7e4	e08b41c80c1c1411	Reviewed platform.rs localized Spanish mode_a_rule and ggg_tos_note; filter atomic apply untouched and test green	holds
 2026-12-27T23:44:14Z	mode-b-strict-hotkey	run	e78b7e4	18dca784b352e187	exit 0, 0.2 s	holds
 2026-12-27T23:44:14Z	mode-b-strict-hotkey	sync	e78b7e4	18dca784b352e187	Reviewed platform.rs localized Spanish strings; strict hotkey enforcement untouched and test green	holds
+2026-12-27T23:58:12Z	guild-max-retries	run	0ad5f94	025d8e12a629c8ec	exit 0, 1.9 s	holds
+2026-12-27T23:58:14Z	guild-max-retries	sync	0ad5f94	025d8e12a629c8ec	Reviewed guild.rs empty-item filter and dynamic gap-based trade2 links; Guardian invariants untouched	holds
+2026-12-27T23:58:14Z	token-bucket-80pct	run	0ad5f94	ff02df17f8aedd42	exit 0, 0.3 s	holds
+2026-12-27T23:58:15Z	token-bucket-80pct	sync	0ad5f94	ff02df17f8aedd42	Reviewed ingest.rs to_health_with_freshness; 80% cap and circuit breaker untouched	holds
+2026-12-27T23:58:15Z	filter-atomic-bak	run	0ad5f94	ceb3162c42f34ab8	exit 0, 0.1 s	holds
+2026-12-27T23:58:15Z	filter-atomic-bak	sync	0ad5f94	ceb3162c42f34ab8	Reviewed commands.rs atomic setup transaction and refresh freshness; .filter/.bak apply untouched	holds
+2026-12-27T23:58:15Z	null-not-zero-arbitrage	run	0ad5f94	2fab1c5091b499d7	exit 0, 0.2 s	holds
+2026-12-27T23:58:15Z	null-not-zero-arbitrage	sync	0ad5f94	2fab1c5091b499d7	Reviewed db.rs atomic setup, path checks, and live arbitrage invalidation; NULL!=0 holds	holds
+2026-12-27T23:58:15Z	ai-provider-key-mask-and-fallback	run	0ad5f94	fee34f9ba01af717	exit 0, 0.1 s	holds
+2026-12-27T23:58:15Z	ai-provider-key-mask-and-fallback	sync	0ad5f94	fee34f9ba01af717	Reviewed db.rs and commands.rs Round 1 fixes; provider key masking untouched	holds
+2026-12-27T23:58:15Z	pob2-null-and-origin	run	0ad5f94	5435d7571db32dc3	exit 0, 0.6 s	holds
+2026-12-27T23:58:16Z	pob2-null-and-origin	sync	0ad5f94	5435d7571db32dc3	Reviewed pob2.rs removing hardcoded league; NULL and origin invariants hold	holds
+2026-12-27T23:58:16Z	zero-dummy-setup-null	run	0ad5f94	fee34f9ba01af717	exit 0, 0.3 s	holds
+2026-12-27T23:58:17Z	zero-dummy-setup-null	sync	0ad5f94	fee34f9ba01af717	Reviewed db.rs and commands.rs Round 1 atomic setup, directory/.filter rejection, and PoB2 preview origin preservation	holds

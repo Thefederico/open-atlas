@@ -310,6 +310,7 @@ function slotIconKey(slotName) {
   const map = {
     Weapon: "weapon",
     Helm: "helm",
+    Helmet: "helm",
     Offhand: "offhand",
     Amulet: "amulet",
     "Body Armour": "chest",
@@ -343,6 +344,7 @@ let currentTmUnit = "EX";
 let setupStep = 1;
 let setupDismissed = false;
 let setupOpenedManually = false;
+let pendingCharMeta = null;
 let showMadBand = FEATURES.timeMachineMadBand;
 
 function switchView(name) {
@@ -433,8 +435,13 @@ function renderSnapshot(data) {
   const budgetInput = document.getElementById("inputBudgetEx");
   const chaosInput = document.getElementById("inputResChaos");
   const hasCharProfile = Boolean(data.character?.name?.trim());
+  const hasBudgetOrChaos =
+    (data.character?.budget_exalted || 0) > 0 || data.character?.res_chaos != null;
   if (budgetInput) {
-    budgetInput.value = hasCharProfile ? String(Math.round(data.character.budget_exalted || 0)) : "";
+    budgetInput.value =
+      hasCharProfile || hasBudgetOrChaos
+        ? String(Math.round(data.character.budget_exalted || 0))
+        : "";
     budgetInput.placeholder = hasCharProfile ? "0" : "NULL";
   }
   if (chaosInput) chaosInput.value = data.character.res_chaos != null ? String(data.character.res_chaos) : "";
@@ -827,31 +834,85 @@ function populateSetupForm(data, { preservePaths = false } = {}) {
   if (errEl) errEl.textContent = "";
 }
 
-function collectCharacterDraft() {
+function validateSetupCharacterInputs() {
   const skip = Boolean(document.getElementById("chkSetupSkipChar")?.checked);
-  if (skip) return null;
+  if (skip) return { ok: true, draft: null };
   const name = document.getElementById("setupCharName")?.value.trim() || "";
-  if (!name) return null;
-  const budgetExRaw = document.getElementById("setupCharBudgetEx")?.value.trim() || "";
-  const budgetDivRaw = document.getElementById("setupCharBudgetDiv")?.value.trim() || "";
-  return {
-    name,
-    class_name: document.getElementById("setupCharClass")?.value.trim() || "",
-    ascendancy: document.getElementById("setupCharAscendancy")?.value.trim() || "",
-    level: parseOptionalInt("setupCharLevel"),
-    league: document.getElementById("setupLeague")?.value.trim() || "",
-    area_tier: document.getElementById("setupCharArea")?.value.trim() || "",
-    life: parseOptionalInt("setupCharLife"),
-    energy_shield: parseOptionalInt("setupCharEs"),
-    spirit_used: parseOptionalInt("setupCharSpiritUsed"),
-    spirit_max: parseOptionalInt("setupCharSpiritMax"),
-    res_fire: parseOptionalInt("setupCharResFire"),
-    res_cold: parseOptionalInt("setupCharResCold"),
-    res_lightning: parseOptionalInt("setupCharResLight"),
-    res_chaos: parseOptionalInt("setupCharResChaos"),
-    budget_exalted: budgetExRaw === "" ? 0 : Math.max(0, Number(budgetExRaw) || 0),
-    budget_divine: budgetDivRaw === "" ? 0 : Math.max(0, Number(budgetDivRaw) || 0),
+  if (!name) {
+    return {
+      ok: false,
+      error: "Ingresa el nombre del personaje o marca 'Saltar personaje por ahora'.",
+    };
+  }
+  if (name.length > 64) {
+    return { ok: false, error: "El nombre del personaje no puede superar 64 caracteres." };
+  }
+  const readNum = (id, label, { min = -Infinity, max = Infinity, integer = false } = {}) => {
+    const raw = document.getElementById(id)?.value.trim() || "";
+    if (raw === "") return { ok: true, value: null };
+    const n = Number(raw);
+    if (!Number.isFinite(n)) {
+      return { ok: false, error: `${label} debe ser un número válido.` };
+    }
+    if (integer && !Number.isInteger(n)) {
+      return { ok: false, error: `${label} debe ser un número entero.` };
+    }
+    if (n < min || n > max) {
+      return { ok: false, error: `${label} debe estar entre ${min} y ${max}.` };
+    }
+    return { ok: true, value: n };
   };
+
+  const budgetEx = readNum("setupCharBudgetEx", "Presupuesto Exalted", { min: 0 });
+  if (!budgetEx.ok) return budgetEx;
+  const budgetDiv = readNum("setupCharBudgetDiv", "Presupuesto Divine", { min: 0 });
+  if (!budgetDiv.ok) return budgetDiv;
+  const level = readNum("setupCharLevel", "Nivel", { min: 1, max: 100, integer: true });
+  if (!level.ok) return level;
+  const resFire = readNum("setupCharResFire", "Resistencia de Fuego %", { min: -100, max: 90, integer: true });
+  if (!resFire.ok) return resFire;
+  const resCold = readNum("setupCharResCold", "Resistencia de Frío %", { min: -100, max: 90, integer: true });
+  if (!resCold.ok) return resCold;
+  const resLight = readNum("setupCharResLight", "Resistencia de Rayo %", { min: -100, max: 90, integer: true });
+  if (!resLight.ok) return resLight;
+  const resChaos = readNum("setupCharResChaos", "Resistencia de Caos %", { min: -100, max: 90, integer: true });
+  if (!resChaos.ok) return resChaos;
+  const life = readNum("setupCharLife", "Vida", { min: 0, integer: true });
+  if (!life.ok) return life;
+  const es = readNum("setupCharEs", "Energy Shield", { min: 0, integer: true });
+  if (!es.ok) return es;
+  const spiritUsed = readNum("setupCharSpiritUsed", "Spirit usado", { min: 0, integer: true });
+  if (!spiritUsed.ok) return spiritUsed;
+  const spiritMax = readNum("setupCharSpiritMax", "Spirit máx", { min: 0, integer: true });
+  if (!spiritMax.ok) return spiritMax;
+
+  return {
+    ok: true,
+    draft: {
+      name,
+      class_name: document.getElementById("setupCharClass")?.value.trim() || "",
+      ascendancy: document.getElementById("setupCharAscendancy")?.value.trim() || "",
+      level: level.value,
+      league: document.getElementById("setupLeague")?.value.trim() || "",
+      area_tier: document.getElementById("setupCharArea")?.value.trim() || "",
+      life: life.value,
+      energy_shield: es.value,
+      spirit_used: spiritUsed.value,
+      spirit_max: spiritMax.value,
+      res_fire: resFire.value,
+      res_cold: resCold.value,
+      res_lightning: resLight.value,
+      res_chaos: resChaos.value,
+      budget_exalted: budgetEx.value ?? 0,
+      budget_divine: budgetDiv.value ?? 0,
+    },
+  };
+}
+
+function collectCharacterDraft() {
+  const checked = validateSetupCharacterInputs();
+  if (!checked.ok) throw new Error(checked.error);
+  return checked.draft;
 }
 
 function renderSetupReview() {
@@ -861,7 +922,8 @@ function renderSetupReview() {
   const clientTxt = document.getElementById("setupClientTxtPath")?.value.trim() || "";
   const filterPath = document.getElementById("setupFilterPath")?.value.trim() || "";
   const league = document.getElementById("setupLeague")?.value.trim() || "";
-  const ch = collectCharacterDraft();
+  const checked = validateSetupCharacterInputs();
+  const ch = checked.ok ? checked.draft : null;
   const fmt = (v, suffix = "") =>
     v == null || v === ""
       ? `<strong class="is-null">NULL</strong>`
@@ -927,6 +989,7 @@ function openSetupWizard(data = snapshot, { auto = false } = {}) {
   const wizard = document.getElementById("setupWizard");
   if (!wizard) return;
   setupOpenedManually = !auto;
+  pendingCharMeta = null;
   populateSetupForm(data);
   setSetupStep(1);
   wizard.hidden = false;
@@ -1288,6 +1351,7 @@ function renderSkills(skills) {
 }
 
 function renderOverlayItems(items) {
+  const askBtn = document.getElementById("ovAskMago");
   if (!items || !items.length) {
     document.getElementById("itemPicks").innerHTML = "";
     document.getElementById("ovIcon").innerHTML = "";
@@ -1298,7 +1362,17 @@ function renderOverlayItems(items) {
     priceEl.classList.add("is-null");
     document.getElementById("ovMeta").textContent =
       "SQLite está vacío. Pulsa Actualizar mercado en la vista Mercado.";
+    if (askBtn) {
+      askBtn.disabled = true;
+      askBtn.classList.remove("btn-primary");
+      askBtn.classList.add("btn-quiet");
+    }
     return;
+  }
+  if (askBtn) {
+    askBtn.disabled = false;
+    askBtn.classList.add("btn-primary");
+    askBtn.classList.remove("btn-quiet");
   }
   const sel = items.find((m) => m.id === selectedItemId) || items[0];
   selectedItemId = sel.id;
@@ -1773,13 +1847,8 @@ function wireControls() {
 
   document.getElementById("btnSetupDetect")?.addEventListener("click", () => runDetectPaths("setupDetectNote"));
   document.getElementById("btnConfigDetectPaths")?.addEventListener("click", async () => {
-    const det = await runDetectPaths("configDetectNote");
-    if (det) {
-      openSetupWizard(snapshot, { auto: false });
-      if (det.poe2_install_path) document.getElementById("setupInstallPath").value = det.poe2_install_path;
-      if (det.client_txt_path) document.getElementById("setupClientTxtPath").value = det.client_txt_path;
-      if (det.filter_path) document.getElementById("setupFilterPath").value = det.filter_path;
-    }
+    openSetupWizard(snapshot, { auto: false });
+    await runDetectPaths("setupDetectNote");
   });
   document.getElementById("btnOpenSetupWizard")?.addEventListener("click", () => openSetupWizard(snapshot, { auto: false }));
   document.getElementById("btnBannerOpenSetup")?.addEventListener("click", () => openSetupWizard(snapshot, { auto: false }));
@@ -1790,15 +1859,15 @@ function wireControls() {
   });
   document.getElementById("btnSetupBack")?.addEventListener("click", () => setSetupStep(setupStep - 1));
   document.getElementById("btnSetupNext")?.addEventListener("click", () => {
+    const errEl = document.getElementById("setupFormError");
     if (setupStep === 2) {
-      const skip = Boolean(document.getElementById("chkSetupSkipChar")?.checked);
-      const name = document.getElementById("setupCharName")?.value.trim() || "";
-      if (!skip && !name) {
-        document.getElementById("setupFormError").textContent =
-          "Ingresa el nombre del personaje o marca 'Saltar personaje por ahora'.";
+      const checked = validateSetupCharacterInputs();
+      if (!checked.ok) {
+        if (errEl) errEl.textContent = checked.error;
         return;
       }
     }
+    if (errEl) errEl.textContent = "";
     setSetupStep(setupStep + 1);
   });
 
@@ -1818,11 +1887,34 @@ function wireControls() {
     const raw = document.getElementById("setupPobRaw")?.value || "";
     const noteEl = document.getElementById("setupPobNote");
     try {
-      const updated = await atlasBridge.importPob2(raw);
-      snapshot = updated;
-      populateSetupForm(updated, { preservePaths: true });
+      const preview = await atlasBridge.parsePob2Preview(raw);
+      pendingCharMeta = {
+        source_origin: preview.source_origin || "pob2",
+        slots: preview.slots || [],
+        gems: preview.gems || [],
+        passive_nodes_count: preview.passive_nodes_count ?? null,
+      };
+      const setVal = (id, v) => {
+        const el = document.getElementById(id);
+        if (el) el.value = v == null ? "" : String(v);
+      };
+      setVal("setupCharName", preview.name || "");
+      setVal("setupCharClass", preview.class_name || "");
+      setVal("setupCharAscendancy", preview.ascendancy || "");
+      setVal("setupCharLevel", preview.level);
+      setVal("setupCharArea", preview.area_tier || "");
+      setVal("setupCharResFire", preview.res_fire);
+      setVal("setupCharResCold", preview.res_cold);
+      setVal("setupCharResLight", preview.res_lightning);
+      setVal("setupCharResChaos", preview.res_chaos);
+      setVal("setupCharLife", preview.life);
+      setVal("setupCharEs", preview.energy_shield);
+      setVal("setupCharSpiritUsed", preview.spirit_used);
+      setVal("setupCharSpiritMax", preview.spirit_max);
+      const skipChk = document.getElementById("chkSetupSkipChar");
+      if (skipChk) skipChk.checked = false;
       if (noteEl) {
-        noteEl.textContent = `PoB2 importado: ${updated.character.name} (${updated.character.slots.length} ítems, ${updated.character.gems.length} gemas). Revisa en Manual o avanza a Confirmar.`;
+        noteEl.textContent = `PoB2 decodificado (sin guardar aún): ${preview.name} (${pendingCharMeta.slots.length} ítems, ${pendingCharMeta.gems.length} gemas). Confirma en el paso 3.`;
       }
       document.getElementById("btnSetupCharManual")?.click();
     } catch (err) {
@@ -1836,12 +1928,14 @@ function wireControls() {
     errEl.textContent = "";
     btn.disabled = true;
     try {
+      const charDraft = collectCharacterDraft();
       const req = {
         poe2_install_path: document.getElementById("setupInstallPath")?.value.trim() || "",
         client_txt_path: document.getElementById("setupClientTxtPath")?.value.trim() || "",
         filter_path: document.getElementById("setupFilterPath")?.value.trim() || "",
         league: document.getElementById("setupLeague")?.value.trim() || "",
-        character: collectCharacterDraft(),
+        character: charDraft,
+        character_meta: charDraft ? pendingCharMeta : null,
       };
       const updated = await atlasBridge.saveSetupConfig(req);
       closeSetupWizard({ dismissed: false });

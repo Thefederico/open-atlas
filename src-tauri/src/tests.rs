@@ -1461,6 +1461,7 @@ Item Level: 75
                     budget_exalted: 25.0,
                     budget_divine: 0.5,
                 }),
+                character_meta: None,
             })
             .unwrap();
 
@@ -1507,6 +1508,7 @@ Item Level: 75
                 filter_path: String::new(),
                 league: "Standard".into(),
                 character: None,
+                character_meta: None,
             })
             .is_err());
 
@@ -1555,5 +1557,148 @@ Item Level: 75
         let det = state.detect_poe2_paths();
         assert!(!det.checked_locations.is_empty());
         assert!(det.filter_path.is_some());
+    }
+
+    #[test]
+    fn round1_review_regressions_atomic_setup_paths_pob2_origin_and_filter() {
+        let tmp = TempDir::new().unwrap();
+        let dir_target = tmp.path().join("some_dir");
+        fs::create_dir_all(&dir_target).unwrap();
+        let not_filter = tmp.path().join("Client.txt");
+        fs::write(&not_filter, "do not overwrite").unwrap();
+        let state = AppState::initialize(tmp.path().join("data")).unwrap();
+
+        // F1: Failed character validation rolls back paths and setup_completed atomically.
+        let fail = state.save_setup_config(SaveSetupRequest {
+            poe2_install_path: "/Applications/Path of Exile 2.app".into(),
+            client_txt_path: String::new(),
+            filter_path: tmp.path().join("safe.filter").display().to_string(),
+            league: "Standard".into(),
+            character: Some(CharacterProfileUpdate {
+                name: "   ".into(),
+                class_name: "Monk".into(),
+                ascendancy: String::new(),
+                level: Some(50),
+                league: "Standard".into(),
+                area_tier: String::new(),
+                life: None,
+                energy_shield: None,
+                spirit_used: None,
+                spirit_max: None,
+                res_fire: None,
+                res_cold: None,
+                res_lightning: None,
+                res_chaos: None,
+                budget_exalted: 0.0,
+                budget_divine: 0.0,
+            }),
+            character_meta: None,
+        });
+        assert!(fail.is_err());
+        let snap_after_fail = state.snapshot();
+        assert!(!snap_after_fail.setup.completed);
+        assert!(snap_after_fail.setup.poe2_install_path.is_empty());
+
+        // F3: Reject directories and non-.filter files as filter_path or client_txt_path.
+        for (bad_client, bad_filter) in [
+            (dir_target.display().to_string(), String::new()),
+            (String::new(), dir_target.display().to_string()),
+            (String::new(), not_filter.display().to_string()),
+        ] {
+            assert!(state
+                .save_setup_config(SaveSetupRequest {
+                    poe2_install_path: String::new(),
+                    client_txt_path: bad_client,
+                    filter_path: bad_filter,
+                    league: "Standard".into(),
+                    character: None,
+                    character_meta: None,
+                })
+                .is_err());
+        }
+
+        // F2: Read-only PoB2 preview leaves DB untouched; Save with character_meta persists Pob2 origin and later edits preserve it.
+        let pob_xml = r#"<PathOfBuilding2><Build level="64" className="Monk" ascendClassName="Invoker" characterName="PobPreview_Exile"><PlayerStat stat="Life" value="1800"/></Build></PathOfBuilding2>"#;
+        let preview = state.parse_pob2_preview(pob_xml).unwrap();
+        assert_eq!(preview.name, "PobPreview_Exile");
+        assert_eq!(preview.source_origin, CharacterSourceOrigin::Pob2);
+        assert!(state.snapshot().character.name.is_empty());
+
+        let valid_filter = tmp.path().join("ok.filter");
+        let saved = state
+            .save_setup_config(SaveSetupRequest {
+                poe2_install_path: String::new(),
+                client_txt_path: String::new(),
+                filter_path: valid_filter.display().to_string(),
+                league: "Standard".into(),
+                character: Some(CharacterProfileUpdate {
+                    name: preview.name.clone(),
+                    class_name: preview.class_name.clone(),
+                    ascendancy: preview.ascendancy.clone(),
+                    level: preview.level,
+                    league: "Standard".into(),
+                    area_tier: preview.area_tier.clone(),
+                    life: preview.life,
+                    energy_shield: preview.energy_shield,
+                    spirit_used: preview.spirit_used,
+                    spirit_max: preview.spirit_max,
+                    res_fire: preview.res_fire,
+                    res_cold: preview.res_cold,
+                    res_lightning: preview.res_lightning,
+                    res_chaos: preview.res_chaos,
+                    budget_exalted: 10.0,
+                    budget_divine: 0.0,
+                }),
+                character_meta: Some(crate::models::CharacterImportMeta {
+                    source_origin: Some(CharacterSourceOrigin::Pob2),
+                    slots: Some(preview.slots),
+                    gems: Some(preview.gems),
+                    passive_nodes_count: preview.passive_nodes_count,
+                }),
+            })
+            .unwrap();
+        assert_eq!(saved.character.source_origin, CharacterSourceOrigin::Pob2);
+
+        // Re-saving via wizard with character_meta: None preserves Pob2 origin.
+        let resaved = state
+            .save_setup_config(SaveSetupRequest {
+                poe2_install_path: String::new(),
+                client_txt_path: String::new(),
+                filter_path: valid_filter.display().to_string(),
+                league: "Standard".into(),
+                character: Some(CharacterProfileUpdate {
+                    name: "PobPreview_Exile".into(),
+                    class_name: "Monk".into(),
+                    ascendancy: "Invoker".into(),
+                    level: Some(64),
+                    league: "Standard".into(),
+                    area_tier: "PoB2 Import".into(),
+                    life: Some(1800),
+                    energy_shield: None,
+                    spirit_used: None,
+                    spirit_max: None,
+                    res_fire: None,
+                    res_cold: None,
+                    res_lightning: None,
+                    res_chaos: None,
+                    budget_exalted: 15.0,
+                    budget_divine: 0.0,
+                }),
+                character_meta: None,
+            })
+            .unwrap();
+        assert_eq!(resaved.character.source_origin, CharacterSourceOrigin::Pob2);
+
+        // F4: Empty restricted_items emits zero dummy Goldshaper/Gatecrasher/Sanguar rules.
+        let filter_txt = crate::guild::build_poe2_filter_text("Standard", &[]);
+        assert!(!filter_txt.contains("Goldshaper"));
+        assert!(!filter_txt.contains("Gatecrasher"));
+        assert!(!filter_txt.contains("Sanguar"));
+        assert!(!filter_txt.contains("Conquerors of Wraeclast"));
+
+        // F8: Error health reports PriceState::Null instead of FRESH.
+        let bucket = crate::ingest::TokenBucket::new("test", 10);
+        let h = bucket.to_health_with_freshness(Some(42), PriceState::Null, Some("error".into()));
+        assert_eq!(h.freshness, PriceState::Null);
     }
 }

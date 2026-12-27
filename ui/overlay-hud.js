@@ -21,6 +21,9 @@ async function hydrateHud() {
       const short = nul.name.split("(")[0].trim();
       items.push({ text: `${short}: sin datos`, isNull: true });
     }
+    if (!items.length) {
+      items.push({ text: "sin datos", isNull: true });
+    }
     strip.innerHTML = items
       .map(
         (p) =>

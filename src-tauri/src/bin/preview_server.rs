@@ -221,17 +221,18 @@ fn handle_request(mut req: Request, state: &AppState, canon_root: &Path, port: &
                         return;
                     }
                 };
-                if let Ok(p) = serde_json::from_str::<SaveSetupRequest>(&buf) {
-                    match state.save_setup_config(p) {
+                match serde_json::from_str::<SaveSetupRequest>(&buf) {
+                    Ok(p) => match state.save_setup_config(p) {
                         Ok(snap) => {
                             let _ = req.respond(json_response(200, serde_json::to_string(&snap).unwrap()));
                         }
                         Err(e) => {
                             let _ = req.respond(json_error(400, &e));
                         }
+                    },
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, &format!("Datos inválidos en el formulario: {e}")));
                     }
-                } else {
-                    let _ = req.respond(json_error(400, "invalid setup payload"));
                 }
             }
             (&Method::Post, "/api/character/full") => {
@@ -242,17 +243,18 @@ fn handle_request(mut req: Request, state: &AppState, canon_root: &Path, port: &
                         return;
                     }
                 };
-                if let Ok(p) = serde_json::from_str::<CharacterProfileUpdate>(&buf) {
-                    match state.update_character_full(p) {
+                match serde_json::from_str::<CharacterProfileUpdate>(&buf) {
+                    Ok(p) => match state.update_character_full(p) {
                         Ok(snap) => {
                             let _ = req.respond(json_response(200, serde_json::to_string(&snap).unwrap()));
                         }
                         Err(e) => {
                             let _ = req.respond(json_error(400, &e));
                         }
+                    },
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, &format!("Datos inválidos del personaje: {e}")));
                     }
-                } else {
-                    let _ = req.respond(json_error(400, "invalid character payload"));
                 }
             }
             (&Method::Get, "/api/time-machine") => {
@@ -382,6 +384,27 @@ fn handle_request(mut req: Request, state: &AppState, canon_root: &Path, port: &
                     }
                 } else {
                     let _ = req.respond(json_error(400, "invalid payload"));
+                }
+            }
+            (&Method::Post, "/api/character/parse-pob2") => {
+                let buf = match read_bounded_body(&mut req) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = req.respond(json_error(400, e));
+                        return;
+                    }
+                };
+                if let Ok(p) = serde_json::from_str::<RawTextPayload>(&buf) {
+                    match state.parse_pob2_preview(&p.raw) {
+                        Ok(profile) => {
+                            let _ = req.respond(json_response(200, serde_json::to_string(&profile).unwrap()));
+                        }
+                        Err(e) => {
+                            let _ = req.respond(json_error(400, &e));
+                        }
+                    }
+                } else {
+                    let _ = req.respond(json_error(400, "Datos inválidos para decodificar PoB2."));
                 }
             }
             (&Method::Post, "/api/character/import-pob2") => {

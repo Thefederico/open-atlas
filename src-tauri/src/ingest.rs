@@ -119,6 +119,15 @@ impl TokenBucket {
             BreakerState::HalfOpen => PriceState::Stale,
             BreakerState::Open => PriceState::Stale,
         };
+        self.to_health_with_freshness(latency_ms, freshness, last_error)
+    }
+
+    pub fn to_health_with_freshness(
+        &self,
+        latency_ms: Option<u32>,
+        freshness: PriceState,
+        last_error: Option<String>,
+    ) -> SourceHealth {
         SourceHealth {
             source: self.source.clone(),
             breaker: self.breaker,

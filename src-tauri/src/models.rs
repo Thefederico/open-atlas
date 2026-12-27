@@ -529,6 +529,18 @@ pub struct CharacterProfileUpdate {
     pub budget_divine: f64,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CharacterImportMeta {
+    #[serde(default)]
+    pub source_origin: Option<CharacterSourceOrigin>,
+    #[serde(default)]
+    pub slots: Option<Vec<CharacterSlot>>,
+    #[serde(default)]
+    pub gems: Option<Vec<String>>,
+    #[serde(default)]
+    pub passive_nodes_count: Option<u16>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveSetupRequest {
     pub poe2_install_path: String,
@@ -537,6 +549,8 @@ pub struct SaveSetupRequest {
     pub league: String,
     #[serde(default)]
     pub character: Option<CharacterProfileUpdate>,
+    #[serde(default)]
+    pub character_meta: Option<CharacterImportMeta>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

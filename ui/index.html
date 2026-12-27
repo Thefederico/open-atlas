@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Open Atlas</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23090809'/%3E%3Crect x='6' y='6' width='20' height='20' fill='none' stroke='%23f43f5e' stroke-width='3'/%3E%3Crect x='12' y='12' width='8' height='8' fill='%23be123c'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -535,12 +536,12 @@
 
         <div class="config-grid setup-grid-2">
           <label class="inline-field config-field">
-            <span>Presupuesto Exalted</span>
-            <input type="number" id="setupCharBudgetEx" min="0" step="1" placeholder="NULL">
+            <span>Presupuesto Exalted <small class="path-badge">0 si vacío</small></span>
+            <input type="number" id="setupCharBudgetEx" min="0" step="1" placeholder="0">
           </label>
           <label class="inline-field config-field">
-            <span>Presupuesto Divine</span>
-            <input type="number" id="setupCharBudgetDiv" min="0" step="0.1" placeholder="NULL">
+            <span>Presupuesto Divine <small class="path-badge">0 si vacío</small></span>
+            <input type="number" id="setupCharBudgetDiv" min="0" step="0.1" placeholder="0">
           </label>
         </div>
 

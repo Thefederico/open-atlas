@@ -142,6 +142,14 @@ fn set_character_profile_cmd(
 }
 
 #[tauri::command]
+fn parse_pob2_character_cmd(
+    state: State<'_, Arc<AppState>>,
+    raw: String,
+) -> Result<CharacterProfile, String> {
+    state.parse_pob2_preview(&raw)
+}
+
+#[tauri::command]
 fn import_pob2_character_cmd(
     state: State<'_, Arc<AppState>>,
     raw: String,
@@ -354,6 +362,7 @@ pub fn run() {
             get_library_facts,
             refresh_market_sources_cmd,
             set_character_profile_cmd,
+            parse_pob2_character_cmd,
             import_pob2_character_cmd,
             import_clipboard_character_cmd,
             sync_client_log_character_cmd,
