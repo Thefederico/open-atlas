@@ -13,14 +13,16 @@ use crate::models::{
 use crate::platform::{stage_filter_proposal, validate_poe2_filter};
 
 pub const MAX_GUARDIAN_RETRIES: u8 = 3;
-pub const LOCAL_CONTEXT_WINDOW_TOKENS: usize = 64_564;
-pub const LOCAL_MAX_OUTPUT_TOKENS: usize = 512;
+/// Native max context for `mlx-community/Qwen3-14B-4bit` (`max_position_embeddings: 40960`),
+/// kept comfortable on Apple M4 24 GB unified RAM with `--kv-bits 8` (~3.1 GiB KV + ~8.5 GiB weights).
+pub const LOCAL_CONTEXT_WINDOW_TOKENS: usize = 40_960;
+pub const LOCAL_MAX_OUTPUT_TOKENS: usize = 1_024;
 pub const LOCAL_CONTEXT_RESERVE_TOKENS: usize = 512;
 pub const LOCAL_MAX_PROMPT_TOKENS: usize =
     LOCAL_CONTEXT_WINDOW_TOKENS - LOCAL_MAX_OUTPUT_TOKENS - LOCAL_CONTEXT_RESERVE_TOKENS;
 
 /// Bounds context text to a conservative token budget (`~3 chars/token`) on a safe UTF-8 boundary
-/// so local models never overflow their configured context window (`64564` tokens).
+/// so local models never overflow their native context window (`40960` tokens).
 pub fn bound_context_to_token_budget(text: &str, max_tokens: usize) -> String {
     const CONSERVATIVE_CHARS_PER_TOKEN: usize = 3;
     const SUFFIX: &str = "\n[contexto acotado al límite de tokens]";
@@ -231,7 +233,7 @@ pub fn call_provider_inference(
     let user_msg = format!("Contexto:\n{bounded_ctx}\n\nConsulta:\n{user_prompt}");
 
     let (connect_ms, total_ms) = match provider.locality {
-        ProviderLocality::Local => (1000, 60_000),
+        ProviderLocality::Local => (1000, 90_000),
         ProviderLocality::Cloud => (2500, 12_000),
     };
     let agent = ureq::AgentBuilder::new()

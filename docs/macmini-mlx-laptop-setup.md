@@ -41,7 +41,18 @@ Useful flags:
 - `--kv-bits 4|8` — optional KV cache quantization for long contexts.
 - `--dry-run` — previews actions without closing apps or starting the server.
 
-Environment overrides: `AI_MODEL` (default `mlx-community/Qwen3-14B-4bit`), `AI_PORT` (default `8080`), `AI_CACHE_BYTES` (default `2147483648` = 2 GiB).
+Environment overrides: `AI_MODEL` (default `mlx-community/Qwen3-14B-4bit`), `AI_PORT` (default `8080`), `AI_KV_BITS` (default `8` for native 40,960 ctx in ~3.1 GiB; set empty to disable), `AI_CACHE_BYTES` (default `3758096384` = 3.5 GiB).
+
+### Context Window & KV Cache Math (`Qwen3-14B-4bit` on M4 · 24 GB)
+
+`Qwen3-14B` has native `max_position_embeddings: 40960` (no `rope_scaling`) and `160 KiB/tok` fp16 KV cache (40 layers × 8 KV heads × 128 head_dim):
+
+| Context Tokens | fp16 KV | 8-bit KV (default) | 4-bit KV | Total w/ 8.5 GB weights (8-bit KV) |
+| --- | --- | --- | --- | --- |
+| 32,768 | 5.00 GiB | 2.50 GiB | 1.25 GiB | ~11.0 GiB |
+| **40,960 (native max)** | 6.25 GiB | **3.12 GiB** | 1.56 GiB | **~11.6 GiB** |
+
+Going past `40,960` on `Qwen3-14B` exceeds its native RoPE range without scaling, so both Open Atlas (`LOCAL_CONTEXT_WINDOW_TOKENS = 40_960`, `LOCAL_MAX_PROMPT_TOKENS = 39_424`) and `ai-server-mode.sh` (`--kv-bits 8`, `3.5 GiB` prompt cache) target the full **40,960** native window safely.
 
 Verified eject result on M4:
 - `Qwen3-14B-4bit`: RAM available rose from `~6505 MiB` → `~15288 MiB` (`+8.78 GiB` released immediately on `off`).

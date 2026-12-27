@@ -11,9 +11,10 @@
 #   --dry-run            Show what would be quit/started without changing anything
 #
 # Env overrides:
-#   AI_MODEL  (default: mlx-community/Qwen3-14B-4bit)
-#   AI_PORT   (default: 8080)
-#   AI_CACHE_BYTES (default: 2147483648 = 2 GiB prompt cache cap)
+#   AI_MODEL       (default: mlx-community/Qwen3-14B-4bit)
+#   AI_PORT        (default: 8080)
+#   AI_KV_BITS     (default: 8 — holds full native 40960 ctx in ~3.1 GiB on M4 24 GB; set empty to disable)
+#   AI_CACHE_BYTES (default: 3758096384 = 3.5 GiB prompt cache cap)
 
 set -euo pipefail
 IFS=$'\n\t'
@@ -26,12 +27,12 @@ LOG_FILE="${STATE_DIR}/mlx_server.log"
 
 AI_MODEL="${AI_MODEL:-mlx-community/Qwen3-14B-4bit}"
 AI_PORT="${AI_PORT:-8080}"
-AI_CACHE_BYTES="${AI_CACHE_BYTES:-2147483648}"
+AI_CACHE_BYTES="${AI_CACHE_BYTES:-3758096384}"
 
 CMD="toggle"
 USE_LAN=0
 ENABLE_THINKING=0
-KV_BITS=""
+KV_BITS="${AI_KV_BITS-8}"
 INCLUDE_BROWSERS=0
 DO_PURGE=0
 DRY_RUN=0
@@ -294,7 +295,7 @@ start_server() {
     --model "$AI_MODEL"
     --host "$host"
     --port "$AI_PORT"
-    --max-tokens 512
+    --max-tokens 1024
     --prompt-cache-bytes "$AI_CACHE_BYTES"
   )
   if [[ "$ENABLE_THINKING" -eq 0 ]]; then

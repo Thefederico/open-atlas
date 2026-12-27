@@ -1036,7 +1036,7 @@ Item Level: 75
         assert_eq!(sanitize_llm_output("<think>solo pensamiento</think>"), None);
         assert_eq!(sanitize_llm_output("   \n\t  "), None);
 
-        // Context budget strictly fits inside LM Studio 64564-token window
+        // Context budget strictly fits inside native Qwen3-14B 40960-token window
         assert!(LOCAL_MAX_PROMPT_TOKENS < LOCAL_CONTEXT_WINDOW_TOKENS);
         assert_eq!(bound_context_to_token_budget("hola PoE 2", 100), "hola PoE 2");
         let oversized = "línea de prueba ñáéíóú\n".repeat(20);
