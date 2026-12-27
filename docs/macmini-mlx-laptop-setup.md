@@ -7,12 +7,13 @@ Clean split across your machines:
 
 ## Measured Performance (Apple M4 · 24 GB)
 
-| Engine & Model | Memory | Speed | Live Mission Result |
-| --- | --- | --- | --- |
-| LM Studio · `Qwen3.5-9B-MLX-8bit` | ~9.7 GiB | ~10.4–11.5 tok/s | 12.56s (`reasoning_effort: "none"`), 148.66s timeout with thinking ON |
-| **`mlx_lm.server` · `Qwen3.5-9B-MLX-4bit`** | **~5.1–5.3 GiB** | **21.9 tok/s gen / 24.6 tok/s prompt** | **9.00s `APPROVED` (`retries: 0`)** |
+| Engine & Model | Peak Memory | Prefill | Generation | Live Mission Result | Quality |
+| --- | --- | --- | --- | --- | --- |
+| LM Studio · `Qwen3.5-9B-MLX-8bit` | ~9.7 GiB | — | ~10.4–11.5 tok/s | 12.56s (`none`), 148.66s timeout (thinking ON) | Good |
+| `mlx_lm.server` · `Qwen3.5-9B-MLX-4bit` | 5.29 GB | 24.6 tok/s | 21.9 tok/s | 9.00s `APPROVED` (`retries: 0`) | Minor slip ("convert ring into Divine Orb") |
+| **`mlx_lm.server` · `Qwen3-14B-4bit` (default)** | **8.47 GB** | **63.8 tok/s** | **12.8 tok/s** | **14.99s `APPROVED` (`retries: 0`)** | **Spot-on (`Amethyst Ring 16.2 Ex`, `75% T11`, `Goldshaper SIN_DATOS`)** |
 
-Switching from 8-bit to 4-bit cuts unified memory in half and roughly doubles token speed because M4 memory bandwidth (~120 GB/s) bounds decoding speed.
+`Qwen3-14B-4bit` is the default because it gives accurate PoE 2 reasoning in ~15s (prefill is 2.6× faster than `Qwen3.5-9B-MLX-4bit`) while still leaving ~6.5 GiB available during active serving and returning ~15.3 GiB on `off`. Pass `AI_MODEL=lmstudio-community/Qwen3.5-9B-MLX-4bit` if you want maximum token speed (~9s) and lower RAM (~5.3 GB).
 
 ## 1. Mac mini M4 AI Server Toggle (`scripts/ai-server-mode.sh`)
 
@@ -40,9 +41,11 @@ Useful flags:
 - `--kv-bits 4|8` — optional KV cache quantization for long contexts.
 - `--dry-run` — previews actions without closing apps or starting the server.
 
-Environment overrides: `AI_MODEL` (default `lmstudio-community/Qwen3.5-9B-MLX-4bit`), `AI_PORT` (default `8080`), `AI_CACHE_BYTES` (default `2147483648` = 2 GiB).
+Environment overrides: `AI_MODEL` (default `mlx-community/Qwen3-14B-4bit`), `AI_PORT` (default `8080`), `AI_CACHE_BYTES` (default `2147483648` = 2 GiB).
 
-Verified eject result on M4: RAM available rose from `~10826 MiB` → `~16595 MiB` immediately on `off`.
+Verified eject result on M4:
+- `Qwen3-14B-4bit`: RAM available rose from `~6505 MiB` → `~15288 MiB` (`+8.78 GiB` released immediately on `off`).
+- `Qwen3.5-9B-MLX-4bit`: RAM available rose from `~10826 MiB` → `~16595 MiB`.
 
 ## 2. Desktop PC (Windows 10/11 — PoE 2 + Open Atlas)
 
@@ -79,7 +82,7 @@ In Open Atlas → **Config** → **Agregar proveedor de IA**:
 - **Localidad:** `Local`
 - **Formato:** `OpenAI`
 - **Base URL:** `http://192.168.1.54:8080/v1` *(verify current IP with `./scripts/ai-server-mode.sh status` on the Mac mini)*
-- **Modelo:** `lmstudio-community/Qwen3.5-9B-MLX-4bit`
+- **Modelo:** `mlx-community/Qwen3-14B-4bit` *(or `lmstudio-community/Qwen3.5-9B-MLX-4bit`)*
 - **API Key:** *(empty)*
 
 > Security note: Keep `mlx_lm.server` on a trusted home LAN only — `--lan` binds without authentication.

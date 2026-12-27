@@ -11,7 +11,7 @@
 #   --dry-run            Show what would be quit/started without changing anything
 #
 # Env overrides:
-#   AI_MODEL  (default: lmstudio-community/Qwen3.5-9B-MLX-4bit)
+#   AI_MODEL  (default: mlx-community/Qwen3-14B-4bit)
 #   AI_PORT   (default: 8080)
 #   AI_CACHE_BYTES (default: 2147483648 = 2 GiB prompt cache cap)
 
@@ -21,9 +21,10 @@ IFS=$'\n\t'
 STATE_DIR="${HOME}/.cache/open-atlas-ai"
 PID_FILE="${STATE_DIR}/mlx_server.pid"
 CAFF_PID_FILE="${STATE_DIR}/caffeinate.pid"
+MODEL_FILE="${STATE_DIR}/active_model"
 LOG_FILE="${STATE_DIR}/mlx_server.log"
 
-AI_MODEL="${AI_MODEL:-lmstudio-community/Qwen3.5-9B-MLX-4bit}"
+AI_MODEL="${AI_MODEL:-mlx-community/Qwen3-14B-4bit}"
 AI_PORT="${AI_PORT:-8080}"
 AI_CACHE_BYTES="${AI_CACHE_BYTES:-2147483648}"
 
@@ -202,10 +203,14 @@ show_status() {
   local lan_ip
   lan_ip="$(get_lan_ip)"
   if pid="$(server_pid)"; then
+    local active_model="$AI_MODEL"
+    if [[ -f "$MODEL_FILE" ]]; then
+      active_model="$(cat "$MODEL_FILE" 2>/dev/null || printf '%s' "$AI_MODEL")"
+    fi
     log "Estado: ON (mlx_lm.server PID ${pid}, puerto ${AI_PORT})"
     log "URL local:  http://127.0.0.1:${AI_PORT}/v1"
     log "URL LAN:    http://${lan_ip}:${AI_PORT}/v1"
-    log "Modelo:     ${AI_MODEL}"
+    log "Modelo:     ${active_model}"
     log "Log:        ${LOG_FILE}"
   else
     log "Estado: OFF (ningún servidor mlx_lm.server activo)"
@@ -237,9 +242,9 @@ stop_server() {
       kill -KILL "$pid" 2>/dev/null || true
       sleep 0.5
     fi
-    rm -f "$PID_FILE"
+    rm -f "$PID_FILE" "$MODEL_FILE"
   else
-    rm -f "$PID_FILE"
+    rm -f "$PID_FILE" "$MODEL_FILE"
     log "mlx_lm.server ya estaba apagado."
   fi
 
@@ -310,6 +315,7 @@ start_server() {
   nohup "$mlx_bin" "${args[@]}" >"$LOG_FILE" 2>&1 &
   local spid=$!
   printf '%s\n' "$spid" > "$PID_FILE"
+  printf '%s\n' "$AI_MODEL" > "$MODEL_FILE"
 
   # Prevent idle system/network sleep while serving
   nohup caffeinate -i -m -w "$spid" >/dev/null 2>&1 &
