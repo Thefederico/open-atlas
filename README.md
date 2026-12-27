@@ -30,6 +30,14 @@ cargo run --manifest-path src-tauri/Cargo.toml
 > - `OPEN_ATLAS_CLIENT_TXT`: tail a real PoE 2 `Client.txt` in read-only mode.
 > - `OPEN_ATLAS_MARKET_FEED_URL`: override the read-only PoE 2 currency feed (defaults to `poe.ninja` PoE 2 Exchange Overview JSON API; set `OPEN_ATLAS_DISABLE_LIVE_MARKET=1` to force offline seed mode).
 
+## Windows CI & Releases
+
+The GitHub Actions workflow [`.github/workflows/windows-ci.yml`](.github/workflows/windows-ci.yml) runs on `windows-latest` (`x86_64-pc-windows-msvc`) for pushes to `main` / `100x/**`, PRs to `main`, `v*` tags, and manual dispatch (with selectable `bundles`: `nsis,msi`, `nsis`, `msi`, or `none`).
+
+- **Checks:** validates `src-tauri/icons/icon.ico` and `tauri.conf.json`, then runs `cargo check --all-targets --locked`, `cargo test --locked` (offline/memory-vault env), and `node verify/check-currency-unit.mjs`.
+- **Artifacts (`open-atlas-windows-x64`, 14-day retention):** `open-atlas.exe`, `preview_server.exe`, NSIS `.exe` and WiX `.msi` installers, and `SHA256SUMS.txt`.
+- **Releases:** pushing a `v*` tag creates or updates a draft GitHub Release with all Windows x64 artifacts attached.
+
 ## Honest Limits
 
 - **Windows Overlays & WGC/OCR:** Win32 `WS_EX_NOACTIVATE`, `WS_EX_TOOLWINDOW`, `WS_EX_TRANSPARENT`, and Windows Graphics Capture OCR currently expose platform capability stubs (`false`) pending a native Windows CI/hardware test pass.
