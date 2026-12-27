@@ -1,6 +1,9 @@
-# Mac mini M4 AI Server (`mlx-lm`) + Laptop Setup
+# Open Atlas — 3-Machine Setup (Mac mini M4 + Windows Desktop + Dev Laptop)
 
-Verified setup for **Open Atlas** using an Apple M4 Mac mini (24 GB unified RAM) as the local/LAN inference server and a laptop running the Open Atlas client.
+Clean split across your machines:
+- **Mac mini M4 (24 GB, macOS):** Local/LAN AI inference server (`mlx_lm.server` + `Qwen3.5-9B-MLX-4bit`).
+- **Desktop PC (Windows 10/11):** Plays Path of Exile 2 and runs **Open Atlas** (Tauri v2 + Rust, Win32 `WS_EX_NOACTIVATE` / `WGC+OCR` target).
+- **Dev Laptop (any OS):** Clones the private repo for coding/review and can test `preview_server` or connect to the Mac mini over LAN.
 
 ## Measured Performance (Apple M4 · 24 GB)
 
@@ -11,13 +14,13 @@ Verified setup for **Open Atlas** using an Apple M4 Mac mini (24 GB unified RAM)
 
 Switching from 8-bit to 4-bit cuts unified memory in half and roughly doubles token speed because M4 memory bandwidth (~120 GB/s) bounds decoding speed.
 
-## 1. Mac mini AI Server Toggle (`scripts/ai-server-mode.sh`)
+## 1. Mac mini M4 AI Server Toggle (`scripts/ai-server-mode.sh`)
 
 ```bash
 # Install once (if not installed)
 uv tool install mlx-lm --upgrade
 
-# Toggle ON (cleans idle heavy apps, keeps Mac awake, exposes LAN endpoint)
+# Turn ON (cleans idle heavy apps, keeps Mac awake, exposes LAN endpoint)
 ./scripts/ai-server-mode.sh on --lan
 
 # Toggle automatically (ON -> OFF/eject, OFF -> ON)
@@ -41,9 +44,15 @@ Environment overrides: `AI_MODEL` (default `lmstudio-community/Qwen3.5-9B-MLX-4b
 
 Verified eject result on M4: RAM available rose from `~10826 MiB` → `~16595 MiB` immediately on `off`.
 
-## 2. Clone & Run on the Laptop
+## 2. Desktop PC (Windows 10/11 — PoE 2 + Open Atlas)
 
-```bash
+Prerequisites:
+- **Rust** via `rustup` (MSVC toolchain: `x86_64-pc-windows-msvc`)
+- **Visual Studio Build Tools** with *Desktop development with C++*
+- **WebView2 Runtime** (preinstalled on Windows 11)
+
+PowerShell:
+```powershell
 git clone https://github.com/Thefederico/open-atlas.git
 cd open-atlas
 git checkout 100x/zero-config-oauth-clerk
@@ -51,9 +60,19 @@ git checkout 100x/zero-config-oauth-clerk
 # Run Rust tests
 cargo test --manifest-path src-tauri/Cargo.toml
 
-# Run local preview server (or Tauri app)
-PORT=4173 cargo run --manifest-path src-tauri/Cargo.toml --bin preview_server
+# Run preview server
+$env:PORT = "4173"
+cargo run --manifest-path src-tauri/Cargo.toml --bin preview_server
+
+# Or build/run native Tauri v2 desktop app
+cargo install tauri-cli --locked
+cargo tauri dev
+# cargo tauri build
 ```
+
+> Pending Windows hardware work: in `src-tauri/src/platform.rs`, `win32_noactivate_supported` (`WS_EX_NOACTIVATE` / `WS_EX_TOOLWINDOW` / `WS_EX_TRANSPARENT`) and `wgc_ocr_supported` (`WGC+OCR`) are staged as stubs (`false`) until implemented and verified on the Windows PC alongside PoE 2.
+
+## 3. Connect Open Atlas (Windows PC or Dev Laptop) to Mac mini AI Server
 
 In Open Atlas → **Config** → **Agregar proveedor de IA**:
 - **Nombre:** `MLX Mac mini`
@@ -63,4 +82,4 @@ In Open Atlas → **Config** → **Agregar proveedor de IA**:
 - **Modelo:** `lmstudio-community/Qwen3.5-9B-MLX-4bit`
 - **API Key:** *(empty)*
 
-> Note: Keep `mlx_lm.server` on a trusted home LAN only — it binds without authentication when `--lan` is used.
+> Security note: Keep `mlx_lm.server` on a trusted home LAN only — `--lan` binds without authentication.
