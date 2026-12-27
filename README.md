@@ -8,7 +8,7 @@
 
 ## Prerequisites & Run
 
-Requires **Rust** (`cargo`, 1.77+) and Tauri v2 OS WebView dependencies (Xcode CLT + WebKit on macOS; WebView2 + MSVC on Windows). Licensed under [MIT](LICENSE).
+Requires **Rust** (`cargo`, 1.77+) and Tauri v2 OS WebView dependencies (Xcode CLT + WebKit on macOS; WebView2 + MSVC on Windows). Licensed under [GNU AGPL-3.0-or-later](LICENSE) — any modified version distributed or offered as a network service must publish its source code under the same license.
 
 ```bash
 # Run Rust unit & integration tests (NULL != 0, Token Bucket 80%, Guardián 3-retry veto, .filter/.bak)
@@ -36,4 +36,4 @@ cargo run --manifest-path src-tauri/Cargo.toml
 - **Market Feeds & `Client.txt`:** Refreshing market sources probes GGG's public leagues endpoint (recording measured latency and consuming the persistent 80% token bucket) and fetches read-only `poe.ninja` PoE 2 Exchange JSON rates into SQLite WAL (with real `TokenBucket`/error tracking in `source_health_state` and strict `NULL != 0` for unverified items); when offline, prices fall back cleanly to local `DEMO OFFLINE` seed fixtures. `Client.txt` tailing seeks at most the last 64 KiB with lossy UTF-8.
 - **LLM Inference & Multi-Provider Config:** Configure local providers (**Ollama** / **LM Studio**, auto-normalizing `/v1`, `6s` timeout) and BYOK cloud providers (**OpenAI**, **Anthropic**, **OpenRouter**, **Groq**, **Custom**, `12s` timeout) directly in the **Config** tab. API keys are masked in UI responses, stored in owner-only (`0600`) SQLite, never sent cross-origin on URL changes, and can be cleared anytime. When offline or unconfigured, El Gremio falls back cleanly to Guardián-verified Rust synthesis.
 - **Zero-Config Auth & Optional Modules:** Operates 100% without GGG OAuth (local PoB2 Base64+zlib/XML & clipboard importer with `source_origin` + `NULL` preservation, passive `Client.txt` sync, local `.filter`/`.bak` staging). `POESESSID` is strictly prohibited across Rust validation, SQLite, and El Guardián. Optional **Clerk Desktop Auth Handoff** (for future Cloud Credits) and **GGG OAuth 2.1 Public Client + PKCE** (`feature_ggg_oauth=false` by default, ephemeral `127.0.0.1` 60s loopback socket, OS credential vault only) are decoupled in [docs/oauth-clerk-architecture.md](docs/oauth-clerk-architecture.md). Mode B (WGC/OCR) defaults to strict manual hotkey (`1 human action = 1 capture`).
-- **Legal:** This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
+- **Legal:** This product isn't affiliated with, sponsored by, or endorsed by Grinding Gear Games in any way. Provided "AS IS" without warranty of any kind under the [GNU AGPL-3.0-or-later](LICENSE) license; use at your own risk.

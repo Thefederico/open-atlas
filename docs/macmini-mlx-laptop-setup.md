@@ -92,7 +92,7 @@ In Open Atlas → **Config** → **Agregar proveedor de IA**:
 - **Nombre:** `MLX Mac mini`
 - **Localidad:** `Local`
 - **Formato:** `OpenAI`
-- **Base URL:** `http://192.168.1.54:8080/v1` *(verify current IP with `./scripts/ai-server-mode.sh status` on the Mac mini)*
+- **Base URL:** `http://<LAN_IP>:8080/v1` *(verify current IP with `./scripts/ai-server-mode.sh status` on the Mac mini)*
 - **Modelo:** `mlx-community/Qwen3-14B-4bit` *(or `lmstudio-community/Qwen3.5-9B-MLX-4bit`)*
 - **API Key:** *(empty)*
 

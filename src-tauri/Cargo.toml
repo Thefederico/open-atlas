@@ -3,6 +3,7 @@ name = "open-atlas"
 version = "0.1.0"
 description = "Open Atlas — PoE 2 Tauri v2 companion with El Gremio Rust multi-agent harness"
 authors = ["Open Atlas"]
+license = "AGPL-3.0-or-later"
 edition = "2021"
 default-run = "open-atlas"
 
