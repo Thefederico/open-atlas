@@ -45,8 +45,8 @@
       </p>
 
       <div class="setup-banner" id="setupPendingBanner" style="display:none;">
-        <span>Configuración inicial pendiente (rutas PoE 2 y personaje sin definir).</span>
-        <button type="button" class="text-link" id="btnBannerOpenSetup">Abrir asistente</button>
+        <span>Configuración pendiente (rutas y personaje).</span>
+        <button type="button" class="btn btn-quiet setup-banner-btn" id="btnBannerOpenSetup">Abrir asistente</button>
       </div>
 
       <ul class="tool-steps" id="toolSteps"></ul>
@@ -463,7 +463,7 @@
       <div class="config-grid">
         <label class="inline-field config-field config-field-wide">
           <span>Carpeta de instalación de PoE 2 <small id="statusInstallPath" class="path-badge">opcional</small></span>
-          <input type="text" id="setupInstallPath" placeholder="/Applications/Path of Exile 2.app o C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2">
+          <input type="text" id="setupInstallPath" placeholder="/Applications/Path of Exile 2.app o C:\...\Path of Exile 2">
         </label>
 
         <label class="inline-field config-field config-field-wide">
@@ -529,7 +529,7 @@
             <span>Nivel (1–100)</span>
             <input type="number" id="setupCharLevel" min="1" max="100" step="1" placeholder="NULL">
           </label>
-          <label class="inline-field config-field config-field-wide">
+          <label class="inline-field config-field config-field-span-2">
             <span>Zona / Tier Waystone actual</span>
             <input type="text" id="setupCharArea" maxlength="80" placeholder="Ej. Act 4 o Waystone T8 (opcional)">
           </label>

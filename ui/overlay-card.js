@@ -8,7 +8,7 @@ const noteEl = document.getElementById("cardNote");
 const pinBtn = document.getElementById("pinBtn");
 const sendBtn = document.getElementById("sendBtn");
 
-let focusItemName = "Goldshaper";
+let focusItemName = "";
 
 async function hydrate() {
   try {
@@ -28,6 +28,14 @@ async function hydrate() {
         item.price.state === "NULL"
           ? "sin datos verificables — prohibido asumir 0"
           : `muestra n=${item.price.sample_size} · ${item.price.source}`;
+      sendBtn.disabled = false;
+    } else {
+      focusItemName = "";
+      titleEl.textContent = "Sin datos";
+      badgeEl.textContent = "NULL";
+      priceEl.textContent = "EX: —   CH: —   DIV: —";
+      noteEl.textContent = "SQLite vacío — actualiza el mercado para ver precios reales";
+      sendBtn.disabled = true;
     }
     if (snap.platform) {
       ruleEl.textContent = snap.platform.mode_a_rule;

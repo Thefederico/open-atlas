@@ -858,8 +858,8 @@ function renderSetupReview() {
         <div class="setup-review-row"><span>Clase / Ascendencia</span><strong>${escapeHtml([ch.class_name, ch.ascendancy].filter(Boolean).join(" · ") || "—")}</strong></div>
         <div class="setup-review-row"><span>Nivel</span>${fmt(ch.level)}</div>
         <div class="setup-review-row"><span>Presupuesto</span><strong>${ch.budget_exalted} Ex · ${ch.budget_divine} Div</strong></div>
-        <div class="setup-review-row"><span>Resistencias F/C/L/Caos</span><strong>${[ch.res_fire, ch.res_cold, ch.res_lightning, ch.res_chaos].map((v) => (v == null ? "NULL" : `${v}%`)).join(" / ")}</strong></div>
-        <div class="setup-review-row"><span>Vida / ES / Spirit</span><strong>${[ch.life, ch.energy_shield, ch.spirit_max].map((v) => (v == null ? "NULL" : v)).join(" / ")}</strong></div>
+        <div class="setup-review-row is-nowrap"><span>Res. F/C/L/Caos</span><strong>${[ch.res_fire, ch.res_cold, ch.res_lightning, ch.res_chaos].map((v) => (v == null ? "NULL" : `${v}%`)).join(" / ")}</strong></div>
+        <div class="setup-review-row is-nowrap"><span>Vida / ES / Spirit</span><strong>${[ch.life, ch.energy_shield, ch.spirit_max].map((v) => (v == null ? "NULL" : v)).join(" / ")}</strong></div>
       </div>`
     : `
       <div class="setup-review-block">
@@ -871,9 +871,9 @@ function renderSetupReview() {
   host.innerHTML = `
     <div class="setup-review-block">
       <h3>Rutas de PoE 2 y liga</h3>
-      <div class="setup-review-row"><span>Instalación</span>${fmt(install)}</div>
-      <div class="setup-review-row"><span>Client.txt</span>${fmt(clientTxt)}</div>
-      <div class="setup-review-row"><span>Filtro (.filter)</span>${fmt(filterPath)}</div>
+      <div class="setup-review-row is-stack"><span>Instalación</span>${fmt(install)}</div>
+      <div class="setup-review-row is-stack"><span>Client.txt</span>${fmt(clientTxt)}</div>
+      <div class="setup-review-row is-stack"><span>Filtro (.filter)</span>${fmt(filterPath)}</div>
       <div class="setup-review-row"><span>Liga activa</span>${fmt(league)}</div>
     </div>
     ${charBlock}
@@ -914,6 +914,7 @@ function openSetupWizard(data = snapshot, { auto = false } = {}) {
   setSetupStep(1);
   wizard.hidden = false;
   document.body.classList.add("is-setup");
+  resizeLava();
 }
 
 function closeSetupWizard({ dismissed = false } = {}) {
@@ -922,6 +923,7 @@ function closeSetupWizard({ dismissed = false } = {}) {
   document.body.classList.remove("is-setup");
   if (dismissed) setupDismissed = true;
   setupOpenedManually = false;
+  resizeLava();
 }
 
 function renderSetupSummaryCard(data) {
@@ -1371,7 +1373,7 @@ function renderMarket(data) {
     .map(
       (s) => `
       <tr>
-        <td>${escapeHtml(s.source)}${s.last_error ? `<div style="color:var(--ink-mute); font-size:11.5px;">${escapeHtml(s.last_error)}</div>` : ""}</td>
+        <td>${escapeHtml(s.source)}${s.last_error ? `<div style="color:var(--ink-mute); font-size:12px;">${escapeHtml(s.last_error)}</div>` : ""}</td>
         <td>${escapeHtml(s.breaker)}</td>
         <td class="num">${s.available_tokens.toFixed(0)}/${s.effective_cap_80pct}</td>
         <td class="num hide-sm">${s.reported_limit}</td>
