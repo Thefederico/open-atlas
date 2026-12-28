@@ -50,6 +50,70 @@ fn normalize_v1_base(base_url: &str) -> String {
     }
 }
 
+fn parse_host_port(base_url: &str) -> Option<(String, u16)> {
+    let trimmed = base_url.trim();
+    let (default_port, rest) = if let Some(r) = trimmed.strip_prefix("https://") {
+        (443u16, r)
+    } else if let Some(r) = trimmed.strip_prefix("http://") {
+        (80u16, r)
+    } else {
+        (80u16, trimmed)
+    };
+    let authority = rest.split('/').next()?.split('?').next()?.split('#').next()?;
+    let host_port = authority.rsplit('@').next()?;
+    if let Some(after_bracket) = host_port.strip_prefix('[') {
+        let (ipv6, tail) = after_bracket.split_once(']')?;
+        let port = if let Some(p_str) = tail.strip_prefix(':') {
+            p_str.parse::<u16>().ok()?
+        } else {
+            default_port
+        };
+        if ipv6.is_empty() {
+            return None;
+        }
+        return Some((ipv6.to_string(), port));
+    }
+    if let Some((host, p_str)) = host_port.rsplit_once(':') {
+        let port = p_str.parse::<u16>().ok()?;
+        if host.is_empty() {
+            return None;
+        }
+        return Some((host.to_string(), port));
+    }
+    if host_port.is_empty() {
+        return None;
+    }
+    Some((host_port.to_string(), default_port))
+}
+
+async fn probe_local_tcp(base_url: &str) -> Result<(), String> {
+    let (host, port) = parse_host_port(base_url)
+        .ok_or_else(|| base_url.trim().to_string())?;
+    let addr = format!("{host}:{port}");
+    match tokio::time::timeout(
+        Duration::from_millis(250),
+        tokio::net::TcpStream::connect((host.as_str(), port)),
+    )
+    .await
+    {
+        Ok(Ok(_stream)) => Ok(()),
+        _ => Err(addr),
+    }
+}
+
+fn specialist_display_label(id: SpecialistId) -> &'static str {
+    match id {
+        SpecialistId::TriageMago => "Triaje Mago",
+        SpecialistId::ClasesMecanicas => "Clases y Mecánicas",
+        SpecialistId::EarlyGame => "Early Game",
+        SpecialistId::MidGame => "Mid Game",
+        SpecialistId::Endgame => "Endgame",
+        SpecialistId::ObjetosTasacion => "Objetos y Tasación",
+        SpecialistId::MercadoTiempoReal => "Mercado",
+        SpecialistId::FiltrosBotin => "Filtros .filter",
+    }
+}
+
 /// Shared read-only context for La Fragua typed tools.
 struct MissionToolContext {
     prompt: String,
@@ -644,17 +708,16 @@ impl StrandsRuntime {
             &req.staging_dir,
             if req.simulate_flaw_first { 1 } else { 0 },
         );
-        if let Some((ref prov, ref mdl)) = req.active_provider {
-            if !prov.name.is_empty() {
-                res.llm_provider_name = prov.name.clone();
-            }
-            if !mdl.is_empty() {
-                res.llm_model = mdl.clone();
-            }
+        res.llm_provider_name = "Análisis offline verificado".to_string();
+        res.llm_model = "motor local Rust".to_string();
+        if let Some((ref prov, _)) = req.active_provider {
             res.llm_endpoint = prov.base_url.clone();
         }
         if let Some(prefix) = note_prefix {
             res.memory_note = format!("{prefix} {}", res.memory_note);
+            if let Some(est) = res.steps.iter_mut().find(|s| s.role == GuildRole::Estratega) {
+                est.summary = format!("{prefix} {}", est.summary);
+            }
         }
 
         if cancel.is_cancelled() {
@@ -689,7 +752,7 @@ impl StrandsRuntime {
                     from: SpecialistId::TriageMago.as_str().to_string(),
                     to: primary_specialist.as_str().to_string(),
                     hop,
-                    reason: format!("Triaje determinista hacia {}", primary_specialist.as_str()),
+                    reason: format!("Triaje determinista hacia {}", specialist_display_label(primary_specialist)),
                 },
             )
             .await;
@@ -799,11 +862,44 @@ impl AgentRuntime for StrandsRuntime {
         event_tx: mpsc::Sender<AtlasSessionEvent>,
     ) -> Result<GuildRuntimeOutcome, AtlasError> {
         let primary_specialist = infer_primary_specialist(&request.prompt);
-        let (provider_name, model_name) = request
-            .active_provider
-            .as_ref()
-            .map(|(p, m)| (p.name.clone(), m.clone()))
-            .unwrap_or_else(|| ("Offline Guardián".to_string(), "deterministic".to_string()));
+
+        // Fast reachability check for local providers (<= 250ms) so an unreachable Ollama/LM Studio
+        // never stalls the first mission on HTTP retries/timeouts.
+        let unreachable_local_note: Option<String> = if self.test_model.is_none()
+            && !request.simulate_flaw_first
+            && std::env::var_os("OPEN_ATLAS_DISABLE_OLLAMA").is_none()
+        {
+            if let Some((ref prov, _)) = request.active_provider {
+                if prov.locality == ProviderLocality::Local && prov.enabled {
+                    match probe_local_tcp(&prov.base_url).await {
+                        Ok(()) => None,
+                        Err(addr) => Some(format!(
+                            "{} no responde en {addr} — análisis offline verificado.",
+                            prov.name
+                        )),
+                    }
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let (provider_name, model_name) = if unreachable_local_note.is_some() {
+            (
+                "Análisis offline verificado".to_string(),
+                "motor local Rust".to_string(),
+            )
+        } else {
+            request
+                .active_provider
+                .as_ref()
+                .map(|(p, m)| (p.name.clone(), m.clone()))
+                .unwrap_or_else(|| ("Análisis offline verificado".to_string(), "motor local Rust".to_string()))
+        };
 
         Self::emit(
             &event_tx,
@@ -817,11 +913,17 @@ impl AgentRuntime for StrandsRuntime {
         )
         .await;
 
+        if let Some(ref note) = unreachable_local_note {
+            return self
+                .run_offline_fallback(&request, &cancel, &event_tx, Some(note))
+                .await;
+        }
+
         // If `simulate_flaw_first` is requested without an explicit test model, use the deterministic
         // Guardián veto demo path so the UI veto showcase always behaves identically.
         if request.simulate_flaw_first && self.test_model.is_none() {
             return self
-                .run_offline_fallback(&request, &cancel, &event_tx, Some("Simulación de veto Guardián."))
+                .run_offline_fallback(&request, &cancel, &event_tx, Some("Simulación de veto del Guardián."))
                 .await;
         }
 
@@ -986,7 +1088,7 @@ impl AgentRuntime for StrandsRuntime {
                                             from: SpecialistId::TriageMago.as_str().to_string(),
                                             to: spec_id.as_str().to_string(),
                                             hop: taken,
-                                            reason: format!("Consulta aislada (`preserve_context: false`) a {}", spec_id.as_str()),
+                                            reason: format!("Consulta aislada a {}", specialist_display_label(spec_id)),
                                         },
                                     )
                                     .await;

@@ -14,16 +14,21 @@ export function renderApprovalCard(entry, density = "standard") {
   const added = Number(meta.added_lines || 0);
   const removed = Number(meta.removed_lines || 0);
   const nulls = Number(meta.null_preserved_lines || 0);
-  const summary = String(entry.summary || "Cambio de filtro listo para revisión HITL.");
+  const summary = String(entry.summary || "Cambio de filtro listo para revisión.");
   const resolved = Boolean(entry.decision);
+  const decisionMap = {
+    allow: "aprobado",
+    deny: "denegado",
+    modify: "editado",
+  };
 
   const el = document.createElement("li");
   el.className = `tool-step oa-card oa-card-approval${resolved ? " resolved" : " awaiting"}`;
   el.dataset.cardKind = "approval_gate";
   el.dataset.density = density;
 
-  const badge = resolved ? String(entry.decision) : "esperando";
-  const stats = `+${added} / -${removed} / =${nulls} NULL`;
+  const badge = resolved ? decisionMap[String(entry.decision)] || String(entry.decision) : "esperando";
+  const stats = `+${added} / -${removed} / =${nulls} sin dato`;
   const body =
     density === "compact"
       ? `<span class="oa-card-summary">${esc(stats)}</span>`
@@ -31,6 +36,6 @@ export function renderApprovalCard(entry, density = "standard") {
         ? `<span class="oa-card-summary">${esc(summary)}</span><span class="oa-card-meta">${esc(stats)}</span>`
         : `<span class="oa-card-summary">${esc(summary)}</span><span class="oa-card-meta">${esc(stats)} · Enter aprobar · Esc denegar</span>`;
 
-  el.innerHTML = `<span class="role">hitl</span><div class="oa-card-body">${body}</div><span class="status">${esc(badge)}</span>`;
+  el.innerHTML = `<span class="role">aprobar</span><div class="oa-card-body">${body}</div><span class="status">${esc(badge)}</span>`;
   return el;
 }

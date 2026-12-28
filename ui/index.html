@@ -13,7 +13,7 @@
   <div class="topbar-left">
     <a class="brand" id="brandLink" href="#mago">open atlas</a>
     <div class="mode-inline" role="group" aria-label="Apariencia">
-      <button type="button" class="mode-link" id="modeTheme">ruby</button>
+      <button type="button" class="mode-link theme-pill" id="modeTheme" aria-label="Cambiar tema visual">Tema: Ruby</button>
     </div>
   </div>
   <div class="league-tag" id="modeHint">cargando núcleo Rust...</div>
@@ -32,17 +32,17 @@
   </aside>
 
   <main class="stage">
-    <div class="avatar-block">
-      <div class="avatar-frame">
-        <img src="assets/avatar-mago.jpg" alt="Mago de Open Atlas" width="96" height="96">
-      </div>
-      <div class="avatar-name">El Gremio</div>
-    </div>
-
     <!-- VIEW: MAGO -->
     <section class="view active" id="view-mago">
+      <div class="avatar-block">
+        <div class="avatar-frame">
+          <img src="assets/avatar-mago.jpg" alt="Mago de Open Atlas" width="96" height="96">
+        </div>
+        <div class="avatar-name">El Gremio</div>
+      </div>
+
       <p class="user-line" id="userPrompt">
-        Sin análisis todavía. Configura tu personaje o escribe una pregunta abajo.
+        Escribe tu consulta de PoE 2 o elige una acción rápida para empezar.
       </p>
 
       <div class="setup-banner" id="setupPendingBanner" style="display:none;">
@@ -50,8 +50,14 @@
         <button type="button" class="btn btn-quiet setup-banner-btn" id="btnBannerOpenSetup">Abrir asistente</button>
       </div>
 
-      <div class="mago-controls-row">
-        <span class="league-tag" id="streamStateTag">listo</span>
+      <div class="starter-prompts" id="starterPrompts" role="group" aria-label="Consultas rápidas de PoE 2">
+        <button type="button" class="starter-chip" data-starter-prompt="Revisa mis resistencias y prepara un filtro seguro">Revisa mis resistencias y prepara un filtro seguro</button>
+        <button type="button" class="starter-chip" data-starter-prompt="¿Qué me falta para Waystones T11+?">¿Qué me falta para Waystones T11+?</button>
+        <button type="button" class="starter-chip" data-starter-prompt="Protege ítems sin precio real en mi .filter">Protege ítems sin precio real en mi .filter</button>
+      </div>
+
+      <div class="mago-controls-row" id="magoControlsRow" hidden>
+        <span class="league-tag" id="streamStateTag" aria-live="polite">listo</span>
         <div class="mode-inline density-switch" role="group" aria-label="Densidad de pasos">
           <button type="button" class="mode-link" data-density-opt="compact">Compacto</button>
           <button type="button" class="mode-link active" data-density-opt="standard">Estándar</button>
@@ -59,31 +65,37 @@
         </div>
       </div>
 
-      <ul class="tool-steps" id="toolSteps" data-density="standard"></ul>
+      <p class="reply-text" id="replyText" aria-live="polite"></p>
 
-      <p class="reply-text" id="replyText">Conectando con SQLite WAL...</p>
+      <ul class="tool-steps tool-steps-primary" id="primaryCards" data-density="standard" aria-live="polite" hidden></ul>
 
-      <div class="action-row">
-        <button type="button" class="btn btn-primary" id="btnGoFiltro">Ver cambios del filtro</button>
+      <div class="action-row" id="magoActionRow">
+        <button type="button" class="btn btn-primary" id="btnGoFiltro" hidden>Ver cambios del filtro</button>
         <button type="button" class="btn btn-quiet" id="btnGoMejoras">Ver mejoras</button>
-        <button type="button" class="btn btn-quiet" id="btnRunVeto">Probar veto del guardián</button>
       </div>
 
-      <div class="cursor-line">
+      <div class="cursor-line" id="cursorLine">
         <span class="sq-solid"></span>
         <span id="cursorStatus">listo</span>
         <span class="cursor-block" aria-hidden="true"></span>
       </div>
 
-      <details class="quiet-details" id="skillsDetails">
-        <summary>Playbooks verificados (SHA-256)</summary>
-        <div class="quiet-list" id="skillsList"></div>
-      </details>
+      <div class="mago-details-row">
+        <details class="quiet-details council-trace-details" id="councilTraceDetails" hidden>
+          <summary id="councilTraceSummary">Ver trazado de El Gremio</summary>
+          <ul class="tool-steps" id="toolSteps" data-density="standard" aria-live="polite"></ul>
+        </details>
 
-      <details class="quiet-details" id="libraryDetails">
-        <summary>Reglas verificadas PoE 2 v1.0.1</summary>
-        <div class="quiet-list" id="libraryList"></div>
-      </details>
+        <details class="quiet-details" id="skillsDetails">
+          <summary>Playbooks verificados (SHA-256)</summary>
+          <div class="quiet-list" id="skillsList"></div>
+        </details>
+
+        <details class="quiet-details" id="libraryDetails">
+          <summary>Reglas verificadas PoE 2 v1.0.1</summary>
+          <div class="quiet-list" id="libraryList"></div>
+        </details>
+      </div>
     </section>
 
     <!-- VIEW: FILTRO -->
@@ -96,7 +108,7 @@
         <button type="button" class="btn btn-primary" id="btnApply">Aplicar y guardar copia</button>
         <button type="button" class="btn btn-quiet" id="rollbackFilterBtn" style="display:none;">Revertir copia anterior</button>
       </div>
-      <div class="league-tag" id="applyNote">sin cambios aplicados todavía</div>
+      <div class="league-tag" id="applyNote" role="alert" aria-live="assertive">sin cambios aplicados todavía</div>
     </section>
 
     <!-- VIEW: MEJORAS -->
@@ -110,7 +122,7 @@
         </label>
         <label class="inline-field">
           <span>Caos Res %</span>
-          <input type="number" id="inputResChaos" min="-100" max="90" step="1" placeholder="NULL">
+          <input type="number" id="inputResChaos" min="-100" max="90" step="1" placeholder="Opcional">
         </label>
         <button type="submit" class="btn btn-quiet">Guardar perfil</button>
       </form>
@@ -134,14 +146,14 @@
       <details class="quiet-details" id="zeroConfigImportDetails">
         <summary>Importar personaje sin OAuth (PoB2 / Portapapeles / Client.txt)</summary>
         <div class="zero-config-import">
-          <p class="league-tag">Decodifica códigos PoB2 (Base64 + zlib), XML o ítem Ctrl+C localmente. Los campos no observados se guardan como NULL (nunca 0). Prohibido POESESSID.</p>
+          <p class="league-tag">Decodifica códigos PoB2 (Base64 + zlib), XML o ítem Ctrl+C localmente. Los campos no observados quedan sin dato (nunca 0). Prohibido POESESSID.</p>
           <textarea id="importRawInput" class="import-textarea" rows="4" placeholder="Pega aquí un código de Path of Building 2, XML (&lt;PathOfBuilding&gt;), un ítem Ctrl+C o líneas como: Life: 2100&#10;Chaos Res: 18%"></textarea>
           <div class="action-row" style="margin-top:8px;">
             <button type="button" class="btn btn-primary" id="btnImportPob2">Importar PoB2</button>
             <button type="button" class="btn btn-quiet" id="btnImportClipboard">Importar Portapapeles</button>
             <button type="button" class="btn btn-quiet" id="btnSyncClientLog">Sincronizar Client.txt</button>
           </div>
-          <div class="league-tag" id="importCharNote"></div>
+          <div class="league-tag" id="importCharNote" role="alert" aria-live="assertive"></div>
         </div>
       </details>
 
@@ -189,9 +201,14 @@
       </div>
 
       <details class="quiet-details">
+        <summary>Detalles técnicos de plataforma (Win32 / WGC)</summary>
+        <div class="quiet-list" id="platformTechDetails"></div>
+      </details>
+
+      <details class="quiet-details">
         <summary>Vista integrada de overlays A y B</summary>
         <div class="overlay-iframes-grid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:16px; align-items:start; padding-top:12px;">
-          <iframe id="iframeOverlayCard" src="./overlay-card.html" title="Overlay Modo A" style="width:100%; height:268px; border:1px solid var(--line); background:var(--bg);"></iframe>
+          <iframe id="iframeOverlayCard" src="./overlay-card.html" title="Overlay Modo A" style="width:100%; height:320px; border:1px solid var(--line); background:var(--bg);"></iframe>
           <iframe id="iframeOverlayHud" src="./overlay-hud.html" title="Overlay Modo B" style="width:100%; height:156px; border:1px solid var(--line); background:var(--bg);"></iframe>
         </div>
       </details>
@@ -199,14 +216,14 @@
 
     <!-- VIEW: MERCADO -->
     <section class="view" id="view-mercado">
-      <p class="user-line">Historial de precios en SQLite WAL. Cuando no hay datos, la línea se corta — nunca baja a cero. <span class="league-tag" id="marketDemoTag">SIN DATOS · SQLite vacío</span></p>
+      <p class="user-line">Historial de precios en SQLite. Cuando no hay datos, la línea se corta — nunca baja a cero. <span class="league-tag" id="marketDemoTag">Sin datos · SQLite vacío</span></p>
 
-      <div class="action-row" style="margin-top:0; justify-content:space-between;">
-        <div class="mode-inline">
-          <span class="mode-inline" id="tmItemTabs"></span>
-          <button type="button" class="mode-link active" id="btnMadToggle">Banda MAD</button>
+      <div class="action-row market-controls-bar" style="margin-top:0; justify-content:space-between;">
+        <div class="mode-inline" id="tmItemTabs"></div>
+        <div class="market-toolbar-right">
+          <button type="button" class="chip-toggle active" id="btnMadToggle" aria-pressed="true">Banda MAD</button>
+          <div class="mode-inline" id="tmUnitRow"></div>
         </div>
-        <div class="mode-inline" id="tmUnitRow"></div>
       </div>
 
       <div class="chart-wrap">
@@ -232,7 +249,7 @@
 
       <div class="action-row">
         <button type="button" class="btn btn-quiet" id="btnRefreshMarket">Actualizar mercado</button>
-        <span class="league-tag" id="refreshMarketNote"></span>
+        <span class="league-tag" id="refreshMarketNote" role="alert" aria-live="assertive"></span>
         <span class="league-tag" id="auditSummary"></span>
       </div>
 
@@ -278,15 +295,11 @@
       </div>
 
       <div class="provider-list" id="providersList"></div>
-      <div class="league-tag" id="providersStatusNote" style="margin-bottom:8px;"></div>
+      <div class="league-tag" id="providersStatusNote" role="alert" aria-live="assertive" style="margin-bottom:8px;"></div>
 
       <details class="quiet-details config-details" id="providerFormDetails">
         <summary id="providerFormSummary">Agregar proveedor de IA</summary>
         <form class="provider-form" id="providerForm">
-          <div class="config-section-head">
-            <strong id="providerFormTitle">Agregar proveedor de IA</strong>
-          </div>
-
           <div class="mode-inline preset-row" role="group" aria-label="Plantillas de proveedores">
             <span class="preset-label">Plantillas:</span>
             <button type="button" class="mode-link" data-preset="ollama">Ollama Local</button>
@@ -303,7 +316,7 @@
           <div class="config-grid">
             <label class="inline-field config-field">
               <span>Nombre</span>
-              <input type="text" id="provName" placeholder="Ej. Ollama Local o OpenAI" required>
+              <input type="text" id="provName" placeholder="Ej. Ollama Local" required>
             </label>
 
             <label class="inline-field config-field">
@@ -353,7 +366,7 @@
             <button type="button" class="btn btn-quiet" id="btnProbeProvider">Probar y detectar modelos</button>
             <button type="button" class="btn btn-quiet" id="btnCancelProvider" style="display:none;">Cancelar edición</button>
           </div>
-          <div class="league-tag" id="providerFormNote"></div>
+          <div class="league-tag" id="providerFormNote" role="alert" aria-live="assertive"></div>
         </form>
       </details>
 
@@ -361,7 +374,6 @@
         <summary>Identidad Interna (Clerk — Opcional)</summary>
         <div class="compliance-panel" id="clerkAuthPanel" style="margin-top:10px;">
           <div class="config-section-head">
-            <strong>Identidad Interna (Clerk — Opcional)</strong>
             <span class="league-tag" id="clerkStateTag">Modo Local $0 (sin sesión)</span>
           </div>
           <p class="league-tag" style="margin:0 0 10px;">
@@ -385,8 +397,7 @@
         <summary>Datos PoE 2 — Zero-Config y GGG OAuth 2.1 (Opcional)</summary>
         <div class="compliance-panel" id="gggOAuthPanel" style="margin-top:10px;">
           <div class="config-section-head">
-            <strong>Datos PoE 2 — Zero-Config y GGG OAuth 2.1 (Opcional)</strong>
-            <span class="league-tag" id="gggFlagTag">feature_ggg_oauth: desactivado</span>
+            <span class="league-tag" id="gggFlagTag">OAuth GGG: desactivado</span>
           </div>
           <p class="league-tag" style="margin:0 0 10px;">
             Open Atlas funciona al 100% sin OAuth (PoB2 + <code>Client.txt</code> + <code>.filter</code> + APIs públicas). <strong>Prohibido solicitar, leer o almacenar <code>POESESSID</code>.</strong>
@@ -419,7 +430,17 @@
               <button type="button" class="btn btn-quiet" id="btnLogoutGggOAuth" style="display:none;">Desconectar GGG</button>
             </div>
           </div>
-          <div class="league-tag" id="gggOAuthNote" style="margin-top:6px;"></div>
+          <div class="league-tag" id="gggOAuthNote" role="alert" aria-live="assertive" style="margin-top:6px;"></div>
+        </div>
+      </details>
+
+      <details class="quiet-details config-details" id="diagDetails">
+        <summary>Diagnóstico de seguridad (El Guardián)</summary>
+        <div class="compliance-panel" style="margin-top:10px;">
+          <p class="league-tag" style="margin:0 0 8px;">Simula un intento de tratar un ítem sin precio real como 0 exalted para verificar que El Guardián lo bloquea antes de tocar tu .filter.</p>
+          <div class="action-row" style="margin-top:0;">
+            <button type="button" class="btn btn-quiet" id="btnRunVeto">Probar veto del guardián</button>
+          </div>
         </div>
       </details>
     </section>
@@ -443,6 +464,7 @@
 
       <div class="doll-grid" id="dollGrid"></div>
       <div class="doll-res" id="dollRes"></div>
+      <div class="doll-defenses" id="dollDefenses"></div>
       <div class="doll-detail" id="dollDetail"></div>
 
       <div class="oauth-row">
@@ -471,7 +493,7 @@
       <div>
         <div class="setup-eyebrow">open atlas · configuración inicial</div>
         <h1 class="setup-title">Prepara tu espacio de PoE&nbsp;2</h1>
-        <p class="setup-lead">Cero datos ficticios. Configura tus rutas locales y tu personaje (manual o PoB2). Los campos vacíos se guardan como <code>NULL</code>, nunca <code>0</code>.</p>
+        <p class="setup-lead">Cero datos ficticios. Configura tus rutas locales y tu personaje (manual o PoB2). Los campos vacíos quedan sin dato, nunca se asumen como 0.</p>
       </div>
       <button type="button" class="mode-link" id="btnSetupSkip">Configurar después</button>
     </div>
@@ -563,7 +585,7 @@
           </label>
           <label class="inline-field config-field">
             <span>Nivel (1–100)</span>
-            <input type="number" id="setupCharLevel" min="1" max="100" step="1" placeholder="NULL">
+            <input type="number" id="setupCharLevel" min="1" max="100" step="1" placeholder="Opcional">
           </label>
           <label class="inline-field config-field config-field-span-2">
             <span>Zona / Tier Waystone actual</span>
@@ -582,50 +604,50 @@
           </label>
         </div>
 
-        <div class="setup-subhead">Resistencias y defensas (deja en blanco si no lo sabes → NULL)</div>
+        <div class="setup-subhead">Resistencias y defensas (deja en blanco si no lo sabes)</div>
         <div class="config-grid setup-grid-4">
           <label class="inline-field config-field">
             <span>Fuego %</span>
-            <input type="number" id="setupCharResFire" min="-100" max="90" step="1" placeholder="NULL">
+            <input type="number" id="setupCharResFire" min="-100" max="90" step="1" placeholder="Opcional">
           </label>
           <label class="inline-field config-field">
             <span>Frío %</span>
-            <input type="number" id="setupCharResCold" min="-100" max="90" step="1" placeholder="NULL">
+            <input type="number" id="setupCharResCold" min="-100" max="90" step="1" placeholder="Opcional">
           </label>
           <label class="inline-field config-field">
             <span>Rayo %</span>
-            <input type="number" id="setupCharResLight" min="-100" max="90" step="1" placeholder="NULL">
+            <input type="number" id="setupCharResLight" min="-100" max="90" step="1" placeholder="Opcional">
           </label>
           <label class="inline-field config-field">
             <span>Caos %</span>
-            <input type="number" id="setupCharResChaos" min="-100" max="90" step="1" placeholder="NULL">
+            <input type="number" id="setupCharResChaos" min="-100" max="90" step="1" placeholder="Opcional">
           </label>
           <label class="inline-field config-field">
             <span>Vida</span>
-            <input type="number" id="setupCharLife" min="0" step="1" placeholder="NULL">
+            <input type="number" id="setupCharLife" min="0" step="1" placeholder="Opcional">
           </label>
           <label class="inline-field config-field">
             <span>Energy Shield</span>
-            <input type="number" id="setupCharEs" min="0" step="1" placeholder="NULL">
+            <input type="number" id="setupCharEs" min="0" step="1" placeholder="Opcional">
           </label>
           <label class="inline-field config-field">
             <span>Spirit usado</span>
-            <input type="number" id="setupCharSpiritUsed" min="0" step="1" placeholder="NULL">
+            <input type="number" id="setupCharSpiritUsed" min="0" step="1" placeholder="Opcional">
           </label>
           <label class="inline-field config-field">
             <span>Spirit máx</span>
-            <input type="number" id="setupCharSpiritMax" min="0" step="1" placeholder="NULL">
+            <input type="number" id="setupCharSpiritMax" min="0" step="1" placeholder="Opcional">
           </label>
         </div>
       </div>
 
       <div id="setupCharPobPane" hidden>
-        <p class="league-tag" style="margin:0 0 8px;">Pega un código de Path of Building 2 (Base64 + zlib) o XML <code>&lt;PathOfBuilding2&gt;</code>. Se decodifica localmente y los campos no observados permanecen <code>NULL</code>. Prohibido <code>POESESSID</code>.</p>
+        <p class="league-tag" style="margin:0 0 8px;">Pega un código de Path of Building 2 (Base64 + zlib) o XML <code>&lt;PathOfBuilding2&gt;</code>. Se decodifica localmente y los campos no observados quedan sin dato. Prohibido <code>POESESSID</code>.</p>
         <textarea id="setupPobRaw" class="import-textarea" rows="5" placeholder="eNr... o &lt;PathOfBuilding2&gt;..."></textarea>
         <div class="action-row" style="margin-top:8px;">
           <button type="button" class="btn btn-primary" id="btnSetupImportPob">Decodificar y precargar</button>
         </div>
-        <div class="league-tag" id="setupPobNote" style="margin-top:6px;"></div>
+        <div class="league-tag" id="setupPobNote" role="alert" aria-live="assertive" style="margin-top:6px;"></div>
       </div>
     </div>
 
@@ -635,7 +657,7 @@
     </div>
 
     <div class="setup-footer">
-      <div class="league-tag setup-error" id="setupFormError"></div>
+      <div class="league-tag setup-error" id="setupFormError" role="alert" aria-live="assertive"></div>
       <div class="action-row" style="margin:0;">
         <button type="button" class="btn btn-quiet" id="btnSetupBack" hidden>Anterior</button>
         <button type="button" class="btn btn-primary" id="btnSetupNext">Siguiente</button>
@@ -655,10 +677,10 @@
 
 <footer class="workspace-dock">
   <div class="prompt-wrap">
-    <div class="hitl-bar" id="hitlApprovalBar" hidden>
+    <div class="hitl-bar" id="hitlApprovalBar" hidden role="alert" aria-live="assertive">
       <div class="hitl-bar-head">
-        <strong>Aprobación HITL (.filter)</strong>
-        <span class="league-tag" id="hitlDiffMeta">+0 / -0 / =0 NULL</span>
+        <strong>Aprobación de filtro (.filter)</strong>
+        <span class="league-tag" id="hitlDiffMeta">+0 / -0 / =0 sin dato</span>
       </div>
       <p class="hitl-summary" id="hitlSummary">Propuesta lista para revisión.</p>
       <textarea id="hitlModifyEditor" class="import-textarea hitl-editor" rows="4" hidden aria-label="Editar contenido del filtro antes de aplicar"></textarea>
@@ -668,7 +690,7 @@
         <button type="button" class="btn btn-primary" id="btnHitlModifyApply" hidden>Validar y aplicar edición</button>
         <button type="button" class="btn btn-quiet" id="btnHitlDeny">Denegar [Esc]</button>
       </div>
-      <div class="league-tag" id="hitlStatusNote"></div>
+      <div class="league-tag" id="hitlStatusNote" role="alert" aria-live="assertive"></div>
     </div>
     <form class="prompt-form" id="promptForm">
       <div class="prompt-main-row">

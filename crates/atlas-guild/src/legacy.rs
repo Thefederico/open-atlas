@@ -1198,7 +1198,13 @@ pub fn run_guild_mission_with_inputs(
     } else if eff_mode == "cloud" {
         "síntesis local verificada · proveedor nube sin API key".to_string()
     } else {
-        format!("{model_name} · local en {provider_name}")
+        "análisis offline verificado".to_string()
+    };
+    let intent_label = match intent {
+        "filter_and_protection" => "filtro y protección",
+        "market_and_trade" => "mercado y comercio",
+        "build_and_upgrades" => "build y mejoras",
+        _ => intent,
     };
     steps.push(CouncilStep {
         step_index: step_idx,
@@ -1207,7 +1213,7 @@ pub fn run_guild_mission_with_inputs(
         privilege: "orchestrator".into(),
         data_status: PriceState::Fresh,
         summary: format!(
-            "Ruta {intent} ({route_model_label}); recuperó {} notas de El Escriba; tope max_retries={MAX_GUARDIAN_RETRIES}.",
+            "Ruta {intent_label} ({route_model_label}); recuperó {} notas de El Escriba; hasta {MAX_GUARDIAN_RETRIES} reintentos del Guardián.",
             prior_memory.len()
         ),
         vetoed: false,

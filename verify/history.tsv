@@ -302,3 +302,5 @@ ts	id	event	commit	hash	note	result
 2026-12-28T05:33:26Z	ai-provider-key-mask-and-fallback	sync	6b91fa1	19abad10d12eebce	Round 2 review fixes F1-F8 (line-by-line Hide guardian_audit, superseding FilterApply approvals, UTF-8 char-safe chunks, MockModel router E2E test)	holds
 2026-12-28T05:33:26Z	zero-dummy-setup-null	run	6b91fa1	19abad10d12eebce	exit 0, 0.4 s	holds
 2026-12-28T05:33:26Z	zero-dummy-setup-null	sync	6b91fa1	19abad10d12eebce	Round 2 review fixes F1-F8 (line-by-line Hide guardian_audit, superseding FilterApply approvals, UTF-8 char-safe chunks, MockModel router E2E test)	holds
+2026-12-28T05:59:54Z	guild-max-retries	run	66d0858	21cdc9de9f6290ef	exit 0, 9.7 s	holds
+2026-12-28T06:00:04Z	guild-max-retries	sync	66d0858	21cdc9de9f6290ef	Round 3 F1 fast local probe and honest Spanish offline copy	holds

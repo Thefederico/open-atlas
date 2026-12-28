@@ -373,3 +373,76 @@ async fn mock_model_specialist_router_blocks_cycle_and_third_hop() {
     assert_eq!(blocked.len(), 2, "expected cycle + 3rd hop blocked, got {blocked:?}");
     assert!(out.result.answer_summary.contains("Resumen final acotado"));
 }
+
+#[tokio::test]
+async fn unreachable_local_provider_falls_back_under_two_seconds_with_honest_label() {
+    let tmp = tempfile::tempdir().unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+    let closed_port = listener.local_addr().unwrap().port();
+    drop(listener); // Port is now guaranteed closed.
+
+    let prev_disable = std::env::var_os("OPEN_ATLAS_DISABLE_OLLAMA");
+    std::env::remove_var("OPEN_ATLAS_DISABLE_OLLAMA");
+
+    let vault: Arc<dyn SecretVault> = Arc::new(InMemoryVault::new());
+    let runtime = StrandsRuntime::new(vault);
+    let dead_local = AiProviderRecord {
+        id: "ollama_local".to_string(),
+        name: "Ollama Local".to_string(),
+        locality: ProviderLocality::Local,
+        api_format: ProviderApiFormat::OpenAi,
+        base_url: format!("http://127.0.0.1:{closed_port}/v1"),
+        api_key: String::new(),
+        models: vec!["qwen2.5:7b".to_string()],
+        enabled: true,
+    };
+    let req = GuildMissionRequest {
+        session_id: "test-dead-local".to_string(),
+        prompt: "Ajusta mi filtro de botín".to_string(),
+        simulate_flaw_first: false,
+        active_provider: Some((dead_local, "qwen2.5:7b".to_string())),
+        character: sample_char(),
+        market: sample_market(),
+        events: vec![],
+        filter_target: tmp.path().join("OpenAtlas.filter"),
+        staging_dir: tmp.path().join("staging"),
+    };
+    let (tx, _rx) = mpsc::channel(64);
+    let started = std::time::Instant::now();
+    let out = runtime
+        .run_mission_stream(req, MissionCancelToken::new(), tx)
+        .await
+        .expect("fallback completes");
+    let elapsed = started.elapsed();
+
+    if let Some(val) = prev_disable {
+        std::env::set_var("OPEN_ATLAS_DISABLE_OLLAMA", val);
+    }
+
+    assert!(
+        elapsed < Duration::from_secs(2),
+        "expected fast offline fallback (<2s), took {elapsed:?}"
+    );
+    assert!(
+        out.result.memory_note.contains("no responde")
+            && out.result.memory_note.contains("offline verificado"),
+        "unexpected memory_note: {}",
+        out.result.memory_note
+    );
+    let est = out
+        .result
+        .steps
+        .iter()
+        .find(|s| s.role == atlas_core::models::GuildRole::Estratega)
+        .expect("estratega step present");
+    assert!(
+        est.summary.contains("no responde") && est.summary.contains("offline verificado"),
+        "expected honest offline estratega summary, got: {}",
+        est.summary
+    );
+    assert!(
+        !est.summary.contains("local en Ollama Local"),
+        "must not claim Ollama Local answered: {}",
+        est.summary
+    );
+}

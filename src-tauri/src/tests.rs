@@ -503,8 +503,15 @@ mod tests {
         assert_eq!(snap4.llm_mode, "local");
 
         let mission = state.execute_mission("Revisar Caos", false).unwrap();
-        assert_eq!(mission.llm_provider_name, "Ollama Local");
-        assert_eq!(mission.llm_model, "llama3.1:8b");
+        if mission.memory_note.contains("offline verificado")
+            || mission.memory_note.contains("síntesis determinista verificada")
+        {
+            assert_eq!(mission.llm_provider_name, "Análisis offline verificado");
+            assert_eq!(mission.llm_model, "motor local Rust");
+        } else {
+            assert_eq!(mission.llm_provider_name, "Ollama Local");
+            assert_eq!(mission.llm_model, "llama3.1:8b");
+        }
         assert_eq!(mission.llm_mode, "local");
 
         // Add custom Anthropic provider and delete it cleanly

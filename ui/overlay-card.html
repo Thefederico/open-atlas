@@ -95,6 +95,10 @@
     color: var(--ink);
     font-weight: 600;
   }
+  button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
 </style>
 </head>
 <body>
@@ -110,7 +114,7 @@
     </div>
     <div class="actions">
       <button type="button" id="pinBtn">Pin</button>
-      <button type="button" class="primary" id="sendBtn">Enviar al Cowork</button>
+      <button type="button" class="primary" id="sendBtn">Preguntar al Mago</button>
     </div>
   </div>
   <script type="module" src="./overlay-card.js"></script>

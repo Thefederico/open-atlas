@@ -38,13 +38,21 @@ export function renderGenericStepCard(entry, density = "standard") {
         ? "desactualizado"
         : status === "LOW_LIQUIDITY"
           ? "baja liquidez"
-          : "SIN_DATOS";
+          : "sin dato";
 
+  const statusLabel =
+    status === "FRESH"
+      ? "verificado"
+      : status === "STALE"
+        ? "desactualizado"
+        : status === "LOW_LIQUIDITY"
+          ? "baja liquidez"
+          : "sin dato";
   const detailHtml =
     density === "compact"
       ? `<span class="oa-card-summary oa-card-summary-clip" title="${esc(summary)}">${esc(compactText(summary, 74))}</span>`
       : density === "verbose"
-        ? `<span class="oa-card-summary">${esc(summary)}</span><span class="oa-card-meta">${esc(action)} · privilegio: ${esc(step.privilege || "read_only")} · estado: ${esc(status)}</span>`
+        ? `<span class="oa-card-summary">${esc(summary)}</span><span class="oa-card-meta">${esc(action)} · privilegio: ${esc(step.privilege || "read_only")} · estado: ${esc(statusLabel)}</span>`
         : `<span class="oa-card-summary">${esc(summary)}</span>`;
 
   el.innerHTML = `<span class="role">${esc(role)}</span><div class="oa-card-body">${detailHtml}</div><span class="status">${esc(badge)}</span>`;

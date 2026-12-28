@@ -22,8 +22,19 @@ export function renderDeliverablesCard(entry, density = "standard", { onOpenRigh
   el.dataset.cardKind = "deliverables";
   el.dataset.density = density;
 
+  const stageStateRaw = String(diff?.stage_state || "");
+  const stageLabel = entry.resolved_status
+    ? String(entry.resolved_status)
+    : stageStateRaw === "APPLIED_WITH_BAK"
+      ? "aplicado"
+      : stageStateRaw === "STAGED_VALID"
+        ? "listo para revisar"
+        : stageStateRaw === "UNSTAGED"
+          ? "sin cambios pendientes"
+          : "borrador seguro";
+
   const parts = [];
-  if (hasDiff) parts.push(`filtro ${diff.stage_state || "STAGED"} (+${added} / -${removed})`);
+  if (hasDiff) parts.push(`filtro ${stageLabel} (+${added} / -${removed})`);
   if (upgradesCount > 0) parts.push(`${upgradesCount} enlace(s) trade2`);
   if (!parts.length) parts.push("sin artefactos de disco");
 
@@ -32,7 +43,12 @@ export function renderDeliverablesCard(entry, density = "standard", { onOpenRigh
     : "";
   const extra = density === "verbose" && memoryNote ? `<span class="oa-card-meta">${esc(memoryNote)}</span>` : "";
 
-  el.innerHTML = `<span class="role">entrega</span><div class="oa-card-body"><span class="oa-card-summary">${esc(parts.join(" · "))}</span>${extra}${btnHtml}</div><span class="status">${hasDiff ? "diff" : "ok"}</span>`;
+  const statusPill = entry.resolved_status
+    ? String(entry.resolved_status)
+    : hasDiff
+      ? "diff"
+      : "ok";
+  el.innerHTML = `<span class="role">entrega</span><div class="oa-card-body"><span class="oa-card-summary">${esc(parts.join(" · "))}</span>${extra}${btnHtml}</div><span class="status">${esc(statusPill)}</span>`;
 
   if (hasDiff && typeof onOpenRightDiff === "function") {
     const btn = el.querySelector('[data-action="open-right-diff"]');

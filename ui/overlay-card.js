@@ -58,19 +58,20 @@ pinBtn.addEventListener("click", () => {
 });
 
 sendBtn.addEventListener("click", async () => {
+  if (!focusItemName) return;
+  const prompt = `Evaluar ${focusItemName} y protegerlo con Show en .filter`;
   sendBtn.disabled = true;
   sendBtn.textContent = "Enviando...";
   try {
-    const res = await atlasBridge.runMission(
-      `Evaluar ${focusItemName} y protegerlo con Show en .filter`,
-      false
-    );
-    sendBtn.textContent = "Enviado";
     if (window.parent && window.parent !== window) {
       window.parent.postMessage(
-        { type: "open-atlas:mission", mission: res },
+        { type: "open-atlas:ask-mago", prompt },
         window.location.origin
       );
+      sendBtn.textContent = "Enviado";
+    } else {
+      await atlasBridge.startMissionStream(prompt, false);
+      sendBtn.textContent = "Iniciado";
     }
   } catch (err) {
     sendBtn.textContent = "Error";

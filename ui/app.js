@@ -21,6 +21,122 @@ let streamRafHandle = null;
 let pendingStreamText = null;
 let streamDirtyCards = false;
 let streamBuffer = "";
+let missionHasStarted = false;
+
+function humanizeState(state) {
+  const s = String(state || "").trim();
+  const map = {
+    STAGED_VALID: "listo para revisar",
+    APPLIED_WITH_BAK: "aplicado con respaldo",
+    UNSTAGED: "sin cambios pendientes",
+    AWAITING_APPROVAL: "pendiente de aprobación",
+    APPROVED: "aprobado",
+    CANCELLED: "cancelado",
+    ESCALATED: "escalado (límite de vetos)",
+    allow: "aprobado",
+    deny: "denegado",
+    modify: "editado y aprobado",
+    FRESH: "al día",
+    STALE: "desactualizado",
+    LOW_LIQUIDITY: "baja liquidez",
+    NULL: "sin dato",
+    SIN_DATOS: "sin dato",
+  };
+  return map[s] || s;
+}
+
+function humanizeError(raw, context = "") {
+  const msg = String(raw || "").trim();
+  const lower = msg.toLowerCase();
+  if (lower.includes("no valid positive poe 2 currency rates")) {
+    return "No hay tasas recientes para esta liga en poe.ninja. Prueba cambiar la liga a \"Standard\" en Config.";
+  }
+  if (
+    lower.includes("connection refused") ||
+    lower.includes("connect error") ||
+    lower.includes("os error 61") ||
+    lower.includes("no se detectó servidor local")
+  ) {
+    if (context === "probe") {
+      return "No se detectó servidor local activo. Inicia Ollama o LM Studio, o agrega una API key en la nube.";
+    }
+    return "No se pudo conectar con el servidor remoto. Verifica tu conexión o cambia a modo local.";
+  }
+  if (lower.includes("timed out") || lower.includes("timeout")) {
+    return "Tiempo de espera agotado al conectar. Verifica que el servicio esté activo e inténtalo de nuevo.";
+  }
+  return msg;
+}
+
+function setStatusNote(el, text, isError = false) {
+  if (!el) return;
+  el.textContent = text || "";
+  el.classList.toggle("error-note", Boolean(isError && text));
+}
+
+function isPrimaryCardKind(kind, entry) {
+  if (kind === "deliverables" || kind === "guardian_veto") return true;
+  if (kind === "approval_gate") {
+    // When pending, #hitlApprovalBar already renders the interactive yellow approval bar in the dock.
+    return Boolean(entry?.decision);
+  }
+  return false;
+}
+
+function syncMagoVisibility() {
+  const hasMission = Boolean(
+    activeStreamSessionId || missionHasStarted || snapshot?.last_mission || cardEntries.length > 0
+  );
+  const hasDiff = Boolean(
+    (snapshot?.filter_preview?.diff_lines || []).length > 0 ||
+      (snapshot?.last_mission?.filter_diff?.diff_lines || []).length > 0
+  );
+  const starter = document.getElementById("starterPrompts");
+  const controlsRow = document.getElementById("magoControlsRow");
+  const btnFiltro = document.getElementById("btnGoFiltro");
+  const primaryUl = document.getElementById("primaryCards");
+  const traceDetails = document.getElementById("councilTraceDetails");
+  if (starter) starter.hidden = hasMission;
+  if (controlsRow) controlsRow.hidden = !hasMission;
+  if (btnFiltro) btnFiltro.hidden = !hasDiff;
+  if (primaryUl) primaryUl.hidden = primaryUl.children.length === 0;
+  if (traceDetails) {
+    const traceCount = document.getElementById("toolSteps")?.children.length || 0;
+    traceDetails.hidden = traceCount === 0;
+  }
+}
+
+function buildHumanReplyText(m) {
+  if (!m) return "";
+  if (m.state === "ESCALATED") {
+    return m.answer_summary || "El Guardián detuvo esta respuesta tras alcanzar el límite de seguridad.";
+  }
+  const steps = Array.isArray(m.steps) ? m.steps : [];
+  const magoStep = steps.find((s) => String(s.role).toLowerCase() === "mago");
+  const estStep = steps.find((s) => String(s.role).toLowerCase() === "estratega");
+  const estSummary = String(estStep?.summary || "");
+  const offlineMatch = estSummary.match(/^([^.]*no responde[^—]*—\s*análisis offline verificado\.?)/i);
+  const offlineNotice = offlineMatch
+    ? `${offlineMatch[1].trim().replace(/\.?$/, ".")} `
+    : "";
+  const budget = snapshot?.character?.budget_exalted ?? Infinity;
+  const upgrades = Array.isArray(m.upgrades) ? m.upgrades : [];
+  const inBudgetCount = upgrades.filter(
+    (u) => u.price_state !== "NULL" && u.est_exalted != null && u.est_exalted <= budget
+  ).length;
+  const diffNote = m.filter_diff
+    ? `Filtro: ${m.filter_diff.affected_rules} reglas revisadas (${humanizeState(m.filter_diff.stage_state)}).`
+    : "Sin cambios propuestos en tu .filter.";
+  const upgradeNote = upgrades.length
+    ? `${inBudgetCount} de ${upgrades.length} mejoras dentro de tu presupuesto.`
+    : "";
+  const mainBody = (magoStep?.summary ? magoStep.summary : m.answer_summary || "")
+    .replace(/\[síntesis local verificada\]\s*/gi, "")
+    .replace(/\bSIN_DATOS\b/g, "sin dato")
+    .replace(/\(NULL\)/g, "(sin dato)")
+    .replace(/\bNULL\b/g, "sin dato");
+  return `${offlineNotice}${mainBody} ${diffNote}${upgradeNote ? ` ${upgradeNote}` : ""}`.trim();
+}
 
 function setRightPaneTab(tab) {
   const charPane = document.getElementById("rightPaneChar");
@@ -46,10 +162,7 @@ function renderRightPaneDiff(diff) {
   const applyBtn = document.getElementById("btnRightDiffApply");
   if (!list || !diff) return;
   if (stateEl) {
-    stateEl.textContent =
-      diff.stage_state === "APPLIED_WITH_BAK"
-        ? "APLICADO (.bak)"
-        : diff.stage_state || "UNSTAGED";
+    stateEl.textContent = humanizeState(diff.stage_state || "UNSTAGED");
   }
   if (applyBtn) {
     const isStaged = diff.stage_state === "STAGED_VALID";
@@ -87,8 +200,18 @@ function openRightPaneDiff(diff) {
 function clearStreamCards() {
   cardEntries.length = 0;
   cardNodes.clear();
+  const primaryUl = document.getElementById("primaryCards");
   const ul = document.getElementById("toolSteps");
+  if (primaryUl) {
+    primaryUl.textContent = "";
+    primaryUl.hidden = true;
+  }
   if (ul) ul.textContent = "";
+  const traceDetails = document.getElementById("councilTraceDetails");
+  if (traceDetails) {
+    traceDetails.hidden = true;
+    traceDetails.open = false;
+  }
 }
 
 function upsertCardEntry(key, kind, entry) {
@@ -119,14 +242,21 @@ function scheduleStreamFlush() {
 }
 
 function flushCardsKeyed() {
-  const ul = document.getElementById("toolSteps");
-  if (!ul) return;
-  ul.dataset.density = densityMode;
+  const primaryUl = document.getElementById("primaryCards");
+  const traceUl = document.getElementById("toolSteps");
+  if (!traceUl && !primaryUl) return;
+  if (primaryUl) primaryUl.dataset.density = densityMode;
+  if (traceUl) traceUl.dataset.density = densityMode;
 
   const activeKeys = new Set();
+  let primaryPos = 0;
+  let tracePos = 0;
   for (let idx = 0; idx < cardEntries.length; idx++) {
     const item = cardEntries[idx];
     activeKeys.add(item.key);
+    const targetUl = isPrimaryCardKind(item.kind, item.entry) && primaryUl ? primaryUl : traceUl;
+    if (!targetUl) continue;
+    const pos = targetUl === primaryUl ? primaryPos++ : tracePos++;
     const sig = `${densityMode}:${item.kind}:${JSON.stringify(item.entry)}`;
     let node = cardNodes.get(item.key);
     if (!node || node.dataset.renderSig !== sig) {
@@ -135,23 +265,41 @@ function flushCardsKeyed() {
       });
       fresh.dataset.cardKey = item.key;
       fresh.dataset.renderSig = sig;
-      if (node && node.parentNode === ul) {
-        ul.replaceChild(fresh, node);
+      if (node && node.parentNode === targetUl) {
+        targetUl.replaceChild(fresh, node);
       } else {
-        ul.insertBefore(fresh, ul.children[idx] || null);
+        if (node && node.parentNode) node.parentNode.removeChild(node);
+        targetUl.insertBefore(fresh, targetUl.children[pos] || null);
       }
       node = fresh;
       cardNodes.set(item.key, fresh);
-    } else if (ul.children[idx] !== node) {
-      ul.insertBefore(node, ul.children[idx] || null);
+    } else if (node.parentNode !== targetUl || targetUl.children[pos] !== node) {
+      targetUl.insertBefore(node, targetUl.children[pos] || null);
     }
   }
   for (const [k, node] of cardNodes.entries()) {
     if (!activeKeys.has(k)) {
-      if (node.parentNode === ul) ul.removeChild(node);
+      if (node.parentNode) node.parentNode.removeChild(node);
       cardNodes.delete(k);
     }
   }
+  const traceSummary = document.getElementById("councilTraceSummary");
+  const traceDetails = document.getElementById("councilTraceDetails");
+  if (traceSummary) {
+    traceSummary.textContent =
+      tracePos === 1
+        ? "Ver trazado de El Gremio (1 paso)"
+        : `Ver trazado de El Gremio (${tracePos} pasos)`;
+  }
+  if (traceDetails) {
+    traceDetails.hidden = tracePos === 0;
+    if (densityMode === "verbose" && tracePos > 0) {
+      traceDetails.open = true;
+    } else if (densityMode !== "verbose" && !traceDetails.dataset.userToggled) {
+      traceDetails.open = false;
+    }
+  }
+  if (primaryUl) primaryUl.hidden = primaryPos === 0;
 }
 
 function applyDensityMode(nextMode) {
@@ -174,6 +322,8 @@ function renderHitlBar(approval) {
   const metaEl = document.getElementById("hitlDiffMeta");
   const sumEl = document.getElementById("hitlSummary");
   const editor = document.getElementById("hitlModifyEditor");
+  const btnAllow = document.getElementById("btnHitlAllow");
+  const btnModToggle = document.getElementById("btnHitlModifyToggle");
   const btnModApply = document.getElementById("btnHitlModifyApply");
   const noteEl = document.getElementById("hitlStatusNote");
   if (!bar) return;
@@ -182,16 +332,24 @@ function renderHitlBar(approval) {
     bar.hidden = true;
     bar.classList.remove("editing");
     if (editor) editor.hidden = true;
+    if (btnAllow) btnAllow.hidden = false;
+    if (btnModToggle) btnModToggle.textContent = "Modificar";
     if (btnModApply) btnModApply.hidden = true;
+    setStatusNote(noteEl, "", false);
     return;
   }
   bar.hidden = false;
+  bar.classList.remove("editing");
+  if (editor) editor.hidden = true;
+  if (btnAllow) btnAllow.hidden = false;
+  if (btnModToggle) btnModToggle.textContent = "Modificar";
+  if (btnModApply) btnModApply.hidden = true;
   const m = approval.diff_meta || {};
   if (metaEl) {
-    metaEl.textContent = `+${m.added_lines || 0} / -${m.removed_lines || 0} / =${m.null_preserved_lines || 0} NULL`;
+    metaEl.textContent = `+${m.added_lines || 0} / -${m.removed_lines || 0} / =${m.null_preserved_lines || 0} sin dato`;
   }
-  if (sumEl) sumEl.textContent = approval.summary || "Propuesta .filter lista para revisión HITL.";
-  if (noteEl) noteEl.textContent = "";
+  if (sumEl) sumEl.textContent = approval.summary || "Propuesta de filtro lista para revisión.";
+  setStatusNote(noteEl, "", false);
   const stagedContent =
     snapshot?.last_mission?.filter_diff?.staged_content ||
     snapshot?.filter_preview?.staged_content ||
@@ -207,7 +365,7 @@ function setStreamingControls(active) {
   const tag = document.getElementById("streamStateTag");
   if (cancelBtn) cancelBtn.hidden = !active;
   if (sendBtn) sendBtn.disabled = active;
-  if (tag) tag.textContent = active ? "transmitiendo..." : pendingApproval ? "esperando HITL" : "listo";
+  if (tag) tag.textContent = active ? "transmitiendo..." : pendingApproval ? "esperando aprobación" : "listo";
 }
 
 const PIXEL_PALETTE = {
@@ -650,7 +808,7 @@ function renderSnapshot(data) {
       hasCharProfile || hasBudgetOrChaos
         ? String(Math.round(data.character.budget_exalted || 0))
         : "";
-    budgetInput.placeholder = hasCharProfile ? "0" : "NULL";
+    budgetInput.placeholder = hasCharProfile ? "0" : "Opcional";
   }
   if (chaosInput) chaosInput.value = data.character.res_chaos != null ? String(data.character.res_chaos) : "";
   const charForm = document.getElementById("charProfileForm");
@@ -691,9 +849,19 @@ function renderSnapshot(data) {
   renderSkills(data.skills || []);
   renderClientEvents(data.client_events || []);
   document.getElementById("platformNote").textContent =
-    `Sistema: ${data.platform.os}. ${data.platform.mode_a_rule}. ${data.platform.mode_b_capture_rule}. ${data.platform.ggg_tos_note}.`;
+    "Una pulsación de tecla = una lectura. Selecciona un objeto para ver su tarjeta.";
+  const techDetails = document.getElementById("platformTechDetails");
+  if (techDetails) {
+    techDetails.innerHTML = [
+      `<div class="quiet-row"><strong>Sistema:</strong> ${escapeHtml(data.platform.os)}</div>`,
+      `<div class="quiet-row"><strong>Modo A:</strong> ${escapeHtml(data.platform.mode_a_rule)}</div>`,
+      `<div class="quiet-row"><strong>Modo B:</strong> ${escapeHtml(data.platform.mode_b_capture_rule)}</div>`,
+      `<div class="quiet-row"><strong>Política GGG:</strong> ${escapeHtml(data.platform.ggg_tos_note)}</div>`,
+    ].join("");
+  }
 
   if (data.last_mission) {
+    missionHasStarted = true;
     renderMission(data.last_mission, { syncFilterDiff: false });
     if (data.active_session_id && !activeStreamSessionId) {
       atlasBridge
@@ -718,16 +886,14 @@ function renderSnapshot(data) {
   } else {
     document.getElementById("userPrompt").textContent =
       data.character?.name
-        ? "Sin análisis todavía. Escribe una pregunta abajo o ejecuta una acción rápida."
-        : "Sin análisis todavía. Configura tu personaje o escribe una pregunta abajo.";
+        ? `¿En qué te ayudo hoy con ${data.character.name}?`
+        : "Configura tu personaje o elige una consulta rápida abajo.";
     clearStreamCards();
-    document.getElementById("replyText").textContent =
-      data.character?.name
-        ? `Listo para analizar a ${data.character.name}. Escribe una pregunta o pulsa "Probar veto del guardián".`
-        : "Base de datos vacía (cero datos ficticios). Configura tus rutas y personaje para empezar.";
-    document.getElementById("cursorStatus").textContent = "sin misiones todavía";
+    document.getElementById("replyText").textContent = "";
+    document.getElementById("cursorStatus").textContent = "listo";
     renderUpgrades([]);
   }
+  syncMagoVisibility();
 
   if (data.setup && !data.setup.completed && !setupDismissed && !setupOpenedManually) {
     openSetupWizard(data, { auto: true });
@@ -799,7 +965,10 @@ function applyProviderPreset(presetKey) {
   document.getElementById("provModels").value = preset.models;
   document.getElementById("provApiKey").value = "";
   document.getElementById("provEnabled").checked = true;
-  document.getElementById("providerFormTitle").textContent = "Agregar proveedor de IA";
+  const formTitle = document.getElementById("providerFormTitle");
+  if (formTitle) formTitle.textContent = "Agregar proveedor de IA";
+  const formSummary = document.getElementById("providerFormSummary");
+  if (formSummary) formSummary.textContent = "Agregar proveedor de IA";
   document.getElementById("btnSaveProvider").textContent = "Agregar proveedor";
   document.getElementById("btnCancelProvider").style.display = "none";
   const clearKey = document.getElementById("provClearApiKey");
@@ -830,7 +999,8 @@ function resetProviderForm() {
   document.getElementById("provApiKey").value = "";
   document.getElementById("provModels").value = "";
   document.getElementById("provEnabled").checked = true;
-  document.getElementById("providerFormTitle").textContent = "Agregar proveedor de IA";
+  const formTitle = document.getElementById("providerFormTitle");
+  if (formTitle) formTitle.textContent = "Agregar proveedor de IA";
   const formSummary = document.getElementById("providerFormSummary");
   if (formSummary) formSummary.textContent = "Agregar proveedor de IA";
   document.getElementById("btnSaveProvider").textContent = "Agregar proveedor";
@@ -857,7 +1027,8 @@ function editProviderInForm(p) {
   const clearWrap = document.getElementById("provClearKeyWrap");
   if (clearKey) clearKey.checked = false;
   if (clearWrap) clearWrap.style.display = p.has_api_key ? "inline-flex" : "none";
-  document.getElementById("providerFormTitle").textContent = `Editar proveedor: ${p.name}`;
+  const formTitle = document.getElementById("providerFormTitle");
+  if (formTitle) formTitle.textContent = `Editar proveedor: ${p.name}`;
   const formSummary = document.getElementById("providerFormSummary");
   if (formSummary) formSummary.textContent = `Editar proveedor: ${p.name}`;
   document.getElementById("btnSaveProvider").textContent = "Guardar cambios";
@@ -870,11 +1041,11 @@ function editProviderInForm(p) {
   document.getElementById("provName").focus();
 }
 
-function setProvidersFeedback(text) {
+function setProvidersFeedback(text, isError = false) {
   const statusEl = document.getElementById("providersStatusNote");
   const formEl = document.getElementById("providerFormNote");
-  if (statusEl) statusEl.textContent = text;
-  if (formEl) formEl.textContent = text;
+  setStatusNote(statusEl, text, isError);
+  setStatusNote(formEl, text, isError);
 }
 
 function renderProviderRow(p, data) {
@@ -1013,9 +1184,12 @@ function renderProvidersConfig(data) {
         const preview = res.discovered_models?.length
           ? ` (${res.discovered_models.slice(0, 5).join(", ")}${res.discovered_models.length > 5 ? "..." : ""})`
           : "";
-        setProvidersFeedback(`${res.message}${preview}`);
+        setProvidersFeedback(
+          res.ok ? `${res.message}${preview}` : humanizeError(res.message, "probe"),
+          !res.ok
+        );
       } catch (err) {
-        setProvidersFeedback(err.message);
+        setProvidersFeedback(humanizeError(err.message, "probe"), true);
       }
     });
   });
@@ -1208,8 +1382,8 @@ function renderSetupReview() {
         <div class="setup-review-row"><span>Clase / Ascendencia</span><strong>${escapeHtml([ch.class_name, ch.ascendancy].filter(Boolean).join(" · ") || "—")}</strong></div>
         <div class="setup-review-row"><span>Nivel</span>${fmt(ch.level)}</div>
         <div class="setup-review-row"><span>Presupuesto</span><strong>${ch.budget_exalted} Ex · ${ch.budget_divine} Div</strong></div>
-        <div class="setup-review-row is-nowrap"><span>Res. F/C/L/Caos</span><strong>${[ch.res_fire, ch.res_cold, ch.res_lightning, ch.res_chaos].map((v) => (v == null ? `<span class="is-null">NULL</span>` : `${v}%`)).join(" / ")}</strong></div>
-        <div class="setup-review-row is-nowrap"><span>Vida / ES / Spirit</span><strong>${[ch.life, ch.energy_shield, ch.spirit_max].map((v) => (v == null ? `<span class="is-null">NULL</span>` : v)).join(" / ")}</strong></div>
+        <div class="setup-review-row is-nowrap"><span>Res. F/C/L/Caos</span><strong>${[ch.res_fire, ch.res_cold, ch.res_lightning, ch.res_chaos].map((v) => (v == null ? `<span class="is-null">Sin dato</span>` : `${v}%`)).join(" / ")}</strong></div>
+        <div class="setup-review-row is-nowrap"><span>Vida / ES / Spirit</span><strong>${[ch.life, ch.energy_shield, ch.spirit_max].map((v) => (v == null ? `<span class="is-null">Sin dato</span>` : v)).join(" / ")}</strong></div>
       </div>`
     : `
       <div class="setup-review-block">
@@ -1381,6 +1555,31 @@ function formatResItem(label, val) {
   return `<div class="res-item ${val < 75 ? "low" : ""}">${label}<b>${val}%</b></div>`;
 }
 
+function formatDefenseItem(label, val) {
+  if (val == null || val === "") {
+    return `<div class="res-item is-null">${label}<b>—</b></div>`;
+  }
+  return `<div class="res-item">${label}<b>${escapeHtml(String(val))}</b></div>`;
+}
+
+function renderDollDefenses(c) {
+  const el = document.getElementById("dollDefenses");
+  if (!el) return;
+  const spirit =
+    c?.spirit_used != null && c?.spirit_max != null
+      ? `${c.spirit_used}/${c.spirit_max}`
+      : c?.spirit_max != null
+      ? String(c.spirit_max)
+      : c?.spirit_used != null
+      ? String(c.spirit_used)
+      : null;
+  el.innerHTML = `
+    ${formatDefenseItem("vida", c?.life)}
+    ${formatDefenseItem("ES", c?.energy_shield)}
+    ${formatDefenseItem("spirit", spirit)}
+  `;
+}
+
 function renderDoll(c) {
   const originLabel = SOURCE_ORIGIN_LABELS[c.source_origin] || c.source_origin || "unconfigured";
   const hasChar = Boolean(c.name && c.name.trim());
@@ -1397,6 +1596,7 @@ function renderDoll(c) {
       ${formatResItem("rayo", null)}
       ${formatResItem("caos", null)}
     `;
+    renderDollDefenses(null);
     document.getElementById("dollDetail").innerHTML = `
       <div class="empty-doll-cta">
         <div>Aún no hay personaje cargado en SQLite.</div>
@@ -1469,6 +1669,7 @@ function renderDoll(c) {
     ${formatResItem("rayo", c.res_lightning)}
     ${formatResItem("caos", c.res_chaos)}
   `;
+  renderDollDefenses(c);
 
   const sel = slots[selectedSlotIdx];
   if (sel) {
@@ -1510,6 +1711,12 @@ function renderMission(m, { syncFilterDiff = true } = {}) {
     });
   }
   if (m.filter_diff || (m.upgrades && m.upgrades.length)) {
+    const resolvedStatus =
+      m.filter_diff?.stage_state === "APPLIED_WITH_BAK"
+        ? "aplicado"
+        : m.filter_diff?.stage_state === "UNSTAGED" && m.state === "CANCELLED"
+        ? "descartado"
+        : null;
     cardEntries.push({
       key: "deliverables-tail",
       kind: "deliverables",
@@ -1517,23 +1724,21 @@ function renderMission(m, { syncFilterDiff = true } = {}) {
         filter_diff: m.filter_diff || null,
         upgrades: m.upgrades || [],
         memory_note: m.memory_note || "",
+        resolved_status: resolvedStatus,
       },
     });
   }
   flushCardsKeyed();
 
-  const budget = snapshot?.character?.budget_exalted ?? Infinity;
-  const inBudgetCount = (m.upgrades || []).filter(
-    (u) => u.price_state !== "NULL" && u.est_exalted != null && u.est_exalted <= budget
-  ).length;
-  document.getElementById("replyText").textContent =
-    m.state === "ESCALATED"
-      ? m.answer_summary
-      : `Resumen final (${m.state}): ${m.filter_diff ? `${m.filter_diff.affected_rules} reglas revisadas` : "sin filtro"} · ${inBudgetCount} de ${(m.upgrades || []).length} sugerencias dentro de presupuesto.`;
-  const mLoc = m.llm_mode === "cloud" ? "nube" : "local";
-  const mModel = m.llm_model ? `${m.llm_model} · ${mLoc}` : mLoc;
+  document.getElementById("replyText").textContent = buildHumanReplyText(m);
+  const mModel = m.llm_model
+    ? `${m.llm_model}`
+    : m.llm_mode === "cloud"
+    ? "nube"
+    : "análisis offline verificado";
   document.getElementById("cursorStatus").textContent =
-    `estado ${m.state} (${m.retries}/${m.max_retries} vetos del guardián · ${mModel})`;
+    `${humanizeState(m.state)} (${m.retries}/${m.max_retries} vetos · ${mModel})`;
+  syncMagoVisibility();
 
   if (syncFilterDiff && m.filter_diff) {
     renderFilterDiff(m.filter_diff);
@@ -1567,8 +1772,8 @@ function renderFilterDiff(diff) {
   }
 
   document.getElementById("applyNote").textContent = hasBak
-    ? `estado ${diff.stage_state} · destino ${shortWorkspacePath(diff.target_path)} (respaldo ${shortWorkspacePath(diff.backup_path)})`
-    : `estado ${diff.stage_state} · destino ${shortWorkspacePath(diff.target_path)}`;
+    ? `estado ${humanizeState(diff.stage_state)} · destino ${shortWorkspacePath(diff.target_path)} (respaldo ${shortWorkspacePath(diff.backup_path)})`
+    : `estado ${humanizeState(diff.stage_state)} · destino ${shortWorkspacePath(diff.target_path)}`;
 
   document.getElementById("diffList").innerHTML = diff.diff_lines
     .map((l) => {
@@ -1707,10 +1912,10 @@ function renderMarket(data) {
       return src.includes("(live)") || src.includes("en vivo");
     });
     demoTag.textContent = !items.length
-      ? "SIN DATOS · SQLite vacío"
+      ? "Sin datos · SQLite vacío"
       : hasLive
-      ? "EN VIVO · SQLite WAL"
-      : "DATOS LOCALES · SQLite WAL";
+      ? "En vivo · SQLite"
+      : "Datos locales · SQLite";
   }
 
   const mBody = document.getElementById("marketBody");
@@ -1727,7 +1932,7 @@ function renderMarket(data) {
             <td class="num hide-sm">${it.price.chaos != null ? it.price.chaos.toFixed(1) : "—"}</td>
             <td class="num hide-sm">${it.price.divine != null ? it.price.divine.toFixed(2) : "—"}</td>
             <td class="num">${it.price.sample_size}</td>
-            <td class="num">${escapeHtml(it.price.state)}</td>
+            <td class="num">${escapeHtml(humanizeState(it.price.state))}</td>
           </tr>`;
       })
       .join("");
@@ -1942,7 +2147,7 @@ function handleSessionEnvelope(env, opts = {}) {
         });
         setThinking(false);
         setStreamingControls(false);
-        document.getElementById("cursorStatus").textContent = "AWAITING_APPROVAL (Enter aprobar · Esc denegar)";
+        document.getElementById("cursorStatus").textContent = "pendiente de aprobación (Enter aprobar · Esc denegar)";
       }
       break;
     case "approval_decided": {
@@ -1952,6 +2157,14 @@ function handleSessionEnvelope(env, opts = {}) {
         summary: ev.note,
         diff_meta: existing?.diff_meta || ev.diff_meta || null,
       });
+      const deliv = cardEntries.find((c) => c.key === "deliverables-tail");
+      if (deliv) {
+        const nextStatus = ev.decision === "deny" ? "descartado" : "aplicado";
+        upsertCardEntry("deliverables-tail", "deliverables", {
+          ...deliv.entry,
+          resolved_status: nextStatus,
+        });
+      }
       if (!isReplay) {
         renderHitlBar(null);
         setStreamingControls(false);
@@ -1964,7 +2177,7 @@ function handleSessionEnvelope(env, opts = {}) {
         scheduleStreamFlush();
       }
       document.getElementById("cursorStatus").textContent =
-        `estado ${ev.state} (${ev.retries ?? 0}/3 vetos del guardián)`;
+        `${humanizeState(ev.state)} (${ev.retries ?? 0}/3 vetos del guardián)`;
       finishStream();
       atlasBridge.getSnapshot().then(renderSnapshot).catch(() => {});
       break;
@@ -1990,6 +2203,7 @@ function finishStream() {
 
 async function launchMission(prompt, simulateFlaw) {
   if (unsubscribeStream) finishStream();
+  missionHasStarted = true;
   switchView("mago");
   clearStreamCards();
   streamBuffer = "";
@@ -1997,6 +2211,7 @@ async function launchMission(prompt, simulateFlaw) {
   scheduleStreamFlush();
   setThinking(true);
   setStreamingControls(true);
+  syncMagoVisibility();
 
   try {
     const started = await atlasBridge.startMissionStream(prompt, simulateFlaw);
@@ -2357,11 +2572,15 @@ function wireControls() {
       const skipChk = document.getElementById("chkSetupSkipChar");
       if (skipChk) skipChk.checked = false;
       if (noteEl) {
-        noteEl.textContent = `PoB2 decodificado (sin guardar aún): ${preview.name} (${pendingCharMeta.slots.length} ítems, ${pendingCharMeta.gems.length} gemas). Confirma en el paso 3.`;
+        setStatusNote(
+          noteEl,
+          `PoB2 decodificado (sin guardar aún): ${preview.name} (${pendingCharMeta.slots.length} ítems, ${pendingCharMeta.gems.length} gemas). Confirma en el paso 3.`,
+          false
+        );
       }
       document.getElementById("btnSetupCharManual")?.click();
     } catch (err) {
-      if (noteEl) noteEl.textContent = err.message;
+      setStatusNote(noteEl, humanizeError(err.message), true);
     }
   });
 
@@ -2512,9 +2731,13 @@ function wireControls() {
         const preview = res.discovered_models?.length
           ? ` (${res.discovered_models.slice(0, 5).join(", ")}${res.discovered_models.length > 5 ? "..." : ""})`
           : "";
-        noteEl.textContent = `${res.message}${preview}`;
+        setStatusNote(
+          noteEl,
+          res.ok ? `${res.message}${preview}` : humanizeError(res.message, "probe"),
+          !res.ok
+        );
       } catch (err) {
-        noteEl.textContent = err.message;
+        setStatusNote(noteEl, humanizeError(err.message, "probe"), true);
       } finally {
         probeBtn.disabled = false;
       }
@@ -2553,7 +2776,7 @@ function wireControls() {
     themeBtn.addEventListener("click", () => {
       const inst = document.body.classList.toggle("theme-instrument");
       themeBtn.classList.toggle("active", inst);
-      themeBtn.textContent = inst ? "panel" : "ruby";
+      themeBtn.textContent = inst ? "Tema: Panel" : "Tema: Ruby";
       syncOverlayThemes(inst);
       if (reducedMotionQuery.matches) renderLavaFrame(performance.now());
     });
@@ -2636,6 +2859,7 @@ function wireControls() {
     madBtn.addEventListener("click", async () => {
       showMadBand = !showMadBand;
       madBtn.classList.toggle("active", showMadBand);
+      madBtn.setAttribute("aria-pressed", String(showMadBand));
       await loadAndDrawTimeMachine(currentTmItem);
     });
   }
@@ -2666,11 +2890,11 @@ function wireControls() {
         const count = (updated.market_items || []).length;
         const unitLabel = count === 1 ? "ítem" : "ítems";
         if (count > 0 && eco?.freshness === "FRESH") {
-          noteEl.textContent = `Actualizado (${count} ${unitLabel} en SQLite · ${eco.latency_ms ?? "—"}ms).`;
+          setStatusNote(noteEl, `Actualizado (${count} ${unitLabel} en SQLite · ${eco.latency_ms ?? "—"}ms).`, false);
         } else if (eco?.last_error) {
-          noteEl.textContent = `Sin tasas nuevas: ${eco.last_error}`;
+          setStatusNote(noteEl, humanizeError(eco.last_error, "market"), true);
         } else {
-          noteEl.textContent = `Completado (${count} ${unitLabel} en SQLite).`;
+          setStatusNote(noteEl, `Completado (${count} ${unitLabel} en SQLite).`, false);
         }
       }
       ["iframeOverlayCard", "iframeOverlayHud"].forEach((id) => {
@@ -2862,9 +3086,23 @@ function wireControls() {
     }
   });
 
+  document.querySelectorAll("[data-starter-prompt]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const q = btn.dataset.starterPrompt;
+      if (q) launchMission(q, false);
+    });
+  });
+
+  document.getElementById("councilTraceDetails")?.addEventListener("toggle", (e) => {
+    e.currentTarget.dataset.userToggled = "1";
+  });
+
   window.addEventListener("message", (ev) => {
     if (ev.origin !== window.location.origin) return;
-    if (ev.data?.type === "open-atlas:mission" && ev.data.mission) {
+    if (ev.data?.type === "open-atlas:ask-mago" && ev.data.prompt) {
+      launchMission(String(ev.data.prompt), false);
+    } else if (ev.data?.type === "open-atlas:mission" && ev.data.mission) {
+      missionHasStarted = true;
       renderMission(ev.data.mission);
       switchView("mago");
     }
@@ -2921,15 +3159,19 @@ function wireControls() {
       renderSnapshot(updated);
       setStreamingControls(false);
     } catch (err) {
-      if (hitlNote) hitlNote.textContent = err.message;
+      setStatusNote(hitlNote, humanizeError(err.message), true);
     }
   };
   document.getElementById("btnHitlAllow")?.addEventListener("click", () => submitHitl("allow"));
   document.getElementById("btnHitlDeny")?.addEventListener("click", () => submitHitl("deny"));
   document.getElementById("btnHitlModifyToggle")?.addEventListener("click", () => {
     const bar = document.getElementById("hitlApprovalBar");
-    const open = hitlEditor?.hidden;
-    if (bar) bar.classList.toggle("editing", Boolean(open));
+    const btnAllow = document.getElementById("btnHitlAllow");
+    const btnModToggle = document.getElementById("btnHitlModifyToggle");
+    const open = Boolean(hitlEditor?.hidden);
+    if (bar) bar.classList.toggle("editing", open);
+    if (btnAllow) btnAllow.hidden = open;
+    if (btnModToggle) btnModToggle.textContent = open ? "Cancelar edición" : "Modificar";
     if (hitlEditor) {
       hitlEditor.hidden = !open;
       const stagedContent =
