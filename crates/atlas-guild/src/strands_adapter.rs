@@ -641,6 +641,7 @@ impl StrandsRuntime {
             .await;
         }
 
+        let mut veto_attempt: u8 = 0;
         for step in &res.steps {
             if cancel.is_cancelled() {
                 Self::emit(
@@ -665,10 +666,11 @@ impl StrandsRuntime {
                 });
             }
             if step.vetoed {
+                veto_attempt = veto_attempt.saturating_add(1).min(MAX_GUARDIAN_RETRIES);
                 Self::emit(
                     event_tx,
                     AtlasSessionEvent::GuardianVeto {
-                        attempt: step.step_index.min(u8::MAX as u32) as u8,
+                        attempt: veto_attempt,
                         max_retries: MAX_GUARDIAN_RETRIES,
                         reasons: vec![step.summary.clone()],
                     },

@@ -11,11 +11,18 @@ function esc(s) {
 
 export function renderGuardianCard(entry, density = "standard") {
   const isVeto = entry.kind === "guardian_veto" || Boolean(entry.vetoed) || Boolean(entry.step?.vetoed);
-  const attempt = entry.attempt ?? entry.presentation_meta?.attempt ?? entry.step?.step_index;
-  const maxRetries = entry.max_retries ?? 3;
   const summary = Array.isArray(entry.reasons)
     ? entry.reasons.join(" · ")
     : String(entry.step?.summary || entry.summary || "Auditoría deny-only completada.");
+  const summaryMatch = summary.match(/reintento\s+(\d+)\s*\/\s*(\d+)/i);
+  const rawAttempt =
+    entry.attempt ??
+    entry.presentation_meta?.attempt ??
+    (summaryMatch ? Number(summaryMatch[1]) : null);
+  const maxRetries = entry.max_retries ?? (summaryMatch ? Number(summaryMatch[2]) : 3);
+  const attempt = rawAttempt != null && Number.isFinite(rawAttempt)
+    ? Math.min(Math.max(1, Number(rawAttempt)), maxRetries)
+    : null;
 
   const el = document.createElement("li");
   el.className = `tool-step oa-card oa-card-guardian${isVeto ? " vetoed" : " verified"}`;
