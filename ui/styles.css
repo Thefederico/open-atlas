@@ -1252,11 +1252,14 @@ body.is-thinking .prompt-form { border-bottom-color: #fb923c; }
   }
   #view-config .provider-row-head {
     grid-column: 1;
+    flex-wrap: nowrap;
+    gap: 4px 8px;
     white-space: nowrap;
   }
   #view-config .provider-meta {
     grid-column: 2;
     justify-content: flex-end;
+    gap: 4px 10px;
     font-size: 12px;
     white-space: nowrap;
   }

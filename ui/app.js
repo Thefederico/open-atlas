@@ -328,7 +328,7 @@ function slotIconKey(slotName) {
 function itemIconKey(item) {
   if (!item) return "jewel";
   if (item.id === "divine_orb") return "divine";
-  if (item.id === "essence_sanguar") return "chaos";
+  if (item.id === "chaos_orb" || item.category === "Essence") return "chaos";
   if (item.category === "Shield") return "offhand";
   if (item.category === "Ring") return "ring";
   if (item.category === "Belt") return "belt";
@@ -1302,7 +1302,9 @@ function renderFilterDiff(diff) {
   applyBtn.disabled = !isReady;
   applyBtn.textContent =
     diff.stage_state === "APPLIED_WITH_BAK"
-      ? "Aplicado con copia"
+      ? hasBak
+        ? "Aplicado con copia"
+        : "Aplicado (archivo creado)"
       : diff.stage_state === "UNSTAGED"
       ? "Restaurado (sin cambios pendientes)"
       : "Aplicar y guardar copia";
@@ -1567,9 +1569,20 @@ function renderTimeMachineChart(rawPoints) {
     return;
   }
 
-  const span = Math.max(0.05, Math.max(...vals) - Math.min(...vals));
-  const minV = Math.min(...vals) - span * 0.25;
-  const maxV = Math.max(...vals) + span * 0.25;
+  const rawMin = Math.min(...vals);
+  const rawMax = Math.max(...vals);
+  const rawDiff = rawMax - rawMin;
+  let minV, maxV;
+  if (rawDiff < 0.001) {
+    const base = Math.abs(vals[0] || 0);
+    const pad = Math.max(0.5, base * 0.05);
+    minV = Math.max(0, vals[0] - pad);
+    maxV = vals[0] + pad;
+  } else {
+    const span = Math.max(0.05, rawDiff);
+    minV = rawMin - span * 0.25;
+    maxV = rawMax + span * 0.25;
+  }
   const midV = (minV + maxV) / 2;
   const dec = currentTmUnit === "DIV" ? 2 : 1;
   const xStep = points.length > 1 ? (W - padL - padR) / (points.length - 1) : 0;
@@ -2189,6 +2202,9 @@ function wireControls() {
     try {
       const applied = await atlasBridge.applyFilter();
       renderFilterDiff(applied);
+      const fresh = await atlasBridge.getSnapshot();
+      snapshot = fresh;
+      renderSetupSummaryCard(fresh);
     } catch (err) {
       document.getElementById("applyNote").textContent = err.message;
       btn.disabled = false;
@@ -2202,6 +2218,9 @@ function wireControls() {
       try {
         const restored = await atlasBridge.rollbackFilter();
         renderFilterDiff(restored);
+        const fresh = await atlasBridge.getSnapshot();
+        snapshot = fresh;
+        renderSetupSummaryCard(fresh);
       } catch (err) {
         document.getElementById("applyNote").textContent = err.message;
         rb.disabled = false;
@@ -2278,12 +2297,13 @@ function wireControls() {
           (s.source || "").toLowerCase().includes("poe.ninja")
         );
         const count = (updated.market_items || []).length;
+        const unitLabel = count === 1 ? "ítem" : "ítems";
         if (count > 0 && eco?.freshness === "FRESH") {
-          noteEl.textContent = `Actualizado (${count} ítems en SQLite · ${eco.latency_ms ?? "—"}ms).`;
+          noteEl.textContent = `Actualizado (${count} ${unitLabel} en SQLite · ${eco.latency_ms ?? "—"}ms).`;
         } else if (eco?.last_error) {
           noteEl.textContent = `Sin tasas nuevas: ${eco.last_error}`;
         } else {
-          noteEl.textContent = `Completado (${count} ítems en SQLite).`;
+          noteEl.textContent = `Completado (${count} ${unitLabel} en SQLite).`;
         }
       }
       ["iframeOverlayCard", "iframeOverlayHud"].forEach((id) => {
@@ -2315,20 +2335,20 @@ function wireControls() {
       e.preventDefault();
       const budgetRaw = document.getElementById("inputBudgetEx").value.trim();
       const chaosRaw = document.getElementById("inputResChaos").value.trim();
-      if (budgetRaw === "" || chaosRaw === "") {
+      if (budgetRaw === "") {
         document.getElementById("upgradesTotal").textContent =
-          "Error guardando perfil: Presupuesto y resistencia de Caos son obligatorios.";
+          "Error guardando perfil: Presupuesto Exalted es obligatorio.";
         return;
       }
       const budget = Number(budgetRaw);
-      const resChaos = Number(chaosRaw);
-      if (!Number.isFinite(budget) || !Number.isFinite(resChaos)) {
+      const resChaos = chaosRaw === "" ? null : Number(chaosRaw);
+      if (!Number.isFinite(budget) || (resChaos !== null && !Number.isFinite(resChaos))) {
         document.getElementById("upgradesTotal").textContent =
           "Error guardando perfil: Ingresa valores numéricos válidos.";
         return;
       }
       try {
-        await atlasBridge.updateCharacter(budget, Math.trunc(resChaos));
+        await atlasBridge.updateCharacter(budget, resChaos === null ? null : Math.trunc(resChaos));
         const updated = await atlasBridge.getSnapshot();
         renderSnapshot(updated);
       } catch (err) {

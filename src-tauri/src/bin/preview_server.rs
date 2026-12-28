@@ -33,7 +33,8 @@ struct DeleteProviderPayload {
 #[derive(Deserialize)]
 struct CharacterPatchPayload {
     budget_exalted: f64,
-    res_chaos: i32,
+    #[serde(default)]
+    res_chaos: Option<i32>,
 }
 
 #[derive(Deserialize)]

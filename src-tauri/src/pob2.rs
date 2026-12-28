@@ -329,7 +329,7 @@ pub fn parse_pob2_xml(
         ascendancy,
         level,
         league: String::new(),
-        area_tier: "PoB2 Import".to_string(),
+        area_tier: String::new(),
         life,
         energy_shield,
         spirit_used,

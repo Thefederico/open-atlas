@@ -206,3 +206,20 @@ ts	id	event	commit	hash	note	result
 2026-12-28T00:30:54Z	mode-b-strict-hotkey	run	ece7f68	18dca784b352e187	exit 0, 0.2 s	holds
 2026-12-28T00:30:54Z	zero-dummy-setup-null	run	ece7f68	ba76ed3066a5465e	exit 0, 0.3 s	holds
 2026-12-28T00:31:09Z	guild-max-retries	sync	ece7f68	6dcaaa0f8fd7516a	Replaced dead seed-ID arms in tool_trade2_link_builder with category/name/rarity matching; guardian_audit, retry cap (3), and NULL!=0 rules unchanged.	holds
+2026-12-28T00:48:38Z	guild-max-retries	run	26c9a4b	2019bb4e3ffd332f	exit 0, 0.2 s	holds
+2026-12-28T00:48:38Z	token-bucket-80pct	run	26c9a4b	370fa6bbc3ef30a3	exit 0, 0.3 s	holds
+2026-12-28T00:48:39Z	filter-atomic-bak	run	26c9a4b	7bec98186977b966	exit 0, 0.1 s	holds
+2026-12-28T00:48:39Z	null-not-zero-arbitrage	run	26c9a4b	f85aeabfa10ff8c6	exit 0, 0.2 s	holds
+2026-12-28T00:48:39Z	ui-currency-null-honesty	run	26c9a4b	54174b120fadba2c	exit 0, 0 s	holds
+2026-12-28T00:48:39Z	ai-provider-key-mask-and-fallback	run	26c9a4b	1bb24aaec4f06f83	exit 0, 0.1 s	holds
+2026-12-28T00:48:39Z	pob2-null-and-origin	run	26c9a4b	9c452dbf1d1a49c8	exit 0, 0.5 s	holds
+2026-12-28T00:48:40Z	oauth-clerk-pkce-vault-poesessid	run	26c9a4b	99a8d19600b44bc7	exit 0, 0.5 s	holds
+2026-12-28T00:48:40Z	mode-b-strict-hotkey	run	26c9a4b	18dca784b352e187	exit 0, 0.2 s	holds
+2026-12-28T00:48:40Z	zero-dummy-setup-null	run	26c9a4b	1bb24aaec4f06f83	exit 0, 0.3 s	holds
+2026-12-28T00:48:49Z	guild-max-retries	sync	26c9a4b	2019bb4e3ffd332f	Round 3 F2/F4: %20 trade2 path encoding and blank area_tier handling in guild.rs; Guardian veto, retry cap (3), and NULL!=0 rules intact.	holds
+2026-12-28T00:48:49Z	token-bucket-80pct	sync	26c9a4b	370fa6bbc3ef30a3	Round 3 F3: parse_live_poe2_economy_json extracts top 10 additional currency lines without altering TokenBucket 80% cap or circuit breaker.	holds
+2026-12-28T00:48:49Z	filter-atomic-bak	sync	26c9a4b	7bec98186977b966	Round 3 F1: commands.rs update_character_profile accepts Option<i32> res_chaos; filter apply/rollback and .bak logic untouched.	holds
+2026-12-28T00:48:49Z	null-not-zero-arbitrage	sync	26c9a4b	f85aeabfa10ff8c6	Round 3 F1/F3: db.rs upserts Chaos Orb and top live currencies using exact divine_in_chaos; NULL!=0 and arbitrage exclusions preserved.	holds
+2026-12-28T00:48:49Z	ai-provider-key-mask-and-fallback	sync	26c9a4b	1bb24aaec4f06f83	Round 3 F1/F3: db.rs and commands.rs changes touch only character patch and live market rates; AI provider key masking and fallback untouched.	holds
+2026-12-28T00:48:49Z	pob2-null-and-origin	sync	26c9a4b	9c452dbf1d1a49c8	Round 3 F4: parse_pob2_xml leaves area_tier empty instead of 'PoB2 Import'; source_origin, NULL!=0, and POESESSID rules preserved.	holds
+2026-12-28T00:48:49Z	zero-dummy-setup-null	sync	26c9a4b	1bb24aaec4f06f83	Round 3 F1/F3: blank Chaos Res preserves NULL on budget update and live poe.ninja upserts Divine Orb + Chaos Orb + top currencies; zero dummy rows.	holds

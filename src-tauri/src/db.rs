@@ -1315,16 +1315,18 @@ impl AtlasDb {
         vec![]
     }
 
-    pub fn update_character_profile_patch(&self, budget_exalted: f64, res_chaos: i32) -> Result<CharacterProfile, String> {
+    pub fn update_character_profile_patch(&self, budget_exalted: f64, res_chaos: Option<i32>) -> Result<CharacterProfile, String> {
         if !budget_exalted.is_finite() || budget_exalted < 0.0 {
             return Err("Presupuesto debe ser >= 0 y resistencia de Caos entre -100% y 90%.".to_string());
         }
-        if !(-100..=90).contains(&res_chaos) {
-            return Err("Presupuesto debe ser >= 0 y resistencia de Caos entre -100% y 90%.".to_string());
+        if let Some(rc) = res_chaos {
+            if !(-100..=90).contains(&rc) {
+                return Err("Presupuesto debe ser >= 0 y resistencia de Caos entre -100% y 90%.".to_string());
+            }
         }
         let mut profile = self.get_character();
         profile.budget_exalted = budget_exalted;
-        profile.res_chaos = Some(res_chaos as i16);
+        profile.res_chaos = res_chaos.map(|v| v as i16);
         profile.updated_at_utc = Some(Utc::now().to_rfc3339());
         self.save_character_profile(&profile)?;
         Ok(profile)
@@ -1359,6 +1361,14 @@ impl AtlasDb {
                 l
             }
         };
+        let trade_exchange_url = if active_league != "default" && !active_league.trim().is_empty() {
+            let encoded: String = url::form_urlencoded::byte_serialize(active_league.trim().as_bytes())
+                .collect::<String>()
+                .replace('+', "%20");
+            format!("https://www.pathofexile.com/trade2/exchange/poe2/{encoded}")
+        } else {
+            "https://www.pathofexile.com/trade2".to_string()
+        };
         self.conn
             .execute(
                 "INSERT INTO currency_rate_snapshot (league_id, divine_in_exalted, chaos_in_exalted, divine_in_chaos, state, timestamp_utc)
@@ -1373,27 +1383,31 @@ impl AtlasDb {
             Some(vol) if vol.is_finite() && vol >= 1.0 => (vol.round() as i64, "LOW_LIQUIDITY"),
             _ => (1_i64, "LOW_LIQUIDITY"),
         };
-        if let Some(div_ex) = div {
-            let div_ch = next_chaos.map(|c| ((div_ex / c) * 100.0).round() / 100.0);
-            let _ = self.conn.execute(
-                "INSERT OR IGNORE INTO item_catalog (id, name, category, ilvl, rarity, trade2_url, affixes_json)
-                 VALUES ('divine_orb', 'Divine Orb', 'Currency', 1, 'Currency', 'https://www.pathofexile.com/trade2', '[]')",
-                [],
-            );
+        let upsert_market_item = |id: &str,
+                                  name: &str,
+                                  category: &str,
+                                  px_ex: f64,
+                                  px_ch: Option<f64>,
+                                  px_div: Option<f64>,
+                                  state: &str,
+                                  sample_size: i64,
+                                  chg: Option<f64>|
+         -> Result<(), String> {
+            self.conn
+                .execute(
+                    "INSERT INTO item_catalog (id, name, category, ilvl, rarity, trade2_url, affixes_json)
+                     VALUES (?1, ?2, ?3, 1, 'Currency', ?4, '[]')
+                     ON CONFLICT(id) DO UPDATE SET trade2_url = excluded.trade2_url",
+                    params![id, name, category, trade_exchange_url],
+                )
+                .map_err(|e| e.to_string())?;
             let updated = self
                 .conn
                 .execute(
                     "UPDATE market_price_snapshot
-                     SET price_exalted = ?1, price_chaos = ?2, price_divine = 1.0, state = ?3, sample_size = ?4, age_minutes = 1, source = ?5, timestamp_utc = ?6
-                     WHERE item_id = 'divine_orb'",
-                    params![
-                        (div_ex * 100.0).round() / 100.0,
-                        div_ch,
-                        honest_state,
-                        honest_sample_size,
-                        live.source_label,
-                        now
-                    ],
+                     SET price_exalted = ?1, price_chaos = ?2, price_divine = ?3, state = ?4, sample_size = ?5, age_minutes = 1, change_24h_pct = ?6, source = ?7, timestamp_utc = ?8
+                     WHERE item_id = ?9",
+                    params![px_ex, px_ch, px_div, state, sample_size, chg, live.source_label, now, id],
                 )
                 .map_err(|e| e.to_string())?;
             if updated == 0 {
@@ -1401,19 +1415,76 @@ impl AtlasDb {
                     .execute(
                         "INSERT INTO market_price_snapshot
                          (league_id, item_id, price_exalted, price_chaos, price_divine, state, sample_size, age_minutes, change_24h_pct, source, timestamp_utc)
-                         VALUES (?1, 'divine_orb', ?2, ?3, 1.0, ?4, ?5, 1, NULL, ?6, ?7)",
-                        params![
-                            active_league,
-                            (div_ex * 100.0).round() / 100.0,
-                            div_ch,
-                            honest_state,
-                            honest_sample_size,
-                            live.source_label,
-                            now
-                        ],
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9, ?10)",
+                        params![active_league, id, px_ex, px_ch, px_div, state, sample_size, chg, live.source_label, now],
                     )
                     .map_err(|e| e.to_string())?;
             }
+            Ok(())
+        };
+
+        if let Some(div_ex) = div {
+            upsert_market_item(
+                "divine_orb",
+                "Divine Orb",
+                "Currency",
+                (div_ex * 100.0).round() / 100.0,
+                next_div_in_chaos,
+                Some(1.0),
+                honest_state,
+                honest_sample_size,
+                None,
+            )?;
+        }
+        if let Some(ch_ex) = next_chaos {
+            let ch_div = next_div_in_chaos
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .map(|d| ((1.0 / d) * 10000.0).round() / 10000.0);
+            upsert_market_item(
+                "chaos_orb",
+                "Chaos Orb",
+                "Currency",
+                (ch_ex * 100.0).round() / 100.0,
+                Some(1.0),
+                ch_div,
+                honest_state,
+                honest_sample_size,
+                None,
+            )?;
+        }
+        for q in &live.currencies {
+            let clean_id: String = q
+                .id
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' })
+                .collect();
+            if clean_id.is_empty() {
+                continue;
+            }
+            let item_id = format!("poe2_{clean_id}");
+            let (q_samples, q_state) = match q.volume_primary {
+                Some(vol) if vol.is_finite() && vol >= 5.0 => (vol.round().min(9999.0) as i64, "FRESH"),
+                Some(vol) if vol.is_finite() && vol >= 1.0 => (vol.round() as i64, "LOW_LIQUIDITY"),
+                _ => (1_i64, "LOW_LIQUIDITY"),
+            };
+            let px_ex = (q.price_exalted * 100.0).round() / 100.0;
+            let px_ch = next_chaos
+                .filter(|c| c.is_finite() && *c > 0.0)
+                .map(|c| ((q.price_exalted / c) * 100.0).round() / 100.0);
+            let px_div = next_div
+                .filter(|d| d.is_finite() && *d > 0.0)
+                .map(|d| ((q.price_exalted / d) * 10000.0).round() / 10000.0);
+            upsert_market_item(
+                &item_id,
+                &q.name,
+                &q.category,
+                px_ex,
+                px_ch,
+                px_div,
+                q_state,
+                q_samples,
+                q.change_24h_pct,
+            )?;
         }
 
         // Recompute cross-currency ratios (chaos/divine) for all existing non-NULL items while keeping NULL rows untouched.
@@ -1424,7 +1495,7 @@ impl AtlasDb {
                         "UPDATE market_price_snapshot
                          SET price_chaos = ROUND(price_exalted / ?1, 2),
                              price_divine = ROUND(price_exalted / ?2, 4)
-                         WHERE item_id != 'divine_orb'
+                         WHERE item_id NOT IN ('divine_orb', 'chaos_orb')
                            AND state != 'NULL'
                            AND price_exalted IS NOT NULL
                            AND price_exalted > 0",

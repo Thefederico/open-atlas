@@ -301,7 +301,7 @@ mod tests {
 
         // Budgets 50 and 100 Ex must produce zero spurious mago_text_veto steps
         for budget in [10.0, 50.0, 100.0] {
-            db.update_character_profile_patch(budget, 0).unwrap();
+            db.update_character_profile_patch(budget, Some(0)).unwrap();
             let res = run_guild_mission(&db, "Revisar filtro y presupuesto", "local", &target, &staging, 0);
             assert!(
                 !res.steps.iter().any(|s| s.vetoed),
@@ -652,7 +652,7 @@ mod tests {
         std::env::set_var("OPEN_ATLAS_DISABLE_OLLAMA", "1");
         let tmp = TempDir::new().unwrap();
         let state = init_seeded_test_state(tmp.path().to_path_buf());
-        let updated = state.update_character_profile(150.0, 60).unwrap();
+        let updated = state.update_character_profile(150.0, Some(60)).unwrap();
         assert!((updated.budget_exalted - 150.0).abs() < 0.01);
         assert_eq!(updated.res_chaos, Some(60));
 
@@ -676,9 +676,9 @@ mod tests {
         assert!(ring.reason.contains("150 Exalted"), "expected updated budget 150 in reason: {}", ring.reason);
 
         // Over-budget & already-capped Chaos 75% must STILL flag over-budget honestly AND reject invalid inputs!
-        assert!(reloaded.update_character_profile(-5.0, 0).is_err());
-        assert!(reloaded.update_character_profile(10.0, 999).is_err());
-        reloaded.update_character_profile(10.0, 75).unwrap();
+        assert!(reloaded.update_character_profile(-5.0, Some(0)).is_err());
+        assert!(reloaded.update_character_profile(10.0, Some(999)).is_err());
+        reloaded.update_character_profile(10.0, Some(75)).unwrap();
         let m_cap = reloaded.snapshot().last_mission.unwrap();
         let ring_cap = m_cap
             .upgrades
@@ -696,7 +696,7 @@ mod tests {
         assert!(sval.reason.contains("Lucky Block") && sval.reason.contains("no aporta resistencia de Caos"), "{}", sval.reason);
         assert!(sval.reason.contains("Excede presupuesto"), "{}", sval.reason);
 
-        reloaded.update_character_profile(10.0, 20).unwrap();
+        reloaded.update_character_profile(10.0, Some(20)).unwrap();
         let ring_over = reloaded
             .snapshot()
             .last_mission
@@ -706,6 +706,11 @@ mod tests {
             .find(|u| u.target_item.contains("Amethyst Ring"))
             .unwrap();
         assert!(ring_over.reason.contains("Excede presupuesto"), "expected over-budget copy: {}", ring_over.reason);
+
+        // Round 3 F1: Updating budget with blank/None Chaos Resistance preserves NULL honestly.
+        let null_chaos = reloaded.update_character_profile(50.0, None).unwrap();
+        assert!((null_chaos.budget_exalted - 50.0).abs() < 0.01);
+        assert_eq!(null_chaos.res_chaos, None);
     }
 
     #[test]
@@ -1417,9 +1422,13 @@ Item Level: 75
             assert!(db.apply_live_economy_rates(&live).unwrap());
         }
         let after_live = state.snapshot();
-        assert_eq!(after_live.market_items.len(), 1);
-        assert_eq!(after_live.market_items[0].id, "divine_orb");
-        assert_eq!(after_live.market_items[0].price.exalted, Some(200.0));
+        assert_eq!(after_live.market_items.len(), 2);
+        let div_row = after_live.market_items.iter().find(|i| i.id == "divine_orb").unwrap();
+        let ch_row = after_live.market_items.iter().find(|i| i.id == "chaos_orb").unwrap();
+        assert_eq!(div_row.price.exalted, Some(200.0));
+        assert_eq!(div_row.price.chaos, Some(20.0));
+        assert_eq!(ch_row.price.exalted, Some(10.0));
+        assert_eq!(ch_row.price.chaos, Some(1.0));
     }
 
     #[test]
@@ -1672,7 +1681,7 @@ Item Level: 75
                     ascendancy: "Invoker".into(),
                     level: Some(64),
                     league: "Standard".into(),
-                    area_tier: "PoB2 Import".into(),
+                    area_tier: String::new(),
                     life: Some(1800),
                     energy_shield: None,
                     spirit_used: None,
@@ -1747,5 +1756,56 @@ Item Level: 75
         assert!(alt.character.slots.is_empty());
         assert!(alt.character.gems.is_empty());
         assert_eq!(alt.character.passive_nodes_count, None);
+
+        // Round 3 F2: Multi-word league trade2 URLs use %20 (RFC 3986 path segment), never '+'.
+        let mut league_char = alt.character.clone();
+        league_char.league = "Conquerors of Wraeclast".into();
+        let suggestions = crate::guild::tool_trade2_link_builder(&league_char, &[], "resistencias");
+        assert!(!suggestions.is_empty());
+        for u in &suggestions {
+            assert!(
+                u.trade2_url.ends_with("/Conquerors%20of%20Wraeclast"),
+                "expected %20-encoded league URL, got: {}",
+                u.trade2_url
+            );
+            assert!(!u.trade2_url.contains('+'), "unexpected '+' in trade2 path: {}", u.trade2_url);
+        }
+
+        // Round 3 F3: Multi-currency live poe.ninja parsing & DB upsert (exact divine_in_chaos + chaos_orb + top lines).
+        let multi_json = r#"{
+            "core":{"primary":"exalted","rates":{"divine":0.04018,"chaos":1.48}},
+            "items":[
+                {"id":"annul","name":"Orb of Annulment","category":"Currency"},
+                {"id":"artificers","name":"Artificer's Orb","category":"Currency"}
+            ],
+            "lines":[
+                {"id":"exalted","primaryValue":1.0,"volumePrimaryValue":182.5},
+                {"id":"annul","primaryValue":24.89,"volumePrimaryValue":24.89,"sparkline":{"totalChange":2.5}},
+                {"id":"artificers","primaryValue":0.3571,"volumePrimaryValue":3.33,"sparkline":{"totalChange":-5.0}}
+            ]
+        }"#;
+        let parsed_multi = crate::ingest::parse_live_poe2_economy_json(multi_json, "poe.ninja (live)").unwrap();
+        assert_eq!(parsed_multi.currencies.len(), 2);
+        {
+            let db = state.db.lock().unwrap();
+            assert!(db.apply_live_economy_rates(&parsed_multi).unwrap());
+            let items = db.get_market_items();
+            let div_item = items.iter().find(|i| i.id == "divine_orb").unwrap();
+            let ch_item = items.iter().find(|i| i.id == "chaos_orb").unwrap();
+            let annul_item = items.iter().find(|i| i.id == "poe2_annul").unwrap();
+            assert_eq!(div_item.price.chaos, parsed_multi.divine_in_chaos);
+            assert_eq!(ch_item.price.chaos, Some(1.0));
+            assert!((annul_item.price.exalted.unwrap() - 24.89).abs() < 0.01);
+            assert_eq!(annul_item.price.state, PriceState::Fresh);
+        }
+
+        // Round 3 F4: parse_pob2_xml leaves area_tier empty instead of injecting "PoB2 Import".
+        let pob_parsed = crate::pob2::parse_pob2_xml(
+            r#"<PathOfBuilding2><Build level="55" className="Witch" ascendClassName="Lich"/></PathOfBuilding2>"#,
+            0.0,
+            0.0,
+        )
+        .unwrap();
+        assert!(pob_parsed.area_tier.is_empty(), "expected empty area_tier, got: {}", pob_parsed.area_tier);
     }
 }

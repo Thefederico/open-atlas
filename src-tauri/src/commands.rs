@@ -504,7 +504,7 @@ impl AppState {
         Ok(restored)
     }
 
-    pub fn update_character_profile(&self, budget_exalted: f64, res_chaos: i32) -> Result<CharacterProfile, String> {
+    pub fn update_character_profile(&self, budget_exalted: f64, res_chaos: Option<i32>) -> Result<CharacterProfile, String> {
         let db = self.db.lock().expect("db lock");
         let profile = db.update_character_profile_patch(budget_exalted, res_chaos)?;
         self.recompute_mission_for_character_locked(&db, &profile);

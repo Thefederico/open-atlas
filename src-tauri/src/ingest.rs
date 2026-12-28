@@ -339,11 +339,22 @@ pub fn probe_live_currency_feed(bucket: &mut TokenBucket, url: &str) -> Result<S
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct LiveCurrencyQuote {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+    pub price_exalted: f64,
+    pub volume_primary: Option<f64>,
+    pub change_24h_pct: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct LiveEconomyRates {
     pub divine_in_exalted: Option<f64>,
     pub chaos_in_exalted: Option<f64>,
     pub divine_in_chaos: Option<f64>,
     pub volume_primary: Option<f64>,
+    pub currencies: Vec<LiveCurrencyQuote>,
     pub source_label: String,
 }
 
@@ -354,11 +365,33 @@ fn positive_finite(val: &serde_json::Value) -> Option<f64> {
 /// Parses read-only PoE 2 economy responses from poe.ninja exchange overview (`core.rates` + `lines`)
 /// or poe2scout (`items`). Strictly preserves NULL != 0 and never conflates chaosEquivalent with Exalted.
 pub fn parse_live_poe2_economy_json(body: &str, source_label: &str) -> Option<LiveEconomyRates> {
+    use std::collections::HashMap;
+
     let v: serde_json::Value = serde_json::from_str(body).ok()?;
     let mut divine_in_exalted: Option<f64> = None;
     let mut chaos_in_exalted: Option<f64> = None;
     let mut divine_in_chaos: Option<f64> = None;
     let mut volume_primary: Option<f64> = None;
+    let mut item_meta: HashMap<String, (String, String)> = HashMap::new();
+
+    if let Some(items) = v.get("items").and_then(|x| x.as_array()) {
+        for item in items {
+            if let Some(id) = item.get("id").and_then(|x| x.as_str()) {
+                let name = item.get("name").and_then(|x| x.as_str()).unwrap_or(id).to_string();
+                let category = item.get("category").and_then(|x| x.as_str()).unwrap_or("Currency").to_string();
+                item_meta.insert(id.to_lowercase(), (name, category));
+            }
+        }
+    }
+    if let Some(core_items) = v.get("core").and_then(|c| c.get("items")).and_then(|x| x.as_array()) {
+        for item in core_items {
+            if let Some(id) = item.get("id").and_then(|x| x.as_str()) {
+                let name = item.get("name").and_then(|x| x.as_str()).unwrap_or(id).to_string();
+                let category = item.get("category").and_then(|x| x.as_str()).unwrap_or("Currency").to_string();
+                item_meta.entry(id.to_lowercase()).or_insert((name, category));
+            }
+        }
+    }
 
     // 1. poe.ninja PoE 2 exchange overview schema: core.primary in {"divine", "exalted", "chaos"}
     let mut primary_name = String::new();
@@ -431,7 +464,8 @@ pub fn parse_live_poe2_economy_json(body: &str, source_label: &str) -> Option<Li
         }
     }
 
-    // Extract honest exchange volume for exalted/divine if reported by poe.ninja
+    // Extract honest exchange volume and top additional currency lines if reported by poe.ninja
+    let mut currencies: Vec<LiveCurrencyQuote> = Vec::new();
     if let Some(lines) = v.get("lines").and_then(|x| x.as_array()) {
         for line in lines {
             let id = line
@@ -439,22 +473,76 @@ pub fn parse_live_poe2_economy_json(body: &str, source_label: &str) -> Option<Li
                 .and_then(|x| x.as_str())
                 .unwrap_or("")
                 .to_lowercase();
-            let name = line
+            let name_raw = line
                 .get("currencyTypeName")
                 .and_then(|x| x.as_str())
-                .unwrap_or("")
-                .to_lowercase();
+                .unwrap_or("");
+            let name_lc = name_raw.to_lowercase();
             if id == "exalted" || (primary_name == "exalted" && id == "divine") {
                 volume_primary = volume_primary.or_else(|| line.get("volumePrimaryValue").and_then(positive_finite));
             }
             // Explicit exaltedValue only (never conflate chaosEquivalent into Exalted).
             let ex_val = line.get("exaltedValue").and_then(positive_finite);
-            if id == "divine" || name == "divine orb" {
+            if id == "divine" || name_lc == "divine orb" {
                 divine_in_exalted = divine_in_exalted.or(ex_val);
-            } else if id == "chaos" || name == "chaos orb" {
+            } else if id == "chaos" || name_lc == "chaos orb" {
                 chaos_in_exalted = chaos_in_exalted.or(ex_val);
             }
         }
+
+        // Second pass for additional currencies once core divine_in_exalted / chaos_in_exalted are known
+        for line in lines {
+            let id = line
+                .get("id")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_lowercase();
+            if id.is_empty() || id == "exalted" || id == "divine" || id == "chaos" {
+                continue;
+            }
+            let primary_val = line.get("primaryValue").and_then(positive_finite);
+            let price_ex = match (primary_name.as_str(), primary_val) {
+                ("exalted", Some(pv)) => Some(pv),
+                ("divine", Some(pv)) => divine_in_exalted.map(|d| pv * d),
+                ("chaos", Some(pv)) => chaos_in_exalted.map(|c| pv * c),
+                _ => line.get("exaltedValue").and_then(positive_finite),
+            };
+            let Some(px) = price_ex.filter(|p| p.is_finite() && *p > 0.0) else {
+                continue;
+            };
+            let (name, category) = item_meta
+                .get(&id)
+                .cloned()
+                .unwrap_or_else(|| {
+                    let fallback_name = line
+                        .get("currencyTypeName")
+                        .and_then(|x| x.as_str())
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or(&id)
+                        .to_string();
+                    (fallback_name, "Currency".to_string())
+                });
+            let vol = line.get("volumePrimaryValue").and_then(positive_finite);
+            let change_24h_pct = line
+                .get("sparkline")
+                .and_then(|s| s.get("totalChange"))
+                .and_then(|x| x.as_f64())
+                .filter(|c| c.is_finite());
+            currencies.push(LiveCurrencyQuote {
+                id,
+                name,
+                category,
+                price_exalted: px,
+                volume_primary: vol,
+                change_24h_pct,
+            });
+        }
+        currencies.sort_by(|a, b| {
+            let va = a.volume_primary.unwrap_or(0.0);
+            let vb = b.volume_primary.unwrap_or(0.0);
+            vb.partial_cmp(&va).unwrap_or(std::cmp::Ordering::Equal)
+        });
+        currencies.truncate(10);
     }
 
     // 2. poe2scout items schema
@@ -503,6 +591,7 @@ pub fn parse_live_poe2_economy_json(body: &str, source_label: &str) -> Option<Li
         chaos_in_exalted,
         divine_in_chaos,
         volume_primary,
+        currencies,
         source_label: source_label.to_string(),
     })
 }

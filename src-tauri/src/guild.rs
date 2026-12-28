@@ -541,18 +541,22 @@ pub fn tool_character_gap_analyzer(c: &CharacterProfile) -> String {
     } else {
         format!(" Sin observar (NULL): {}.", unobserved.join(", "))
     };
+    let area_clause = if c.area_tier.trim().is_empty() {
+        String::new()
+    } else {
+        format!(" en {}", c.area_tier.trim())
+    };
     if deficits.is_empty() {
         format!(
-            "{} ({}, {}, origen: {origin}) cumple caps elementales/caos observados y reservas de Spirit en {}.{}",
-            c.name, c.ascendancy, lvl_label, c.area_tier, unobserved_note
+            "{} ({}, {}, origen: {origin}) cumple caps elementales/caos observados y reservas de Spirit{area_clause}.{unobserved_note}",
+            c.name, c.ascendancy, lvl_label
         )
     } else {
         format!(
-            "{} ({}, {}, origen: {origin}) en {}: déficits en {}.{}",
+            "{} ({}, {}, origen: {origin}){area_clause}: déficits en {}.{}",
             c.name,
             c.ascendancy,
             lvl_label,
-            c.area_tier,
             deficits.join("; "),
             unobserved_note
         )
@@ -699,7 +703,9 @@ pub fn tool_trade2_link_builder(
             if l.is_empty() {
                 "https://www.pathofexile.com/trade2/search/poe2".to_string()
             } else {
-                let encoded: String = url::form_urlencoded::byte_serialize(l.as_bytes()).collect();
+                let encoded: String = url::form_urlencoded::byte_serialize(l.as_bytes())
+                    .collect::<String>()
+                    .replace('+', "%20");
                 format!("https://www.pathofexile.com/trade2/search/poe2/{encoded}")
             }
         };

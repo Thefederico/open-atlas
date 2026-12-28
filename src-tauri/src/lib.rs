@@ -136,7 +136,7 @@ async fn refresh_market_sources_cmd(state: State<'_, Arc<AppState>>) -> Result<W
 fn set_character_profile_cmd(
     state: State<'_, Arc<AppState>>,
     budget_exalted: f64,
-    res_chaos: i32,
+    res_chaos: Option<i32>,
 ) -> Result<CharacterProfile, String> {
     state.update_character_profile(budget_exalted, res_chaos)
 }
