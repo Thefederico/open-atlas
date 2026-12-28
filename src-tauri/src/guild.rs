@@ -682,6 +682,15 @@ pub fn tool_trade2_link_builder(
         });
     }
     if upgrades.is_empty() && !char_profile.name.trim().is_empty() {
+        let trade_base = {
+            let l = char_profile.league.trim();
+            if l.is_empty() {
+                "https://www.pathofexile.com/trade2/search/poe2".to_string()
+            } else {
+                let encoded: String = url::form_urlencoded::byte_serialize(l.as_bytes()).collect();
+                format!("https://www.pathofexile.com/trade2/search/poe2/{encoded}")
+            }
+        };
         let gap_defs = [
             ("Ring / Boots", "Resistencia de Fuego", char_profile.res_fire, "Búsqueda manual para cerrar cap de Fuego (75%)"),
             ("Ring / Boots", "Resistencia de Frío", char_profile.res_cold, "Búsqueda manual para cerrar cap de Frío (75%)"),
@@ -696,7 +705,7 @@ pub fn tool_trade2_link_builder(
                     reason: format!("{desc} (actual {v}%, sin precio en SQLite → verificar en trade2)."),
                     est_exalted: None,
                     price_state: PriceState::Null,
-                    trade2_url: "https://www.pathofexile.com/trade2/search/poe2".to_string(),
+                    trade2_url: trade_base.clone(),
                 }),
                 None => upgrades.push(UpgradeSuggestion {
                     slot: slot.to_string(),
@@ -704,7 +713,7 @@ pub fn tool_trade2_link_builder(
                     reason: format!("Stat no observado (NULL): verifica tu {label} antes de comprar en trade2."),
                     est_exalted: None,
                     price_state: PriceState::Null,
-                    trade2_url: "https://www.pathofexile.com/trade2/search/poe2".to_string(),
+                    trade2_url: trade_base.clone(),
                 }),
                 _ => {}
             }

@@ -445,6 +445,13 @@ function renderSnapshot(data) {
     budgetInput.placeholder = hasCharProfile ? "0" : "NULL";
   }
   if (chaosInput) chaosInput.value = data.character.res_chaos != null ? String(data.character.res_chaos) : "";
+  const charForm = document.getElementById("charProfileForm");
+  if (charForm) {
+    charForm.querySelectorAll("input, button[type='submit']").forEach((el) => {
+      el.disabled = !hasCharProfile;
+    });
+    charForm.title = hasCharProfile ? "" : "Configura un personaje en el asistente para editar estos valores";
+  }
 
   renderSetupSummaryCard(data);
   const setupDone = Boolean(data.setup?.completed);
@@ -479,7 +486,9 @@ function renderSnapshot(data) {
     renderMission(data.last_mission, { syncFilterDiff: false });
   } else {
     document.getElementById("userPrompt").textContent =
-      "Sin análisis todavía. Configura tu personaje o escribe una pregunta abajo.";
+      data.character?.name
+        ? "Sin análisis todavía. Escribe una pregunta abajo o ejecuta una acción rápida."
+        : "Sin análisis todavía. Configura tu personaje o escribe una pregunta abajo.";
     document.getElementById("toolSteps").innerHTML = "";
     document.getElementById("replyText").textContent =
       data.character?.name
@@ -858,6 +867,9 @@ function validateSetupCharacterInputs() {
       return { ok: false, error: `${label} debe ser un número entero.` };
     }
     if (n < min || n > max) {
+      if (!Number.isFinite(max)) {
+        return { ok: false, error: `${label} debe ser mayor o igual a ${min}.` };
+      }
       return { ok: false, error: `${label} debe estar entre ${min} y ${max}.` };
     }
     return { ok: true, value: n };
@@ -1855,7 +1867,27 @@ function wireControls() {
   document.getElementById("btnSetupSkip")?.addEventListener("click", () => closeSetupWizard({ dismissed: true }));
 
   document.querySelectorAll("[data-setup-step-tab]").forEach((tab) => {
-    tab.addEventListener("click", () => setSetupStep(Number(tab.dataset.setupStepTab)));
+    tab.addEventListener("click", () => {
+      const targetStep = Number(tab.dataset.setupStepTab);
+      const errEl = document.getElementById("setupFormError");
+      if (targetStep === 3) {
+        const checked = validateSetupCharacterInputs();
+        if (!checked.ok) {
+          setSetupStep(2);
+          if (errEl) errEl.textContent = checked.error;
+          return;
+        }
+      }
+      setSetupStep(targetStep);
+    });
+  });
+  document.getElementById("setupCharName")?.addEventListener("input", (ev) => {
+    if (pendingCharMeta && pendingCharMeta.decoded_name) {
+      const cur = (ev.target.value || "").trim().toLowerCase();
+      if (cur !== pendingCharMeta.decoded_name.toLowerCase()) {
+        pendingCharMeta = null;
+      }
+    }
   });
   document.getElementById("btnSetupBack")?.addEventListener("click", () => setSetupStep(setupStep - 1));
   document.getElementById("btnSetupNext")?.addEventListener("click", () => {
@@ -1889,6 +1921,7 @@ function wireControls() {
     try {
       const preview = await atlasBridge.parsePob2Preview(raw);
       pendingCharMeta = {
+        decoded_name: (preview.name || "").trim(),
         source_origin: preview.source_origin || "pob2",
         slots: preview.slots || [],
         gems: preview.gems || [],
@@ -1929,13 +1962,22 @@ function wireControls() {
     btn.disabled = true;
     try {
       const charDraft = collectCharacterDraft();
+      const metaPayload =
+        charDraft && pendingCharMeta
+          ? {
+              source_origin: pendingCharMeta.source_origin,
+              slots: pendingCharMeta.slots,
+              gems: pendingCharMeta.gems,
+              passive_nodes_count: pendingCharMeta.passive_nodes_count,
+            }
+          : null;
       const req = {
         poe2_install_path: document.getElementById("setupInstallPath")?.value.trim() || "",
         client_txt_path: document.getElementById("setupClientTxtPath")?.value.trim() || "",
         filter_path: document.getElementById("setupFilterPath")?.value.trim() || "",
         league: document.getElementById("setupLeague")?.value.trim() || "",
         character: charDraft,
-        character_meta: charDraft ? pendingCharMeta : null,
+        character_meta: metaPayload,
       };
       const updated = await atlasBridge.saveSetupConfig(req);
       closeSetupWizard({ dismissed: false });
@@ -2193,13 +2235,28 @@ function wireControls() {
 
   document.getElementById("btnRefreshMarket").addEventListener("click", async () => {
     const btn = document.getElementById("btnRefreshMarket");
+    const noteEl = document.getElementById("refreshMarketNote");
     btn.disabled = true;
     btn.textContent = "Actualizando...";
+    if (noteEl) noteEl.textContent = "Consultando poe.ninja...";
     try {
       const updated = await atlasBridge.refreshMarket();
       renderSnapshot(updated);
       if (currentTmItem !== "divine_orb") {
         await loadAndDrawTimeMachine(currentTmItem);
+      }
+      if (noteEl) {
+        const eco = (updated.source_health || []).find((s) =>
+          (s.source || "").toLowerCase().includes("poe.ninja")
+        );
+        const count = (updated.market_items || []).length;
+        if (count > 0 && eco?.freshness === "FRESH") {
+          noteEl.textContent = `Actualizado (${count} ítems en SQLite · ${eco.latency_ms ?? "—"}ms).`;
+        } else if (eco?.last_error) {
+          noteEl.textContent = `Sin tasas nuevas: ${eco.last_error}`;
+        } else {
+          noteEl.textContent = `Completado (${count} ítems en SQLite).`;
+        }
       }
       ["iframeOverlayCard", "iframeOverlayHud"].forEach((id) => {
         const frame = document.getElementById(id);

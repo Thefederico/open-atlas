@@ -1700,5 +1700,52 @@ Item Level: 75
         let bucket = crate::ingest::TokenBucket::new("test", 10);
         let h = bucket.to_health_with_freshness(Some(42), PriceState::Null, Some("error".into()));
         assert_eq!(h.freshness, PriceState::Null);
+
+        // Round 2 F1: poe.ninja Standard schema returns core.primary == "exalted" (and supports "chaos").
+        let std_json = r#"{"core":{"primary":"exalted","rates":{"divine":0.04,"chaos":2.0}},"lines":[{"id":"divine","volumePrimaryValue":150.0}]}"#;
+        let parsed_std = crate::ingest::parse_live_poe2_economy_json(std_json, "poe.ninja (live)").unwrap();
+        assert!((parsed_std.divine_in_exalted.unwrap() - 25.0).abs() < 0.01);
+        assert!((parsed_std.chaos_in_exalted.unwrap() - 0.5).abs() < 0.01);
+        assert!((parsed_std.divine_in_chaos.unwrap() - 50.0).abs() < 0.01);
+        assert_eq!(parsed_std.volume_primary, Some(150.0));
+
+        let chaos_json = r#"{"core":{"primary":"chaos","rates":{"exalted":0.5,"divine":0.02}}}"#;
+        let parsed_ch = crate::ingest::parse_live_poe2_economy_json(chaos_json, "poe.ninja (live)").unwrap();
+        assert!((parsed_ch.divine_in_exalted.unwrap() - 25.0).abs() < 0.01);
+        assert!((parsed_ch.chaos_in_exalted.unwrap() - 0.5).abs() < 0.01);
+        assert!((parsed_ch.divine_in_chaos.unwrap() - 50.0).abs() < 0.01);
+
+        // Round 2 F2: Switching to a different character name clears previous slots, gems, and passives.
+        let alt = state
+            .save_setup_config(SaveSetupRequest {
+                poe2_install_path: String::new(),
+                client_txt_path: String::new(),
+                filter_path: valid_filter.display().to_string(),
+                league: "Standard".into(),
+                character: Some(CharacterProfileUpdate {
+                    name: "ManualAlt".into(),
+                    class_name: "Warrior".into(),
+                    ascendancy: String::new(),
+                    level: Some(12),
+                    league: "Standard".into(),
+                    area_tier: String::new(),
+                    life: Some(320),
+                    energy_shield: None,
+                    spirit_used: None,
+                    spirit_max: None,
+                    res_fire: None,
+                    res_cold: None,
+                    res_lightning: None,
+                    res_chaos: None,
+                    budget_exalted: 1.0,
+                    budget_divine: 0.0,
+                }),
+                character_meta: None,
+            })
+            .unwrap();
+        assert_eq!(alt.character.source_origin, CharacterSourceOrigin::Manual);
+        assert!(alt.character.slots.is_empty());
+        assert!(alt.character.gems.is_empty());
+        assert_eq!(alt.character.passive_nodes_count, None);
     }
 }

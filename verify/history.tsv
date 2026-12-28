@@ -183,3 +183,15 @@ ts	id	event	commit	hash	note	result
 2026-12-27T23:58:16Z	pob2-null-and-origin	sync	0ad5f94	5435d7571db32dc3	Reviewed pob2.rs removing hardcoded league; NULL and origin invariants hold	holds
 2026-12-27T23:58:16Z	zero-dummy-setup-null	run	0ad5f94	fee34f9ba01af717	exit 0, 0.3 s	holds
 2026-12-27T23:58:17Z	zero-dummy-setup-null	sync	0ad5f94	fee34f9ba01af717	Reviewed db.rs and commands.rs Round 1 atomic setup, directory/.filter rejection, and PoB2 preview origin preservation	holds
+2026-12-28T00:15:25Z	guild-max-retries	run	193539a	e3d1a8ab7ad2e4c2	exit 0, 1.8 s	holds
+2026-12-28T00:15:27Z	guild-max-retries	sync	193539a	e3d1a8ab7ad2e4c2	Reviewed guild.rs league-scoped fallback trade2 URLs; Guardian invariants untouched	holds
+2026-12-28T00:15:27Z	token-bucket-80pct	run	193539a	569100a287cb5494	exit 0, 0.3 s	holds
+2026-12-28T00:15:28Z	token-bucket-80pct	sync	193539a	569100a287cb5494	Reviewed ingest.rs core.primary exalted/chaos support; 80% cap and NULL!=0 untouched	holds
+2026-12-28T00:15:28Z	filter-atomic-bak	run	193539a	06e04b7a698c5e6a	exit 0, 0.1 s	holds
+2026-12-28T00:15:28Z	filter-atomic-bak	sync	193539a	06e04b7a698c5e6a	Reviewed commands.rs GGG error freshness PriceState::Null; .filter/.bak apply untouched	holds
+2026-12-28T00:15:28Z	null-not-zero-arbitrage	run	193539a	6c667d90beb18de7	exit 0, 0.2 s	holds
+2026-12-28T00:15:28Z	null-not-zero-arbitrage	sync	193539a	6c667d90beb18de7	Reviewed db.rs clearing slots/gems/passives on character switch; NULL!=0 holds	holds
+2026-12-28T00:15:28Z	ai-provider-key-mask-and-fallback	run	193539a	ba76ed3066a5465e	exit 0, 0.1 s	holds
+2026-12-28T00:15:28Z	ai-provider-key-mask-and-fallback	sync	193539a	ba76ed3066a5465e	Reviewed db.rs and commands.rs Round 2 fixes; provider key masking untouched	holds
+2026-12-28T00:15:28Z	zero-dummy-setup-null	run	193539a	ba76ed3066a5465e	exit 0, 0.3 s	holds
+2026-12-28T00:15:29Z	zero-dummy-setup-null	sync	193539a	ba76ed3066a5465e	Reviewed db.rs and commands.rs Round 2 character-switch isolation and GGG error freshness	holds

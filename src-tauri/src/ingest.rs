@@ -360,32 +360,78 @@ pub fn parse_live_poe2_economy_json(body: &str, source_label: &str) -> Option<Li
     let mut divine_in_chaos: Option<f64> = None;
     let mut volume_primary: Option<f64> = None;
 
-    // 1. poe.ninja PoE 2 exchange overview schema: core.primary == "divine", core.rates.{exalted, chaos}
+    // 1. poe.ninja PoE 2 exchange overview schema: core.primary in {"divine", "exalted", "chaos"}
+    let mut primary_name = String::new();
     if let Some(core) = v.get("core") {
         let primary = core
             .get("primary")
             .and_then(|x| x.as_str())
             .unwrap_or("")
             .to_lowercase();
-        if primary == "divine" {
-            if let Some(rates) = core.get("rates") {
-                if let Some(div_ex) = rates.get("exalted").and_then(positive_finite) {
-                    divine_in_exalted = Some(div_ex);
-                }
-                if let Some(div_ch) = rates.get("chaos").and_then(positive_finite) {
-                    divine_in_chaos = Some(div_ch);
-                }
-                if let (Some(d_ex), Some(d_ch)) = (divine_in_exalted, divine_in_chaos) {
-                    let ch_ex = d_ex / d_ch;
-                    if ch_ex.is_finite() && ch_ex > 0.0 {
-                        chaos_in_exalted = Some((ch_ex * 100.0).round() / 100.0);
+        primary_name = primary.clone();
+        if let Some(rates) = core.get("rates") {
+            match primary.as_str() {
+                "divine" => {
+                    if let Some(div_ex) = rates.get("exalted").and_then(positive_finite) {
+                        divine_in_exalted = Some(div_ex);
+                    }
+                    if let Some(div_ch) = rates.get("chaos").and_then(positive_finite) {
+                        divine_in_chaos = Some(div_ch);
+                    }
+                    if let (Some(d_ex), Some(d_ch)) = (divine_in_exalted, divine_in_chaos) {
+                        let ch_ex = d_ex / d_ch;
+                        if ch_ex.is_finite() && ch_ex > 0.0 {
+                            chaos_in_exalted = Some((ch_ex * 100.0).round() / 100.0);
+                        }
                     }
                 }
+                "exalted" => {
+                    let ex_to_div = rates.get("divine").and_then(positive_finite);
+                    let ex_to_ch = rates.get("chaos").and_then(positive_finite);
+                    if let Some(r_div) = ex_to_div {
+                        let d_ex = 1.0 / r_div;
+                        if d_ex.is_finite() && d_ex > 0.0 {
+                            divine_in_exalted = Some((d_ex * 100.0).round() / 100.0);
+                        }
+                    }
+                    if let Some(r_ch) = ex_to_ch {
+                        let c_ex = 1.0 / r_ch;
+                        if c_ex.is_finite() && c_ex > 0.0 {
+                            chaos_in_exalted = Some((c_ex * 100.0).round() / 100.0);
+                        }
+                    }
+                    if let (Some(r_div), Some(r_ch)) = (ex_to_div, ex_to_ch) {
+                        let d_ch = r_ch / r_div;
+                        if d_ch.is_finite() && d_ch > 0.0 {
+                            divine_in_chaos = Some((d_ch * 100.0).round() / 100.0);
+                        }
+                    }
+                }
+                "chaos" => {
+                    let ch_to_ex = rates.get("exalted").and_then(positive_finite);
+                    let ch_to_div = rates.get("divine").and_then(positive_finite);
+                    if let Some(r_ex) = ch_to_ex {
+                        chaos_in_exalted = Some((r_ex * 100.0).round() / 100.0);
+                    }
+                    if let Some(r_div) = ch_to_div {
+                        let d_ch = 1.0 / r_div;
+                        if d_ch.is_finite() && d_ch > 0.0 {
+                            divine_in_chaos = Some((d_ch * 100.0).round() / 100.0);
+                        }
+                    }
+                    if let (Some(r_ex), Some(r_div)) = (ch_to_ex, ch_to_div) {
+                        let d_ex = r_ex / r_div;
+                        if d_ex.is_finite() && d_ex > 0.0 {
+                            divine_in_exalted = Some((d_ex * 100.0).round() / 100.0);
+                        }
+                    }
+                }
+                _ => {}
             }
         }
     }
 
-    // Extract honest exchange volume for exalted/chaos if reported by poe.ninja
+    // Extract honest exchange volume for exalted/divine if reported by poe.ninja
     if let Some(lines) = v.get("lines").and_then(|x| x.as_array()) {
         for line in lines {
             let id = line
@@ -398,7 +444,7 @@ pub fn parse_live_poe2_economy_json(body: &str, source_label: &str) -> Option<Li
                 .and_then(|x| x.as_str())
                 .unwrap_or("")
                 .to_lowercase();
-            if id == "exalted" {
+            if id == "exalted" || (primary_name == "exalted" && id == "divine") {
                 volume_primary = volume_primary.or_else(|| line.get("volumePrimaryValue").and_then(positive_finite));
             }
             // Explicit exaltedValue only (never conflate chaosEquivalent into Exalted).

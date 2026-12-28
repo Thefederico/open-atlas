@@ -785,24 +785,35 @@ impl AtlasDb {
                 l.to_string()
             }
         };
+        let same_char = current.name.trim().eq_ignore_ascii_case(name);
         let next_origin = if let Some(m_origin) = meta.and_then(|m| m.source_origin) {
             m_origin
-        } else if current.source_origin != CharacterSourceOrigin::Unconfigured
-            && current.name.trim().eq_ignore_ascii_case(name)
-        {
+        } else if current.source_origin != CharacterSourceOrigin::Unconfigured && same_char {
             current.source_origin
         } else {
             CharacterSourceOrigin::Manual
         };
-        let next_slots = meta
-            .and_then(|m| m.slots.clone())
-            .unwrap_or_else(|| current.slots.clone());
-        let next_gems = meta
-            .and_then(|m| m.gems.clone())
-            .unwrap_or_else(|| current.gems.clone());
-        let next_passives = meta
-            .and_then(|m| m.passive_nodes_count)
-            .or(current.passive_nodes_count);
+        let next_slots = if let Some(slots) = meta.and_then(|m| m.slots.clone()) {
+            slots
+        } else if same_char {
+            current.slots.clone()
+        } else {
+            Vec::new()
+        };
+        let next_gems = if let Some(gems) = meta.and_then(|m| m.gems.clone()) {
+            gems
+        } else if same_char {
+            current.gems.clone()
+        } else {
+            Vec::new()
+        };
+        let next_passives = if let Some(p) = meta.and_then(|m| m.passive_nodes_count) {
+            Some(p)
+        } else if same_char {
+            current.passive_nodes_count
+        } else {
+            None
+        };
         let profile = CharacterProfile {
             name: name.to_string(),
             class_name: input.class_name.trim().to_string(),

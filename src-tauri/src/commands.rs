@@ -877,7 +877,11 @@ impl AppState {
                 };
                 bucket.to_health(Some(measured_ms.max(1)), Some(leagues_note))
             }
-            Err(err) => bucket.to_health(Some(measured_ms), Some(err)),
+            Err(err) => bucket.to_health_with_freshness(
+                Some(measured_ms),
+                PriceState::Null,
+                Some(err),
+            ),
         };
         drop(bucket);
 
