@@ -59,7 +59,7 @@ The GitHub Actions workflow [`.github/workflows/windows-ci.yml`](.github/workflo
 
 - **`aws-lc-sys` build support:** sets `AWS_LC_SYS_PREBUILT_NASM: "1"` and verifies `cmake --version` before building.
 - **Checks:** validates `src-tauri/icons/icon.ico` and `tauri.conf.json`, then runs `cargo check --workspace --all-targets --locked`, `cargo test --workspace --locked`, and `node verify/check-currency-unit.mjs`.
-- **Artifacts (`target/x86_64-pc-windows-msvc/release` → `open-atlas-windows-x64`):** `open-atlas.exe`, `preview_server.exe`, NSIS `.exe` and WiX `.msi` installers, and `SHA256SUMS.txt`.
+- **Artifacts (`target/x86_64-pc-windows-msvc/release` → `open-atlas-windows-x64`):** `open-atlas.exe`, `open-atlas-preview-windows-x64.zip` (`preview_server.exe` + `ui/`), NSIS `.exe` and WiX `.msi` installers, and `SHA256SUMS.txt`.
 - **Releases:** pushing a `v*` tag creates or updates a draft GitHub Release with all Windows x64 artifacts attached.
 
 ## Honest Limits (v0.1.0)

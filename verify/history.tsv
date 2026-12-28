@@ -322,3 +322,7 @@ ts	id	event	commit	hash	note	result
 2026-12-28T12:09:05Z	mode-b-strict-hotkey	sync	88bd5b1	bc198b032fd356c6	Only Class/BaseType validator arm added in platform.rs; enforce_mode_b_capture_policy untouched and passing	holds
 2026-12-28T12:09:05Z	ai-provider-key-mask-and-fallback	sync	88bd5b1	5c55e0fb2f2bf661	Only Spanish borrador wording changed in atlas-service; key masking untouched and passing	holds
 2026-12-28T12:09:05Z	zero-dummy-setup-null	sync	88bd5b1	5c55e0fb2f2bf661	Only Spanish borrador wording changed in atlas-service; empty DB and NULL preservation untouched and passing	holds
+2026-12-28T14:07:30Z	filter-atomic-bak	run	1805c54	618fc89dd6a02195	exit 0, 9.9 s	holds
+2026-12-28T14:07:40Z	filter-atomic-bak	sync	1805c54	618fc89dd6a02195	Round 6 F2: Class/BaseType allowlist in validate_poe2_filter	holds
+2026-12-28T14:07:40Z	mode-b-strict-hotkey	run	1805c54	2e0aff3957aa979e	exit 0, 0.2 s	holds
+2026-12-28T14:07:40Z	mode-b-strict-hotkey	sync	1805c54	2e0aff3957aa979e	Round 6 F2: Class/BaseType allowlist in validate_poe2_filter	holds

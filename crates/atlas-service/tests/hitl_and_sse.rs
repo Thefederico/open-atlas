@@ -176,6 +176,11 @@ async fn hitl_filter_approval_gates_disk_write_and_supports_allow_deny_modify() 
         ("Rarity != Normal", "Hide\n  Rarity != Normal\nShow\n  Class \"Currency\"\n  SetFontSize 36\n"),
         ("Class != Waystones", "Hide\n  Class != \"Waystones\"\nShow\n  Class \"Currency\"\n  SetFontSize 36\n"),
         ("BaseType != Scroll", "Hide\n  BaseType != \"Scroll of Wisdom\"\nShow\n  Class \"Currency\"\n  SetFontSize 36\n"),
+        ("Class =! Waystones", "Hide\n  Class =! \"Waystones\"\nShow\n  Class \"Currency\"\n  SetFontSize 36\n"),
+        ("Class ! Waystones", "Hide\n  Class ! \"Waystones\"\nShow\n  Class \"Currency\"\n  SetFontSize 36\n"),
+        ("Class ~ Waystones", "Hide\n  Class ~ \"Waystones\"\nShow\n  Class \"Currency\"\n  SetFontSize 36\n"),
+        ("Class == missing operand", "Hide\n  Class ==\nShow\n  Class \"Currency\"\n  SetFontSize 36\n"),
+        ("BaseType =! Scroll", "Hide\n  BaseType =! \"Scroll of Wisdom\"\nShow\n  Class \"Currency\"\n  SetFontSize 36\n"),
     ] {
         let svc_f2 = Arc::clone(&service);
         let appr_f2 = appr_id2.clone();
@@ -207,6 +212,14 @@ async fn hitl_filter_approval_gates_disk_write_and_supports_allow_deny_modify() 
         atlas_guild::legacy::guardian_audit(&safe_forge, &[], atlas_guild::MAX_GUARDIAN_RETRIES, 0)
             .is_ok(),
         "Safe Hide Rarity <= Magic must pass guardian_audit"
+    );
+
+    let (errs_eq, _, _) = atlas_core::platform::validate_poe2_filter(
+        "Show\n  Class == \"Waystones\"\n  BaseType = \"Currency\"\n  SetFontSize 36\n",
+    );
+    assert!(
+        errs_eq.is_empty(),
+        "Valid Class == and BaseType = must pass validate_poe2_filter: {errs_eq:?}"
     );
 
     // Invalid PoE 1 MapTier must also be rejected

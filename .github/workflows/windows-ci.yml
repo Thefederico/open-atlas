@@ -142,8 +142,15 @@ jobs:
             throw "Expected binary missing: $previewExe"
           }
           Copy-Item $appExe -Destination $distDir
-          Copy-Item $previewExe -Destination $distDir
-          Copy-Item "ui" -Destination (Join-Path $distDir "ui") -Recurse -Force
+          $previewStage = Join-Path $env:RUNNER_TEMP "open-atlas-preview-windows-x64"
+          if (Test-Path $previewStage) {
+            Remove-Item -Recurse -Force $previewStage
+          }
+          New-Item -ItemType Directory -Path $previewStage | Out-Null
+          Copy-Item $previewExe -Destination $previewStage
+          Copy-Item "ui" -Destination (Join-Path $previewStage "ui") -Recurse -Force
+          Compress-Archive -Path (Join-Path $previewStage "*") -DestinationPath (Join-Path $distDir "open-atlas-preview-windows-x64.zip") -Force
+          Remove-Item -Recurse -Force $previewStage
 
           $installers = @()
           $nsisDir = Join-Path $releaseDir "bundle/nsis"
@@ -213,10 +220,15 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          mapfile -t release_files < <(find dist-windows -maxdepth 1 -type f | sort)
+          if [ "${#release_files[@]}" -eq 0 ]; then
+            echo "No regular release files found in dist-windows" >&2
+            exit 1
+          fi
           if gh release view "$GITHUB_REF_NAME" -R "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist-windows/* --clobber -R "${{ github.repository }}"
+            gh release upload "$GITHUB_REF_NAME" "${release_files[@]}" --clobber -R "${{ github.repository }}"
           else
-            gh release create "$GITHUB_REF_NAME" dist-windows/* -R "${{ github.repository }}" \
+            gh release create "$GITHUB_REF_NAME" "${release_files[@]}" -R "${{ github.repository }}" \
               --draft \
               --generate-notes \
               --title "Open Atlas ${GITHUB_REF_NAME} (Windows x64)"

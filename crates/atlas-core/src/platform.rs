@@ -156,17 +156,21 @@ pub fn validate_poe2_filter(content: &str) -> (Vec<String>, Vec<String>, u32) {
                 }
             }
             "Class" | "BaseType" => {
-                let op_tok = parts[1];
-                let has_bad_op = matches!(op_tok, "!=" | "<>" | "<=" | ">=" | "<" | ">")
-                    || op_tok.starts_with("!=")
-                    || op_tok.starts_with("<>")
-                    || op_tok.starts_with("<=")
-                    || op_tok.starts_with(">=")
-                    || op_tok.starts_with('<')
-                    || op_tok.starts_with('>');
-                if has_bad_op {
+                let first = parts[1];
+                let starts_valid_operand = |tok: &str| {
+                    tok.starts_with('"')
+                        || tok.chars().next().map(|c| c.is_ascii_alphabetic()).unwrap_or(false)
+                };
+                if first == "==" || first == "=" {
+                    let operand = parts.get(2).copied().unwrap_or("");
+                    if operand.is_empty() || !starts_valid_operand(operand) {
+                        errors.push(format!(
+                            "Line {line_no}: `{keyword} {first}` requires a quoted or named operand."
+                        ));
+                    }
+                } else if !starts_valid_operand(first) {
                     errors.push(format!(
-                        "Line {line_no}: `{keyword}` only supports exact `==` or substring matching in PoE 2, not `{op_tok}`."
+                        "Line {line_no}: `{keyword}` only supports exact `==`, `=`, or quoted/named substring matching in PoE 2, not `{first}`."
                     ));
                 }
             }
