@@ -600,6 +600,8 @@ function resetProviderForm() {
   document.getElementById("provModels").value = "";
   document.getElementById("provEnabled").checked = true;
   document.getElementById("providerFormTitle").textContent = "Agregar proveedor de IA";
+  const formSummary = document.getElementById("providerFormSummary");
+  if (formSummary) formSummary.textContent = "Agregar proveedor de IA";
   document.getElementById("btnSaveProvider").textContent = "Agregar proveedor";
   document.getElementById("btnCancelProvider").style.display = "none";
   const clearKey = document.getElementById("provClearApiKey");
@@ -610,6 +612,8 @@ function resetProviderForm() {
 }
 
 function editProviderInForm(p) {
+  const details = document.getElementById("providerFormDetails");
+  if (details) details.open = true;
   document.getElementById("provId").value = p.id;
   document.getElementById("provName").value = p.name;
   document.getElementById("provLocality").value = p.locality;
@@ -623,11 +627,61 @@ function editProviderInForm(p) {
   if (clearKey) clearKey.checked = false;
   if (clearWrap) clearWrap.style.display = p.has_api_key ? "inline-flex" : "none";
   document.getElementById("providerFormTitle").textContent = `Editar proveedor: ${p.name}`;
+  const formSummary = document.getElementById("providerFormSummary");
+  if (formSummary) formSummary.textContent = `Editar proveedor: ${p.name}`;
   document.getElementById("btnSaveProvider").textContent = "Guardar cambios";
   document.getElementById("btnCancelProvider").style.display = "inline-flex";
   updateApiKeyHint(p.locality, p.has_api_key, p.api_key_hint);
   document.getElementById("providerFormNote").textContent = "";
+  if (details && typeof details.scrollIntoView === "function") {
+    details.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
   document.getElementById("provName").focus();
+}
+
+function setProvidersFeedback(text) {
+  const statusEl = document.getElementById("providersStatusNote");
+  const formEl = document.getElementById("providerFormNote");
+  if (statusEl) statusEl.textContent = text;
+  if (formEl) formEl.textContent = text;
+}
+
+function renderProviderRow(p, data) {
+  const isCloud = p.locality === "cloud";
+  const locLabel = isCloud ? "nube" : "local";
+  const fmtLabel = p.api_format === "anthropic" ? "Anthropic API" : "OpenAI API";
+  const keyLabel = p.has_api_key
+    ? `API key: ${escapeHtml(p.api_key_hint)}`
+    : isCloud
+    ? "sin API key"
+    : "sin API key (local)";
+  const statusText = p.enabled ? "activo" : "desactivado";
+  const modelChips = (p.models || [])
+    .map((m) => {
+      const isActive = data.active_provider_id === p.id && data.active_model === m;
+      return `<button type="button" class="model-chip ${isActive ? "active" : ""}" data-select-prov="${escapeHtml(p.id)}" data-select-model="${escapeHtml(m)}" ${p.enabled ? "" : "disabled"}>${escapeHtml(m)}</button>`;
+    })
+    .join("");
+
+  return `
+    <div class="provider-row ${p.enabled ? "" : "is-disabled"}">
+      <div class="provider-row-head">
+        <strong>${escapeHtml(p.name)}</strong>
+        <span class="locality-badge ${isCloud ? "cloud" : "local"}">${locLabel}</span>
+        <span class="league-tag">${fmtLabel} · ${statusText}</span>
+      </div>
+      <div class="provider-meta">
+        <span>${escapeHtml(p.base_url)}</span>
+        <span>${keyLabel}</span>
+      </div>
+      <div class="provider-models">${modelChips}</div>
+      <div class="provider-actions">
+        <button type="button" class="text-link" data-toggle-prov="${escapeHtml(p.id)}">${p.enabled ? "Desactivar" : "Activar"}</button>
+        <button type="button" class="text-link" data-probe-prov="${escapeHtml(p.id)}">Probar / detectar</button>
+        <button type="button" class="text-link" data-edit-prov="${escapeHtml(p.id)}">Editar</button>
+        <button type="button" class="text-link" data-delete-prov="${escapeHtml(p.id)}">Eliminar</button>
+      </div>
+    </div>`;
 }
 
 function renderProvidersConfig(data) {
@@ -636,55 +690,29 @@ function renderProvidersConfig(data) {
   if (!listEl) return;
 
   const providers = data.providers || [];
-  const activeCount = providers.filter((p) => p.enabled).length;
+  const enabledProviders = providers.filter((p) => p.enabled);
+  const disabledProviders = providers.filter((p) => !p.enabled);
   if (countEl) {
-    countEl.textContent = `${activeCount} activos de ${providers.length} configurados`;
+    countEl.textContent = `${enabledProviders.length} activos de ${providers.length} configurados`;
   }
 
   if (!providers.length) {
-    listEl.innerHTML = `<div class="provider-row"><span class="note" style="color:var(--ink-mute);">Sin proveedores configurados. Usa las plantillas de abajo para agregar Ollama local, OpenAI o Anthropic.</span></div>`;
+    listEl.innerHTML = `<div class="provider-row"><span class="note" style="color:var(--ink-mute);">Sin proveedores configurados. Abre "Agregar proveedor de IA" abajo para configurar Ollama local, OpenAI o Anthropic.</span></div>`;
     return;
   }
 
-  listEl.innerHTML = providers
-    .map((p) => {
-      const isCloud = p.locality === "cloud";
-      const locLabel = isCloud ? "nube" : "local";
-      const fmtLabel = p.api_format === "anthropic" ? "Anthropic API" : "OpenAI API";
-      const keyLabel = p.has_api_key
-        ? `API key: ${escapeHtml(p.api_key_hint)}`
-        : isCloud
-        ? "sin API key"
-        : "sin API key (local)";
-      const statusText = p.enabled ? "activo" : "desactivado";
-      const modelChips = (p.models || [])
-        .map((m) => {
-          const isActive = data.active_provider_id === p.id && data.active_model === m;
-          return `<button type="button" class="model-chip ${isActive ? "active" : ""}" data-select-prov="${escapeHtml(p.id)}" data-select-model="${escapeHtml(m)}" ${p.enabled ? "" : "disabled"}>${escapeHtml(m)}</button>`;
-        })
-        .join("");
+  const prevDisabledOpen = Boolean(document.getElementById("disabledProvidersDetails")?.open);
+  const enabledHtml = enabledProviders.length
+    ? enabledProviders.map((p) => renderProviderRow(p, data)).join("")
+    : `<div class="provider-row"><span class="note" style="color:var(--ink-mute);">Ningún proveedor activo. Activa uno en la lista desplegable o agrega uno nuevo.</span></div>`;
+  const disabledHtml = disabledProviders.length
+    ? `<details class="quiet-details config-details" id="disabledProvidersDetails"${prevDisabledOpen ? " open" : ""}>
+        <summary>Proveedores desactivados (${disabledProviders.length})</summary>
+        <div class="provider-list provider-list-nested">${disabledProviders.map((p) => renderProviderRow(p, data)).join("")}</div>
+      </details>`
+    : "";
 
-      return `
-        <div class="provider-row ${p.enabled ? "" : "is-disabled"}">
-          <div class="provider-row-head">
-            <strong>${escapeHtml(p.name)}</strong>
-            <span class="locality-badge ${isCloud ? "cloud" : "local"}">${locLabel}</span>
-            <span class="league-tag">${fmtLabel} · ${statusText}</span>
-          </div>
-          <div class="provider-meta">
-            <span>${escapeHtml(p.base_url)}</span>
-            <span>${keyLabel}</span>
-          </div>
-          <div class="provider-models">${modelChips}</div>
-          <div class="provider-actions">
-            <button type="button" class="text-link" data-toggle-prov="${escapeHtml(p.id)}">${p.enabled ? "Desactivar" : "Activar"}</button>
-            <button type="button" class="text-link" data-probe-prov="${escapeHtml(p.id)}">Probar / detectar</button>
-            <button type="button" class="text-link" data-edit-prov="${escapeHtml(p.id)}">Editar</button>
-            <button type="button" class="text-link" data-delete-prov="${escapeHtml(p.id)}">Eliminar</button>
-          </div>
-        </div>`;
-    })
-    .join("");
+  listEl.innerHTML = enabledHtml + disabledHtml;
 
   listEl.querySelectorAll("[data-select-prov]").forEach((btn) => {
     btn.addEventListener("click", async () => {
@@ -693,7 +721,7 @@ function renderProvidersConfig(data) {
           await atlasBridge.selectActiveModel(btn.dataset.selectProv, btn.dataset.selectModel)
         );
       } catch (err) {
-        document.getElementById("providerFormNote").textContent = err.message;
+        setProvidersFeedback(err.message);
       }
     });
   });
@@ -715,8 +743,9 @@ function renderProvidersConfig(data) {
           enabled: !p.enabled,
         });
         renderSnapshot(updated);
+        setProvidersFeedback(`${p.name} ${p.enabled ? "desactivado" : "activado"}.`);
       } catch (err) {
-        document.getElementById("providerFormNote").textContent = err.message;
+        setProvidersFeedback(err.message);
       }
     });
   });
@@ -732,8 +761,7 @@ function renderProvidersConfig(data) {
     btn.addEventListener("click", async () => {
       const p = providers.find((item) => item.id === btn.dataset.probeProv);
       if (!p) return;
-      const noteEl = document.getElementById("providerFormNote");
-      noteEl.textContent = `Probando ${p.name}...`;
+      setProvidersFeedback(`Probando ${p.name}...`);
       try {
         const res = await atlasBridge.probeAiProvider({ provider_id: p.id });
         if (res.ok && p.locality === "local" && res.discovered_models?.length) {
@@ -754,9 +782,9 @@ function renderProvidersConfig(data) {
         const preview = res.discovered_models?.length
           ? ` (${res.discovered_models.slice(0, 5).join(", ")}${res.discovered_models.length > 5 ? "..." : ""})`
           : "";
-        noteEl.textContent = `${res.message}${preview}`;
+        setProvidersFeedback(`${res.message}${preview}`);
       } catch (err) {
-        noteEl.textContent = err.message;
+        setProvidersFeedback(err.message);
       }
     });
   });
@@ -765,9 +793,9 @@ function renderProvidersConfig(data) {
     btn.addEventListener("click", async () => {
       try {
         renderSnapshot(await atlasBridge.deleteAiProvider(btn.dataset.deleteProv));
-        document.getElementById("providerFormNote").textContent = "Proveedor eliminado.";
+        setProvidersFeedback("Proveedor eliminado.");
       } catch (err) {
-        document.getElementById("providerFormNote").textContent = err.message;
+        setProvidersFeedback(err.message);
       }
     });
   });

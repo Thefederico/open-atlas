@@ -195,3 +195,14 @@ ts	id	event	commit	hash	note	result
 2026-12-28T00:15:28Z	ai-provider-key-mask-and-fallback	sync	193539a	ba76ed3066a5465e	Reviewed db.rs and commands.rs Round 2 fixes; provider key masking untouched	holds
 2026-12-28T00:15:28Z	zero-dummy-setup-null	run	193539a	ba76ed3066a5465e	exit 0, 0.3 s	holds
 2026-12-28T00:15:29Z	zero-dummy-setup-null	sync	193539a	ba76ed3066a5465e	Reviewed db.rs and commands.rs Round 2 character-switch isolation and GGG error freshness	holds
+2026-12-28T00:30:49Z	guild-max-retries	run	ece7f68	6dcaaa0f8fd7516a	exit 0, 2.5 s	holds
+2026-12-28T00:30:52Z	token-bucket-80pct	run	ece7f68	569100a287cb5494	exit 0, 0.3 s	holds
+2026-12-28T00:30:52Z	filter-atomic-bak	run	ece7f68	06e04b7a698c5e6a	exit 0, 0.1 s	holds
+2026-12-28T00:30:52Z	null-not-zero-arbitrage	run	ece7f68	6c667d90beb18de7	exit 0, 0.2 s	holds
+2026-12-28T00:30:52Z	ui-currency-null-honesty	run	ece7f68	54174b120fadba2c	exit 0, 0 s	holds
+2026-12-28T00:30:52Z	ai-provider-key-mask-and-fallback	run	ece7f68	ba76ed3066a5465e	exit 0, 0.1 s	holds
+2026-12-28T00:30:53Z	pob2-null-and-origin	run	ece7f68	5435d7571db32dc3	exit 0, 0.5 s	holds
+2026-12-28T00:30:53Z	oauth-clerk-pkce-vault-poesessid	run	ece7f68	99a8d19600b44bc7	exit 0, 0.5 s	holds
+2026-12-28T00:30:54Z	mode-b-strict-hotkey	run	ece7f68	18dca784b352e187	exit 0, 0.2 s	holds
+2026-12-28T00:30:54Z	zero-dummy-setup-null	run	ece7f68	ba76ed3066a5465e	exit 0, 0.3 s	holds
+2026-12-28T00:31:09Z	guild-max-retries	sync	ece7f68	6dcaaa0f8fd7516a	Replaced dead seed-ID arms in tool_trade2_link_builder with category/name/rarity matching; guardian_audit, retry cap (3), and NULL!=0 rules unchanged.	holds

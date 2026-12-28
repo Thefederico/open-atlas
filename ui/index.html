@@ -269,140 +269,150 @@
       </div>
 
       <div class="provider-list" id="providersList"></div>
+      <div class="league-tag" id="providersStatusNote" style="margin-bottom:8px;"></div>
 
-      <form class="provider-form" id="providerForm">
-        <div class="config-section-head">
-          <strong id="providerFormTitle">Agregar proveedor de IA</strong>
-        </div>
+      <details class="quiet-details config-details" id="providerFormDetails">
+        <summary id="providerFormSummary">Agregar proveedor de IA</summary>
+        <form class="provider-form" id="providerForm">
+          <div class="config-section-head">
+            <strong id="providerFormTitle">Agregar proveedor de IA</strong>
+          </div>
 
-        <div class="mode-inline preset-row" role="group" aria-label="Plantillas de proveedores">
-          <span class="preset-label">Plantillas:</span>
-          <button type="button" class="mode-link" data-preset="ollama">Ollama Local</button>
-          <button type="button" class="mode-link" data-preset="lmstudio">LM Studio</button>
-          <button type="button" class="mode-link" data-preset="openai">OpenAI</button>
-          <button type="button" class="mode-link" data-preset="anthropic">Anthropic</button>
-          <button type="button" class="mode-link" data-preset="openrouter">OpenRouter</button>
-          <button type="button" class="mode-link" data-preset="groq">Groq</button>
-          <button type="button" class="mode-link" data-preset="custom">Personalizado</button>
-        </div>
+          <div class="mode-inline preset-row" role="group" aria-label="Plantillas de proveedores">
+            <span class="preset-label">Plantillas:</span>
+            <button type="button" class="mode-link" data-preset="ollama">Ollama Local</button>
+            <button type="button" class="mode-link" data-preset="lmstudio">LM Studio</button>
+            <button type="button" class="mode-link" data-preset="openai">OpenAI</button>
+            <button type="button" class="mode-link" data-preset="anthropic">Anthropic</button>
+            <button type="button" class="mode-link" data-preset="openrouter">OpenRouter</button>
+            <button type="button" class="mode-link" data-preset="groq">Groq</button>
+            <button type="button" class="mode-link" data-preset="custom">Personalizado</button>
+          </div>
 
-        <input type="hidden" id="provId" value="">
+          <input type="hidden" id="provId" value="">
 
-        <div class="config-grid">
-          <label class="inline-field config-field">
-            <span>Nombre</span>
-            <input type="text" id="provName" placeholder="Ej. Ollama Local o OpenAI" required>
-          </label>
-
-          <label class="inline-field config-field">
-            <span>Entorno</span>
-            <select id="provLocality">
-              <option value="local">local (en tu PC)</option>
-              <option value="cloud">nube (API remota)</option>
-            </select>
-          </label>
-
-          <label class="inline-field config-field">
-            <span>Formato API</span>
-            <select id="provFormat">
-              <option value="openai">OpenAI-compatible</option>
-              <option value="anthropic">Anthropic</option>
-            </select>
-          </label>
-
-          <label class="inline-field config-field config-field-wide">
-            <span>URL base</span>
-            <input type="url" id="provBaseUrl" placeholder="http://127.0.0.1:11434/v1" required>
-          </label>
-
-          <label class="inline-field config-field config-field-wide">
-            <span>API Key <small id="provApiKeyHint">(opcional en local)</small></span>
-            <input type="password" id="provApiKey" placeholder="sk-..." autocomplete="off">
-          </label>
-
-          <label class="inline-field config-field config-field-wide">
-            <span>Modelos (separados por coma)</span>
-            <input type="text" id="provModels" placeholder="qwen2.5:7b, llama3.1:8b" required>
-          </label>
-        </div>
-
-        <label class="config-check">
-          <input type="checkbox" id="provEnabled" checked>
-          <span>Habilitado en la selección de modelos</span>
-        </label>
-
-        <label class="config-check" id="provClearKeyWrap" style="display:none;">
-          <input type="checkbox" id="provClearApiKey">
-          <span>Borrar API key guardada al guardar</span>
-        </label>
-
-        <div class="action-row">
-          <button type="submit" class="btn btn-primary" id="btnSaveProvider">Agregar proveedor</button>
-          <button type="button" class="btn btn-quiet" id="btnProbeProvider">Probar y detectar modelos</button>
-          <button type="button" class="btn btn-quiet" id="btnCancelProvider" style="display:none;">Cancelar edición</button>
-        </div>
-        <div class="league-tag" id="providerFormNote"></div>
-      </form>
-
-      <div class="compliance-panel" id="clerkAuthPanel">
-        <div class="config-section-head">
-          <strong>Identidad Interna (Clerk — Opcional)</strong>
-          <span class="league-tag" id="clerkStateTag">Modo Local $0 (sin sesión)</span>
-        </div>
-        <p class="league-tag" style="margin:0 0 10px;">
-          Plano desacoplado de PoE 2: solo necesario para Cloud Credits o portal de recargas. El login ocurre en tu navegador externo vía <code>openatlas://auth/callback</code> (fallback <code>127.0.0.1</code>) y los tokens viven únicamente en la bóveda del SO (<span id="clerkVaultLabel">in-memory</span>).
-        </p>
-        <div class="mode-inline" role="group" aria-label="Modo de cómputo">
-          <span class="preset-label">Facturación:</span>
-          <button type="button" class="mode-link active" id="btnBillingLocal">Local / BYOK ($0)</button>
-          <button type="button" class="mode-link" id="btnBillingCredits">Cloud Credits</button>
-        </div>
-        <div class="league-tag" id="clerkCreditNote" style="margin-top:8px;"></div>
-        <div class="action-row" style="margin-top:10px;">
-          <button type="button" class="btn btn-primary" id="btnClerkLogin">Iniciar sesión con Clerk (Navegador)</button>
-          <button type="button" class="btn btn-quiet" id="btnClerkLogout" style="display:none;">Cerrar sesión Clerk</button>
-        </div>
-        <div class="league-tag" id="clerkActionNote"></div>
-      </div>
-
-      <div class="compliance-panel" id="gggOAuthPanel">
-        <div class="config-section-head">
-          <strong>Datos PoE 2 — Zero-Config y GGG OAuth 2.1 (Opcional)</strong>
-          <span class="league-tag" id="gggFlagTag">feature_ggg_oauth: desactivado</span>
-        </div>
-        <p class="league-tag" style="margin:0 0 10px;">
-          Open Atlas funciona al 100% sin OAuth (PoB2 + <code>Client.txt</code> + <code>.filter</code> + APIs públicas). <strong>Prohibido solicitar, leer o almacenar <code>POESESSID</code>.</strong>
-        </p>
-        <label class="config-check">
-          <input type="checkbox" id="chkGggOAuthFlag">
-          <span>Activar módulo futuro GGG OAuth 2.1 Public Client + PKCE (desactivado por defecto)</span>
-        </label>
-        <div id="gggOAuthConfigBox" style="display:none; margin-top:10px;">
           <div class="config-grid">
             <label class="inline-field config-field">
-              <span>Client ID (Public Client, sin secret)</span>
-              <input type="text" id="gggClientId" placeholder="open_atlas_desktop">
+              <span>Nombre</span>
+              <input type="text" id="provName" placeholder="Ej. Ollama Local o OpenAI" required>
             </label>
+
             <label class="inline-field config-field">
-              <span>Email de contacto (User-Agent GGG)</span>
-              <input type="email" id="gggContactEmail" placeholder="dev@openatlas.app">
+              <span>Entorno</span>
+              <select id="provLocality">
+                <option value="local">local (en tu PC)</option>
+                <option value="cloud">nube (API remota)</option>
+              </select>
+            </label>
+
+            <label class="inline-field config-field">
+              <span>Formato API</span>
+              <select id="provFormat">
+                <option value="openai">OpenAI-compatible</option>
+                <option value="anthropic">Anthropic</option>
+              </select>
+            </label>
+
+            <label class="inline-field config-field config-field-wide">
+              <span>URL base</span>
+              <input type="url" id="provBaseUrl" placeholder="http://127.0.0.1:11434/v1" required>
+            </label>
+
+            <label class="inline-field config-field config-field-wide">
+              <span>API Key <small id="provApiKeyHint">(opcional en local)</small></span>
+              <input type="password" id="provApiKey" placeholder="sk-..." autocomplete="off">
+            </label>
+
+            <label class="inline-field config-field config-field-wide">
+              <span>Modelos (separados por coma)</span>
+              <input type="text" id="provModels" placeholder="qwen2.5:7b, llama3.1:8b" required>
             </label>
           </div>
-          <div class="scope-checks">
-            <label class="config-check"><input type="checkbox" class="ggg-scope-chk" value="account:profile" checked><span>account:profile</span></label>
-            <label class="config-check"><input type="checkbox" class="ggg-scope-chk" value="account:leagues" checked><span>account:leagues</span></label>
-            <label class="config-check"><input type="checkbox" class="ggg-scope-chk" value="account:characters" checked><span>account:characters</span></label>
-            <label class="config-check"><input type="checkbox" class="ggg-scope-chk" value="account:item_filter" checked><span>account:item_filter</span></label>
+
+          <label class="config-check">
+            <input type="checkbox" id="provEnabled" checked>
+            <span>Habilitado en la selección de modelos</span>
+          </label>
+
+          <label class="config-check" id="provClearKeyWrap" style="display:none;">
+            <input type="checkbox" id="provClearApiKey">
+            <span>Borrar API key guardada al guardar</span>
+          </label>
+
+          <div class="action-row">
+            <button type="submit" class="btn btn-primary" id="btnSaveProvider">Agregar proveedor</button>
+            <button type="button" class="btn btn-quiet" id="btnProbeProvider">Probar y detectar modelos</button>
+            <button type="button" class="btn btn-quiet" id="btnCancelProvider" style="display:none;">Cancelar edición</button>
           </div>
-          <div class="league-tag" id="gggUaPreview" style="margin:4px 0 8px;">Scopes prohibidos: <code>service:*</code>, <code>account:stashes</code>. Tokens: 10 h / 7 días solo en bóveda SO.</div>
-          <div class="action-row" style="margin-top:8px;">
-            <button type="button" class="btn btn-quiet" id="btnSaveGggConfig">Guardar config OAuth</button>
-            <button type="button" class="btn btn-primary" id="btnStartGggOAuth">Preparar login PKCE (127.0.0.1 efímero 60 s)</button>
-            <button type="button" class="btn btn-quiet" id="btnLogoutGggOAuth" style="display:none;">Desconectar GGG</button>
+          <div class="league-tag" id="providerFormNote"></div>
+        </form>
+      </details>
+
+      <details class="quiet-details config-details" id="clerkAuthDetails">
+        <summary>Identidad Interna (Clerk — Opcional)</summary>
+        <div class="compliance-panel" id="clerkAuthPanel" style="margin-top:10px;">
+          <div class="config-section-head">
+            <strong>Identidad Interna (Clerk — Opcional)</strong>
+            <span class="league-tag" id="clerkStateTag">Modo Local $0 (sin sesión)</span>
           </div>
+          <p class="league-tag" style="margin:0 0 10px;">
+            Plano desacoplado de PoE 2: solo necesario para Cloud Credits o portal de recargas. El login ocurre en tu navegador externo vía <code>openatlas://auth/callback</code> (fallback <code>127.0.0.1</code>) y los tokens viven únicamente en la bóveda del SO (<span id="clerkVaultLabel">in-memory</span>).
+          </p>
+          <div class="mode-inline" role="group" aria-label="Modo de cómputo">
+            <span class="preset-label">Facturación:</span>
+            <button type="button" class="mode-link active" id="btnBillingLocal">Local / BYOK ($0)</button>
+            <button type="button" class="mode-link" id="btnBillingCredits">Cloud Credits</button>
+          </div>
+          <div class="league-tag" id="clerkCreditNote" style="margin-top:8px;"></div>
+          <div class="action-row" style="margin-top:10px;">
+            <button type="button" class="btn btn-primary" id="btnClerkLogin">Iniciar sesión con Clerk (Navegador)</button>
+            <button type="button" class="btn btn-quiet" id="btnClerkLogout" style="display:none;">Cerrar sesión Clerk</button>
+          </div>
+          <div class="league-tag" id="clerkActionNote"></div>
         </div>
-        <div class="league-tag" id="gggOAuthNote" style="margin-top:6px;"></div>
-      </div>
+      </details>
+
+      <details class="quiet-details config-details" id="gggOAuthDetails">
+        <summary>Datos PoE 2 — Zero-Config y GGG OAuth 2.1 (Opcional)</summary>
+        <div class="compliance-panel" id="gggOAuthPanel" style="margin-top:10px;">
+          <div class="config-section-head">
+            <strong>Datos PoE 2 — Zero-Config y GGG OAuth 2.1 (Opcional)</strong>
+            <span class="league-tag" id="gggFlagTag">feature_ggg_oauth: desactivado</span>
+          </div>
+          <p class="league-tag" style="margin:0 0 10px;">
+            Open Atlas funciona al 100% sin OAuth (PoB2 + <code>Client.txt</code> + <code>.filter</code> + APIs públicas). <strong>Prohibido solicitar, leer o almacenar <code>POESESSID</code>.</strong>
+          </p>
+          <label class="config-check">
+            <input type="checkbox" id="chkGggOAuthFlag">
+            <span>Activar módulo futuro GGG OAuth 2.1 Public Client + PKCE (desactivado por defecto)</span>
+          </label>
+          <div id="gggOAuthConfigBox" style="display:none; margin-top:10px;">
+            <div class="config-grid">
+              <label class="inline-field config-field">
+                <span>Client ID (Public Client, sin secret)</span>
+                <input type="text" id="gggClientId" placeholder="open_atlas_desktop">
+              </label>
+              <label class="inline-field config-field">
+                <span>Email de contacto (User-Agent GGG)</span>
+                <input type="email" id="gggContactEmail" placeholder="dev@openatlas.app">
+              </label>
+            </div>
+            <div class="scope-checks">
+              <label class="config-check"><input type="checkbox" class="ggg-scope-chk" value="account:profile" checked><span>account:profile</span></label>
+              <label class="config-check"><input type="checkbox" class="ggg-scope-chk" value="account:leagues" checked><span>account:leagues</span></label>
+              <label class="config-check"><input type="checkbox" class="ggg-scope-chk" value="account:characters" checked><span>account:characters</span></label>
+              <label class="config-check"><input type="checkbox" class="ggg-scope-chk" value="account:item_filter" checked><span>account:item_filter</span></label>
+            </div>
+            <div class="league-tag" id="gggUaPreview" style="margin:4px 0 8px;">Scopes prohibidos: <code>service:*</code>, <code>account:stashes</code>. Tokens: 10 h / 7 días solo en bóveda SO.</div>
+            <div class="action-row" style="margin-top:8px;">
+              <button type="button" class="btn btn-quiet" id="btnSaveGggConfig">Guardar config OAuth</button>
+              <button type="button" class="btn btn-primary" id="btnStartGggOAuth">Preparar login PKCE (127.0.0.1 efímero 60 s)</button>
+              <button type="button" class="btn btn-quiet" id="btnLogoutGggOAuth" style="display:none;">Desconectar GGG</button>
+            </div>
+          </div>
+          <div class="league-tag" id="gggOAuthNote" style="margin-top:6px;"></div>
+        </div>
+      </details>
     </section>
   </main>
 

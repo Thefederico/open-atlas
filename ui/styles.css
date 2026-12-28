@@ -833,6 +833,19 @@ body.theme-instrument .diff-add { color: var(--fresh); background: rgba(74, 222,
   border-top: 1px solid var(--line);
 }
 
+#view-config .provider-list {
+  margin-bottom: 12px;
+}
+
+.config-details {
+  margin-top: 10px;
+  padding-top: 8px;
+}
+
+.provider-list-nested {
+  margin: 8px 0 0;
+}
+
 .provider-row {
   padding: 14px 0;
   border-bottom: 1px solid var(--line);
@@ -1103,12 +1116,29 @@ body.is-thinking .prompt-form { border-bottom-color: #fb923c; }
     overscroll-behavior: contain;
     padding-right: 6px;
     padding-bottom: 12px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--ruby-dim) transparent;
   }
   .char-panel {
     padding-top: 0;
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--ruby-dim) transparent;
+  }
+  .stage::-webkit-scrollbar,
+  .char-panel::-webkit-scrollbar {
+    width: 6px;
+  }
+  .stage::-webkit-scrollbar-thumb,
+  .char-panel::-webkit-scrollbar-thumb {
+    background: var(--ruby-dim);
+    border-radius: 3px;
+  }
+  .stage::-webkit-scrollbar-track,
+  .char-panel::-webkit-scrollbar-track {
+    background: transparent;
   }
   .avatar-block {
     margin-bottom: 8px;
@@ -1178,6 +1208,77 @@ body.is-thinking .prompt-form { border-bottom-color: #fb923c; }
   }
   .dither-floor {
     height: 48px;
+  }
+}
+
+@media (min-width: 1081px) and (min-height: 700px) {
+  #view-config .user-line {
+    margin-bottom: 6px;
+  }
+  #view-config #setupSummaryCard {
+    padding: 8px 14px;
+    margin-bottom: 8px !important;
+  }
+  #view-config .config-section-head {
+    margin-bottom: 6px;
+  }
+  #view-config #setupSummaryBody {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 16px;
+    padding: 4px 0 2px;
+    margin-top: 2px !important;
+  }
+  #view-config #setupSummaryBody .quiet-row {
+    padding-bottom: 4px;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+  }
+  #view-config #setupSummaryBody .quiet-row:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+  #view-config #setupSummaryCard .action-row {
+    margin-top: 6px !important;
+  }
+  #view-config .provider-list {
+    margin-bottom: 2px;
+  }
+  #view-config .provider-row {
+    padding: 6px 0;
+    gap: 2px 12px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  #view-config .provider-row-head {
+    grid-column: 1;
+    white-space: nowrap;
+  }
+  #view-config .provider-meta {
+    grid-column: 2;
+    justify-content: flex-end;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  #view-config .provider-models {
+    grid-column: 1;
+  }
+  #view-config .provider-actions {
+    grid-column: 2;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+    gap: 6px 12px;
+    white-space: nowrap;
+  }
+  #view-config #providersStatusNote {
+    margin-bottom: 2px !important;
+  }
+  #view-config .config-details {
+    margin-top: 2px;
+    padding-top: 0;
+  }
+  #view-config .config-details summary {
+    min-height: 44px;
   }
 }
 

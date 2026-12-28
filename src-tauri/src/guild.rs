@@ -574,13 +574,31 @@ pub fn tool_trade2_link_builder(
     let lower = prompt.to_lowercase();
     let mut upgrades = Vec::new();
     for item in market_items {
-        let include = match item.id.as_str() {
-            "amethyst_ring_t11" => true,
-            "goldshaper_new" => lower.contains("goldshaper") || lower.contains("filtro") || lower.contains("sin_datos"),
-            "svalinn_shield" => lower.contains("svalinn") || lower.contains("escudo"),
-            "essence_sanguar" => lower.contains("sanguar") || lower.contains("esencia"),
-            _ => false,
-        };
+        let cat_lower = item.category.to_lowercase();
+        let name_lower = item.name.to_lowercase();
+        let prompt_mentions_item = name_lower
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|w| w.len() > 3 && lower.contains(w));
+        let is_chaos_ring = cat_lower == "ring"
+            && (name_lower.contains("amethyst") || name_lower.contains("chaos"));
+        let is_unique_shield = cat_lower == "shield"
+            && (item.rarity.eq_ignore_ascii_case("unique") || name_lower.contains("svalinn"));
+        let include = (is_chaos_ring
+            && (lower.is_empty()
+                || lower.contains("anillo")
+                || lower.contains("ring")
+                || lower.contains("caos")
+                || lower.contains("chaos")
+                || lower.contains("svalinn")
+                || lower.contains("escudo")
+                || prompt_mentions_item))
+            || (cat_lower == "shield"
+                && (lower.contains("escudo") || lower.contains("shield") || prompt_mentions_item))
+            || (cat_lower == "essence"
+                && (lower.contains("esencia") || lower.contains("essence") || prompt_mentions_item))
+            || (item.price.state == PriceState::Null
+                && (lower.contains("filtro") || lower.contains("sin_datos") || prompt_mentions_item))
+            || (cat_lower != "currency" && prompt_mentions_item);
         if !include {
             continue;
         }
@@ -594,77 +612,71 @@ pub fn tool_trade2_link_builder(
             PriceState::Fresh => {
                 let est = item.price.exalted.unwrap_or(0.0);
                 let over_budget = est > char_profile.budget_exalted;
-                match item.id.as_str() {
-                    "svalinn_shield" => {
-                        if over_budget {
-                            format!(
-                                "Excede presupuesto ({:.1} Ex > {:.0} Ex disponibles). Escudo único Lucky Block (no aporta resistencia de Caos).",
-                                est, char_profile.budget_exalted
-                            )
-                        } else {
-                            format!(
-                                "Escudo único Lucky Block dentro de {:.0} Exalted disponibles (no aporta resistencia de Caos).",
-                                char_profile.budget_exalted
-                            )
-                        }
+                if is_unique_shield {
+                    if over_budget {
+                        format!(
+                            "Excede presupuesto ({:.1} Ex > {:.0} Ex disponibles). Escudo único Lucky Block (no aporta resistencia de Caos).",
+                            est, char_profile.budget_exalted
+                        )
+                    } else {
+                        format!(
+                            "Escudo único Lucky Block dentro de {:.0} Exalted disponibles (no aporta resistencia de Caos).",
+                            char_profile.budget_exalted
+                        )
                     }
-                    "amethyst_ring_t11" => {
-                        match char_profile.res_chaos {
-                            Some(chaos) if chaos >= 75 => {
-                                if over_budget {
-                                    format!(
-                                        "Excede presupuesto ({:.1} Ex > {:.0} Ex disponibles). Caos ya está en tope ({}%).",
-                                        est, char_profile.budget_exalted, chaos
-                                    )
-                                } else {
-                                    format!(
-                                        "Caos ya está en tope ({}%). Solo evaluar si buscas más IIR o resistencias elementales.",
-                                        chaos
-                                    )
-                                }
+                } else if is_chaos_ring {
+                    match char_profile.res_chaos {
+                        Some(chaos) if chaos >= 75 => {
+                            if over_budget {
+                                format!(
+                                    "Excede presupuesto ({:.1} Ex > {:.0} Ex disponibles). Caos ya está en tope ({}%).",
+                                    est, char_profile.budget_exalted, chaos
+                                )
+                            } else {
+                                format!(
+                                    "Caos ya está en tope ({}%). Solo evaluar si buscas más IIR o resistencias elementales.",
+                                    chaos
+                                )
                             }
-                            Some(chaos) => {
-                                let target_chaos = (chaos + 38).min(75);
-                                if over_budget {
-                                    format!(
-                                        "Excede presupuesto ({:.1} Ex > {:.0} Ex disponibles). Subiría Caos de {}% a {}%.",
-                                        est, char_profile.budget_exalted, chaos, target_chaos
-                                    )
-                                } else {
-                                    format!(
-                                        "Cierra resistencia de Caos ({}% → {}%) dentro de {:.0} Exalted disponibles.",
-                                        chaos, target_chaos, char_profile.budget_exalted
-                                    )
-                                }
+                        }
+                        Some(chaos) => {
+                            let target_chaos = (chaos + 38).min(75);
+                            if over_budget {
+                                format!(
+                                    "Excede presupuesto ({:.1} Ex > {:.0} Ex disponibles). Subiría Caos de {}% a {}%.",
+                                    est, char_profile.budget_exalted, chaos, target_chaos
+                                )
+                            } else {
+                                format!(
+                                    "Cierra resistencia de Caos ({}% → {}%) dentro de {:.0} Exalted disponibles.",
+                                    chaos, target_chaos, char_profile.budget_exalted
+                                )
                             }
-                            None => {
-                                if over_budget {
-                                    format!(
-                                        "Excede presupuesto ({:.1} Ex > {:.0} Ex disponibles). Resistencia de Caos SIN_DATOS (importa PoB2 o perfil).",
-                                        est, char_profile.budget_exalted
-                                    )
-                                } else {
-                                    format!(
-                                        "Opción recomendada para Caos (actualmente SIN_DATOS; no se asume 0%) dentro de {:.0} Exalted.",
-                                        char_profile.budget_exalted
-                                    )
-                                }
+                        }
+                        None => {
+                            if over_budget {
+                                format!(
+                                    "Excede presupuesto ({:.1} Ex > {:.0} Ex disponibles). Resistencia de Caos SIN_DATOS (importa PoB2 o perfil).",
+                                    est, char_profile.budget_exalted
+                                )
+                            } else {
+                                format!(
+                                    "Opción recomendada para Caos (actualmente SIN_DATOS; no se asume 0%) dentro de {:.0} Exalted.",
+                                    char_profile.budget_exalted
+                                )
                             }
                         }
                     }
-                    _ => {
-                        if over_budget {
-                            format!(
-                                "Excede presupuesto ({:.1} Ex > {:.0} Ex disponibles).",
-                                est, char_profile.budget_exalted
-                            )
-                        } else {
-                            format!(
-                                "Dentro de {:.0} Exalted disponibles (verificar afijos en trade2).",
-                                char_profile.budget_exalted
-                            )
-                        }
-                    }
+                } else if over_budget {
+                    format!(
+                        "Excede presupuesto ({:.1} Ex > {:.0} Ex disponibles).",
+                        est, char_profile.budget_exalted
+                    )
+                } else {
+                    format!(
+                        "Dentro de {:.0} Exalted disponibles (verificar afijos en trade2).",
+                        char_profile.budget_exalted
+                    )
                 }
             }
         };
