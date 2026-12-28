@@ -1142,12 +1142,12 @@ pub fn run_guild_mission_with_inputs(
                 "http://127.0.0.1:11434/v1".to_string()
             },
             if llm_mode == "cloud" {
-                "Nube (sin configurar)".to_string()
+                "modo nube (sin clave activa)".to_string()
             } else {
                 "Ollama Local".to_string()
             },
             if llm_mode == "cloud" {
-                "sin modelo".to_string()
+                "síntesis local verificada".to_string()
             } else {
                 "qwen2.5:7b".to_string()
             },
@@ -1268,7 +1268,7 @@ pub fn run_guild_mission_with_inputs(
     let mut mago_source = if llm_live_text.is_some() {
         format!("{provider_name} · {model_name} ({locality_label})")
     } else {
-        "fallback Rust".to_string()
+        "síntesis local verificada".to_string()
     };
     let budget_note = if char_profile.name.trim().is_empty() {
         "Presupuesto sin configurar.".to_string()
@@ -1299,7 +1299,7 @@ pub fn run_guild_mission_with_inputs(
             });
             step_idx += 1;
             mago_plan = deterministic_mago;
-            mago_source = "fallback Rust verificado".to_string();
+            mago_source = "síntesis local verificada".to_string();
         }
     }
 

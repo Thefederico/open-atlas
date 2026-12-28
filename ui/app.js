@@ -45,8 +45,24 @@ function renderRightPaneDiff(diff) {
   const stateEl = document.getElementById("rightDiffState");
   const applyBtn = document.getElementById("btnRightDiffApply");
   if (!list || !diff) return;
-  if (stateEl) stateEl.textContent = diff.stage_state || "UNSTAGED";
-  if (applyBtn) applyBtn.disabled = diff.stage_state !== "STAGED_VALID";
+  if (stateEl) {
+    stateEl.textContent =
+      diff.stage_state === "APPLIED_WITH_BAK"
+        ? "APLICADO (.bak)"
+        : diff.stage_state || "UNSTAGED";
+  }
+  if (applyBtn) {
+    const isStaged = diff.stage_state === "STAGED_VALID";
+    applyBtn.disabled = !isStaged;
+    applyBtn.textContent =
+      diff.stage_state === "APPLIED_WITH_BAK"
+        ? "Aplicado (.bak)"
+        : "Aplicar (.bak)";
+  }
+  if (diff.stage_state === "APPLIED_WITH_BAK") {
+    list.innerHTML = `<div class="diff-line diff-ctx">Propuesta aplicada con respaldo .bak. Sin cambios pendientes.</div>`;
+    return;
+  }
   list.innerHTML = (diff.diff_lines || [])
     .slice(0, 120)
     .map((l) => {
@@ -108,7 +124,8 @@ function flushCardsKeyed() {
   ul.dataset.density = densityMode;
 
   const activeKeys = new Set();
-  for (const item of cardEntries) {
+  for (let idx = 0; idx < cardEntries.length; idx++) {
+    const item = cardEntries[idx];
     activeKeys.add(item.key);
     const sig = `${densityMode}:${item.kind}:${JSON.stringify(item.entry)}`;
     let node = cardNodes.get(item.key);
@@ -121,9 +138,12 @@ function flushCardsKeyed() {
       if (node && node.parentNode === ul) {
         ul.replaceChild(fresh, node);
       } else {
-        ul.appendChild(fresh);
+        ul.insertBefore(fresh, ul.children[idx] || null);
       }
+      node = fresh;
       cardNodes.set(item.key, fresh);
+    } else if (ul.children[idx] !== node) {
+      ul.insertBefore(node, ul.children[idx] || null);
     }
   }
   for (const [k, node] of cardNodes.entries()) {
@@ -160,6 +180,7 @@ function renderHitlBar(approval) {
 
   if (!approval) {
     bar.hidden = true;
+    bar.classList.remove("editing");
     if (editor) editor.hidden = true;
     if (btnModApply) btnModApply.hidden = true;
     return;
@@ -171,8 +192,12 @@ function renderHitlBar(approval) {
   }
   if (sumEl) sumEl.textContent = approval.summary || "Propuesta .filter lista para revisión HITL.";
   if (noteEl) noteEl.textContent = "";
-  if (editor && snapshot?.filter_preview?.staged_content) {
-    editor.value = snapshot.filter_preview.staged_content;
+  const stagedContent =
+    snapshot?.last_mission?.filter_diff?.staged_content ||
+    snapshot?.filter_preview?.staged_content ||
+    "";
+  if (editor && stagedContent) {
+    editor.value = stagedContent;
   }
 }
 
@@ -530,6 +555,7 @@ let pendingCharMeta = null;
 let showMadBand = FEATURES.timeMachineMadBand;
 
 function switchView(name) {
+  document.body.dataset.view = name;
   document.querySelectorAll(".nav-btn").forEach((b) => {
     const active = b.dataset.view === name;
     b.classList.toggle("active", active);
@@ -1860,7 +1886,8 @@ function handleSessionEnvelope(env) {
       });
       break;
     case "step_recorded": {
-      const kind = ev.presentation_meta?.card_kind || (ev.step?.vetoed ? "guardian_veto" : "generic_step");
+      if (ev.step?.vetoed) break;
+      const kind = ev.presentation_meta?.card_kind || "generic_step";
       upsertCardEntry(`step-${env.seq}`, kind, ev);
       break;
     }
@@ -1872,6 +1899,7 @@ function handleSessionEnvelope(env) {
     case "deliverables_ready":
       upsertCardEntry("deliverables-tail", "deliverables", ev);
       if (ev.filter_diff) {
+        if (snapshot) snapshot.filter_preview = ev.filter_diff;
         renderFilterDiff(ev.filter_diff);
         renderRightPaneDiff(ev.filter_diff);
       }
@@ -2869,11 +2897,17 @@ function wireControls() {
   document.getElementById("btnHitlAllow")?.addEventListener("click", () => submitHitl("allow"));
   document.getElementById("btnHitlDeny")?.addEventListener("click", () => submitHitl("deny"));
   document.getElementById("btnHitlModifyToggle")?.addEventListener("click", () => {
+    const bar = document.getElementById("hitlApprovalBar");
     const open = hitlEditor?.hidden;
+    if (bar) bar.classList.toggle("editing", Boolean(open));
     if (hitlEditor) {
       hitlEditor.hidden = !open;
-      if (open && snapshot?.filter_preview?.staged_content) {
-        hitlEditor.value = snapshot.filter_preview.staged_content;
+      const stagedContent =
+        snapshot?.last_mission?.filter_diff?.staged_content ||
+        snapshot?.filter_preview?.staged_content ||
+        "";
+      if (open && stagedContent) {
+        hitlEditor.value = stagedContent;
       }
     }
     if (hitlModApply) hitlModApply.hidden = !open;

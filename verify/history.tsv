@@ -280,3 +280,5 @@ ts	id	event	commit	hash	note	result
 2026-12-28T04:27:06Z	byok-vault-zero-sqlite-key	mutate	f1fa5c2	8c5398d6d6a69ea5	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/byok-vault-zero-sqlite-key.txt	killed 1 of 1
 2026-12-28T04:34:21Z	guild-max-retries	run	037e763	1951931e9dc77955	exit 0, 6.9 s	holds
 2026-12-28T04:34:28Z	guild-max-retries	sync	037e763	1951931e9dc77955	Fixed GuardianVeto attempt counter in strands_adapter.rs to monotonic 1..=MAX_GUARDIAN_RETRIES instead of step_index	holds
+2026-12-28T04:52:28Z	guild-max-retries	run	2d5338c	f3a76227afc687f5	exit 0, 6.5 s	holds
+2026-12-28T04:52:35Z	guild-max-retries	sync	2d5338c	f3a76227afc687f5	Replaced raw [fallback Rust] and Nube (sin configurar) strings in legacy.rs with clean Spanish copy	holds

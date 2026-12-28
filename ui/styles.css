@@ -442,9 +442,9 @@ body.is-thinking .cursor-block {
   overflow-wrap: anywhere;
 }
 
-.diff-add { color: var(--ruby-soft); background: rgba(225, 29, 72, 0.11); }
+.diff-add { color: var(--fresh); background: rgba(52, 211, 153, 0.10); }
 body.theme-instrument .diff-add { color: var(--fresh); background: rgba(74, 222, 128, 0.09); }
-.diff-del { color: var(--ink-mute); text-decoration: line-through; }
+.diff-del { color: var(--ruby-soft); background: rgba(225, 29, 72, 0.08); text-decoration: line-through; }
 .diff-null {
   color: var(--warn);
   border-left: 2px dashed var(--warn);
@@ -781,6 +781,7 @@ body.theme-instrument .diff-add { color: var(--fresh); background: rgba(74, 222,
 .model-select {
   flex: 1 1 220px;
   min-width: 0;
+  max-width: 100%;
   min-height: 44px;
   padding: 6px 8px;
   background: var(--bg);
@@ -789,6 +790,8 @@ body.theme-instrument .diff-add { color: var(--fresh); background: rgba(74, 222,
   color: var(--ink);
   font-size: 12.5px;
   cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .model-bar-link {
@@ -1215,14 +1218,41 @@ body.is-thinking .prompt-form { border-bottom-color: #fb923c; }
 
 @media (min-width: 1081px) and (min-height: 700px) {
   .hitl-bar {
-    padding: 8px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding: 6px 12px;
   }
   .hitl-bar-head {
-    margin-bottom: 4px;
+    margin-bottom: 0;
+    gap: 8px;
   }
   .hitl-summary {
-    margin: 0 0 4px;
+    display: none;
+  }
+  .hitl-bar.editing .hitl-summary {
+    display: block;
+    width: 100%;
+    margin: 2px 0;
     font-size: 12px;
+  }
+  .hitl-bar .action-row {
+    margin: 0 !important;
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+  .hitl-bar .btn {
+    min-height: 36px;
+    padding: 6px 10px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .hitl-editor {
+    width: 100%;
+    max-height: 112px;
+    margin: 4px 0;
   }
   .oa-card {
     padding: 6px 10px;
@@ -1917,6 +1947,10 @@ body.is-setup .workspace-dock {
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
 }
 
+body[data-view="config"] .hitl-bar,
+body[data-view="mercado"] .hitl-bar,
+body[data-view="mejoras"] .hitl-bar,
+body[data-view="overlay"] .hitl-bar,
 .close-guard-banner[hidden],
 .hitl-bar[hidden],
 #rightPaneDiff[hidden],
@@ -1926,11 +1960,47 @@ body.is-setup .workspace-dock {
 
 @media (max-width: 720px) {
   .oa-card {
-    grid-template-columns: 64px minmax(0, 1fr);
-    gap: 6px;
+    grid-template-columns: 74px minmax(0, 1fr);
+    gap: 6px 12px;
   }
   .oa-card .status {
     grid-column: 2;
     justify-self: start;
+  }
+  .prompt-wrap {
+    padding: 8px 12px 6px;
+  }
+}
+
+@media (max-height: 460px) and (orientation: landscape) {
+  .topbar {
+    padding: 4px 14px;
+  }
+  .shell {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 14px;
+  }
+  .sidebar {
+    padding-top: 0;
+  }
+  .nav-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+  .avatar-block {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .avatar-frame {
+    width: 36px;
+    height: 36px;
+  }
+  .prompt-wrap {
+    padding: 6px 14px 4px;
   }
 }

@@ -9,6 +9,14 @@ function esc(s) {
     .replace(/'/g, "&#39;");
 }
 
+function compactText(s, max = 72) {
+  const str = String(s ?? "").replace(/\s+/g, " ").trim();
+  if (str.length <= max) return str;
+  const cut = str.slice(0, max - 1);
+  const lastSpace = cut.lastIndexOf(" ");
+  return `${(lastSpace > 40 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+}
+
 export function renderGuardianCard(entry, density = "standard") {
   const isVeto = entry.kind === "guardian_veto" || Boolean(entry.vetoed) || Boolean(entry.step?.vetoed);
   const summary = Array.isArray(entry.reasons)
@@ -34,7 +42,7 @@ export function renderGuardianCard(entry, density = "standard") {
     : "ok";
   const body =
     density === "compact"
-      ? `<span class="oa-card-summary oa-card-summary-clip">${esc(summary)}</span>`
+      ? `<span class="oa-card-summary oa-card-summary-clip" title="${esc(summary)}">${esc(compactText(summary, 74))}</span>`
       : density === "verbose"
         ? `<span class="oa-card-summary">${esc(summary)}</span><span class="oa-card-meta">Política monotónica deny-only · NULL != 0 · POESESSID bloqueado</span>`
         : `<span class="oa-card-summary">${esc(summary)}</span>`;
