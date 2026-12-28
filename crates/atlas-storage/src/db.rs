@@ -3,16 +3,20 @@ use std::path::Path;
 use chrono::Utc;
 use rusqlite::{params, Connection};
 
-use crate::auth::assert_no_poesessid;
-use crate::ingest::{read_client_log_tail, LiveEconomyRates, TokenBucket};
-use crate::knowledge::validate_skill_manifest;
-use crate::models::{
+use atlas_core::assert_no_poesessid;
+pub use atlas_core::same_url_origin;
+use atlas_ingest::{read_client_log_tail, LiveEconomyRates, TokenBucket};
+use atlas_core::knowledge::validate_skill_manifest;
+use atlas_core::models::{
     AiProviderRecord, AiProviderUpsert, AiProviderView, ArbitrageRoute, BreakerState,
-    CharacterImportMeta, CharacterProfile, CharacterProfileUpdate, CharacterSourceOrigin,
-    ClientLogEvent,
-    CreditAccountCache, CurrencyRates, GuildMissionResult, MarketItem, PriceState,
-    ProviderApiFormat, ProviderLocality, SaveSetupRequest, SetupConfig, SignalAuditEntry,
-    SignalAuditSummary, SkillEntry, SourceHealth, TimeMachinePoint, TriplePrice,
+    AtlasSessionEvent, CharacterImportMeta, CharacterProfile, CharacterProfileUpdate,
+    CharacterSourceOrigin, ClientLogEvent, CreditAccountCache, CurrencyRates,
+    GuildMissionResult, MarketItem, PriceState, ProviderApiFormat, ProviderLocality,
+    SaveSetupRequest, SessionEventEnvelope, SetupConfig, SignalAuditEntry, SignalAuditSummary,
+    SkillEntry, SourceHealth, TimeMachinePoint, TriplePrice,
+};
+use atlas_auth::{
+    delete_provider_api_key, load_provider_api_key, store_provider_api_key, SecretVault,
 };
 
 pub struct AtlasDb {
@@ -200,6 +204,17 @@ impl AtlasDb {
                     summary TEXT NOT NULL,
                     updated_utc TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS session_events (
+                    session_id TEXT NOT NULL,
+                    seq INTEGER NOT NULL,
+                    kind TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    ignorable INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (session_id, seq)
+                );
+                CREATE INDEX IF NOT EXISTS idx_session_events_session_seq
+                    ON session_events(session_id, seq);
                 ",
             )
             .map_err(|e| format!("schema init error: {e}"))?;
@@ -376,6 +391,246 @@ impl AtlasDb {
             .into_iter()
             .map(provider_to_view)
             .collect()
+    }
+
+    /// Migrates any legacy plaintext `api_key` stored in SQLite `user_config["ai_providers_json"]`
+    /// into `SecretVault` and strips it from SQLite so plaintext BYOK keys never stay at rest in DB.
+    pub fn migrate_legacy_provider_keys_to_vault(
+        &self,
+        vault: &dyn SecretVault,
+    ) -> Result<usize, String> {
+        let mut providers = self.get_ai_providers();
+        let mut migrated = 0usize;
+        let mut changed = false;
+        for p in &mut providers {
+            let trimmed = p.api_key.trim().to_string();
+            if !trimmed.is_empty() {
+                store_provider_api_key(vault, &p.id, &trimmed)?;
+                p.api_key = String::new();
+                migrated += 1;
+                changed = true;
+            }
+        }
+        if changed {
+            self.save_ai_providers(&providers)?;
+        }
+        Ok(migrated)
+    }
+
+    pub fn resolve_provider_api_key(&self, vault: &dyn SecretVault, provider_id: &str) -> Option<String> {
+        if let Ok(Some(secret)) = load_provider_api_key(vault, provider_id) {
+            if !secret.trim().is_empty() {
+                return Some(secret);
+            }
+        }
+        // Fallback only for pre-migration rows in memory; callers should run migration on init.
+        self.get_ai_providers()
+            .into_iter()
+            .find(|p| p.id == provider_id)
+            .map(|p| p.api_key)
+            .filter(|k| !k.trim().is_empty())
+    }
+
+    pub fn get_ai_provider_views_with_vault(&self, vault: &dyn SecretVault) -> Vec<AiProviderView> {
+        self.get_ai_providers()
+            .into_iter()
+            .map(|mut p| {
+                if let Ok(Some(secret)) = load_provider_api_key(vault, &p.id) {
+                    p.api_key = secret;
+                }
+                provider_to_view(p)
+            })
+            .collect()
+    }
+
+    pub fn resolve_active_provider_with_vault(
+        &self,
+        vault: &dyn SecretVault,
+    ) -> Option<(AiProviderRecord, String)> {
+        let (mut provider, model) = self.resolve_active_provider()?;
+        if let Ok(Some(secret)) = load_provider_api_key(vault, &provider.id) {
+            provider.api_key = secret;
+        }
+        Some((provider, model))
+    }
+
+    /// Upserts a provider storing its `api_key` exclusively in `SecretVault` (empty string in SQLite).
+    pub fn upsert_ai_provider_with_vault(
+        &self,
+        vault: &dyn SecretVault,
+        input: AiProviderUpsert,
+    ) -> Result<AiProviderRecord, String> {
+        let incoming_key = input
+            .api_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let clear_key = input.clear_api_key;
+        let existing_prev = input
+            .id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .and_then(|eid| {
+                self.get_ai_providers()
+                    .into_iter()
+                    .find(|p| p.id == eid)
+                    .map(|p| {
+                        let key = load_provider_api_key(vault, &p.id)
+                            .ok()
+                            .flatten()
+                            .filter(|s| !s.trim().is_empty())
+                            .unwrap_or_else(|| p.api_key.clone());
+                        (p.base_url, key)
+                    })
+            });
+
+        // Strip key before persisting metadata in SQLite.
+        let mut metadata_input = input;
+        if let Some(ref k) = incoming_key {
+            assert_no_poesessid(k, "AI provider api_key")?;
+        }
+        metadata_input.api_key = Some(String::new());
+        metadata_input.clear_api_key = true;
+        let mut saved = self.upsert_ai_provider(metadata_input)?;
+
+        // Decide vault secret preserving strict same-origin protection.
+        let final_key = if clear_key {
+            delete_provider_api_key(vault, &saved.id)?;
+            String::new()
+        } else if let Some(k) = incoming_key {
+            store_provider_api_key(vault, &saved.id, &k)?;
+            k
+        } else if let Some((prev_url, prev_key)) = existing_prev {
+            if !prev_key.is_empty() && same_url_origin(&saved.base_url, &prev_url) {
+                store_provider_api_key(vault, &saved.id, &prev_key)?;
+                prev_key
+            } else {
+                delete_provider_api_key(vault, &saved.id)?;
+                String::new()
+            }
+        } else {
+            delete_provider_api_key(vault, &saved.id)?;
+            String::new()
+        };
+
+        // Ensure SQLite record always keeps `api_key: ""`.
+        let mut providers = self.get_ai_providers();
+        if let Some(rec) = providers.iter_mut().find(|p| p.id == saved.id) {
+            rec.api_key = String::new();
+        }
+        self.save_ai_providers(&providers)?;
+        saved.api_key = final_key;
+        Ok(saved)
+    }
+
+    pub fn delete_ai_provider_with_vault(
+        &self,
+        vault: &dyn SecretVault,
+        provider_id: &str,
+    ) -> Result<(), String> {
+        self.delete_ai_provider(provider_id)?;
+        delete_provider_api_key(vault, provider_id)?;
+        Ok(())
+    }
+
+    /// Appends a domain event to the append-only `session_events` log with monotonic `seq`.
+    pub fn append_session_event(
+        &self,
+        session_id: &str,
+        event: &AtlasSessionEvent,
+        ignorable: bool,
+    ) -> Result<SessionEventEnvelope, String> {
+        let next_seq: i64 = self
+            .conn
+            .query_row(
+                "SELECT COALESCE(MAX(seq), 0) + 1 FROM session_events WHERE session_id = ?1",
+                params![session_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| format!("session_events seq query failed: {e}"))?;
+        let kind = event.kind_name().to_string();
+        let payload_json = serde_json::to_string(event)
+            .map_err(|e| format!("session_events serialize failed: {e}"))?;
+        assert_no_poesessid(&payload_json, "session_events payload")?;
+        let created_at = Utc::now().to_rfc3339();
+        self.conn
+            .execute(
+                "INSERT INTO session_events (session_id, seq, kind, payload_json, ignorable, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    session_id,
+                    next_seq,
+                    kind,
+                    payload_json,
+                    if ignorable { 1_i64 } else { 0_i64 },
+                    created_at
+                ],
+            )
+            .map_err(|e| format!("session_events insert failed: {e}"))?;
+        Ok(SessionEventEnvelope {
+            session_id: session_id.to_string(),
+            seq: next_seq,
+            kind,
+            event: event.clone(),
+            ignorable,
+            created_at,
+        })
+    }
+
+    /// Loads ordered session events strictly after `after_seq`.
+    pub fn get_session_events(
+        &self,
+        session_id: &str,
+        after_seq: i64,
+    ) -> Result<Vec<SessionEventEnvelope>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT session_id, seq, kind, payload_json, ignorable, created_at
+                 FROM session_events
+                 WHERE session_id = ?1 AND seq > ?2
+                 ORDER BY seq ASC",
+            )
+            .map_err(|e| format!("session_events prepare failed: {e}"))?;
+        let rows = stmt
+            .query_map(params![session_id, after_seq], |r| {
+                let sid: String = r.get(0)?;
+                let seq: i64 = r.get(1)?;
+                let kind: String = r.get(2)?;
+                let payload_json: String = r.get(3)?;
+                let ignorable_i: i64 = r.get(4)?;
+                let created_at: String = r.get(5)?;
+                Ok((sid, seq, kind, payload_json, ignorable_i != 0, created_at))
+            })
+            .map_err(|e| format!("session_events query failed: {e}"))?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (sid, seq, kind, payload_json, ignorable, created_at) =
+                row.map_err(|e| format!("session_events row error: {e}"))?;
+            let event: AtlasSessionEvent = serde_json::from_str(&payload_json)
+                .map_err(|e| format!("session_events decode failed (seq {seq}): {e}"))?;
+            out.push(SessionEventEnvelope {
+                session_id: sid,
+                seq,
+                kind,
+                event,
+                ignorable,
+                created_at,
+            });
+        }
+        Ok(out)
+    }
+
+    pub fn get_latest_session_id(&self) -> Option<String> {
+        self.conn
+            .query_row(
+                "SELECT session_id FROM session_events ORDER BY rowid DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .ok()
     }
 
     pub fn save_ai_providers(&self, providers: &[AiProviderRecord]) -> Result<(), String> {
@@ -1081,6 +1336,53 @@ impl AtlasDb {
         Ok(())
     }
 
+    pub fn save_market_item_for_test(&self, item: &MarketItem) -> Result<(), String> {
+        let affixes = serde_json::to_string(&item.affixes).unwrap_or_else(|_| "[]".into());
+        self.conn
+            .execute(
+                "INSERT OR REPLACE INTO item_catalog (id, name, category, ilvl, rarity, trade2_url, affixes_json)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    item.id,
+                    item.name,
+                    item.category,
+                    item.ilvl as i64,
+                    item.rarity,
+                    item.trade2_query_url,
+                    affixes
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        let state_str = match item.price.state {
+            PriceState::Fresh => "FRESH",
+            PriceState::Stale => "STALE",
+            PriceState::LowLiquidity => "LOW_LIQUIDITY",
+            PriceState::Null => "NULL",
+        };
+        let league = self.get_config("active_league", "Standard");
+        self.conn
+            .execute(
+                "INSERT INTO market_price_snapshot
+                 (league_id, item_id, price_exalted, price_chaos, price_divine, state, sample_size, age_minutes, change_24h_pct, source, timestamp_utc)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                params![
+                    league,
+                    item.id,
+                    item.price.exalted,
+                    item.price.chaos,
+                    item.price.divine,
+                    state_str,
+                    item.price.sample_size as i64,
+                    item.price.age_minutes.map(|m| m as i64),
+                    item.change_24h_pct,
+                    item.price.source,
+                    Utc::now().to_rfc3339()
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
     pub fn get_market_items(&self) -> Vec<MarketItem> {
         let mut stmt = match self.conn.prepare(
             "SELECT c.id, c.name, c.category, c.ilvl, c.rarity, c.trade2_url, c.affixes_json,
@@ -1759,29 +2061,7 @@ fn keep_last_chars(s: &str, max_chars: usize) -> String {
     }
 }
 
-/// Returns true only when both URLs use `http`/`https` and share the exact same scheme + host[:port].
-pub fn same_url_origin(a: &str, b: &str) -> bool {
-    match (extract_origin(a), extract_origin(b)) {
-        (Some(oa), Some(ob)) => oa == ob,
-        _ => false,
-    }
-}
 
-fn extract_origin(url: &str) -> Option<(String, String)> {
-    let trimmed = url.trim();
-    let (scheme, rest) = if let Some(r) = trimmed.strip_prefix("https://") {
-        ("https", r)
-    } else if let Some(r) = trimmed.strip_prefix("http://") {
-        ("http", r)
-    } else {
-        return None;
-    };
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("").trim();
-    if authority.is_empty() || authority.contains('@') {
-        return None;
-    }
-    Some((scheme.to_string(), authority.to_lowercase()))
-}
 
 #[cfg(unix)]
 fn enforce_owner_only_permissions(path: &Path) {

@@ -1,0 +1,24 @@
+[package]
+name = "atlas-guild"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Open Atlas El Gremio multi-agent runtime, El Guardian hooks, anti-ping-pong router, 7 PoE 2 specialists, and Strands Rust SDK adapter"
+
+[dependencies]
+atlas-core.workspace = true
+atlas-auth.workspace = true
+atlas-ingest.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+futures.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+strands.workspace = true
+tokio.workspace = true
+ureq.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

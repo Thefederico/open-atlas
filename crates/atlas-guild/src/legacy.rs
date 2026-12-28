@@ -3,14 +3,20 @@ use std::path::Path;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
-use crate::db::{locality_str, AtlasDb};
-use crate::knowledge::{audit_poe2_traps, poe2_verified_facts, LIBRARY_VERSION};
-use crate::models::{
+use atlas_core::knowledge::{audit_poe2_traps, poe2_verified_facts, LIBRARY_VERSION};
+use atlas_core::models::{
     AiProviderRecord, CharacterProfile, ClientLogEvent, CouncilStep, FilterDiff,
     GuildMissionResult, GuildRole, GuildRunState, MarketItem, PriceState, ProviderApiFormat,
     ProviderLocality, ProviderProbeResult, UpgradeSuggestion,
 };
-use crate::platform::{stage_filter_proposal, validate_poe2_filter};
+use atlas_core::platform::{stage_filter_proposal, validate_poe2_filter};
+
+fn locality_str(locality: ProviderLocality) -> &'static str {
+    match locality {
+        ProviderLocality::Local => "local",
+        ProviderLocality::Cloud => "cloud",
+    }
+}
 
 pub const MAX_GUARDIAN_RETRIES: u8 = 3;
 /// Native max context for `mlx-community/Qwen3-14B-4bit` (`max_position_embeddings: 40960`),
@@ -477,11 +483,10 @@ pub fn probe_ai_provider_endpoint(
 
 // --- La Fragua: 5 Coarse Deterministic Rust Tools ---
 
-pub fn tool_market_price_bundle(db: &AtlasDb, query: &str) -> Vec<MarketItem> {
-    let all = db.get_market_items();
+pub fn tool_market_price_bundle_from_slice(all: &[MarketItem], query: &str) -> Vec<MarketItem> {
     let lower = query.to_lowercase();
     if lower.is_empty() {
-        return all;
+        return all.to_vec();
     }
     let matched: Vec<MarketItem> = all
         .iter()
@@ -493,7 +498,7 @@ pub fn tool_market_price_bundle(db: &AtlasDb, query: &str) -> Vec<MarketItem> {
         .cloned()
         .collect();
     if matched.is_empty() {
-        all
+        all.to_vec()
     } else {
         matched
     }
@@ -878,7 +883,10 @@ fn find_zero_price_spans(lower: &str) -> Vec<(usize, usize, bool)> {
 /// Returns true when text claims a standalone zero price (e.g. "0 ex", "0ex", "0.0ex", "vale 0",
 /// "precio 0", "no vale nada", "sin costo", "gratis"), never matching round numbers whose last
 /// digit happens to be 0 ("10 exalted", "50 ex", "100 ex") or fractional values ("0.5 ex", "cuesta 0.5 ex").
-#[cfg(test)]
+pub fn mentions_zero_price_pub(lower: &str) -> bool {
+    mentions_zero_price(lower)
+}
+
 pub(crate) fn mentions_zero_price(lower: &str) -> bool {
     !find_zero_price_spans(lower).is_empty()
 }
@@ -1095,6 +1103,7 @@ pub fn guardian_audit(
 }
 
 /// Snapshot of DB inputs needed to execute a guild mission without holding SQLite's Mutex during HTTP LLM calls.
+#[derive(Debug, Clone)]
 pub struct MissionInputs {
     pub active_selection: Option<(AiProviderRecord, String)>,
     pub prior_memory: Vec<String>,
@@ -1103,55 +1112,7 @@ pub struct MissionInputs {
     pub client_events: Vec<ClientLogEvent>,
 }
 
-pub fn load_mission_inputs(db: &AtlasDb, llm_mode: &str) -> MissionInputs {
-    let desired_locality = if llm_mode == "cloud" {
-        ProviderLocality::Cloud
-    } else {
-        ProviderLocality::Local
-    };
-    let active_selection = db
-        .resolve_active_provider()
-        .filter(|(p, _)| p.locality == desired_locality || llm_mode.is_empty())
-        .or_else(|| {
-            db.get_ai_providers()
-                .into_iter()
-                .find(|p| p.enabled && p.locality == desired_locality && !p.models.is_empty())
-                .map(|p| {
-                    let m = p.models[0].clone();
-                    (p, m)
-                })
-        });
-    MissionInputs {
-        active_selection,
-        prior_memory: db.get_recent_scribe_memory(2),
-        char_profile: db.get_character(),
-        all_items: db.get_market_items(),
-        client_events: db.get_client_events(),
-    }
-}
-
-/// Runs the full 6-role El Gremio pipeline inside Rust (Capa 2.5) while keeping DB access decoupled from LLM HTTP I/O.
-pub fn run_guild_mission(
-    db: &AtlasDb,
-    prompt: &str,
-    llm_mode: &str,
-    filter_target: &Path,
-    staging_dir: &Path,
-    simulate_flawed_attempts: u8,
-) -> GuildMissionResult {
-    let inputs = load_mission_inputs(db, llm_mode);
-    let result = run_guild_mission_with_inputs(
-        inputs,
-        prompt,
-        llm_mode,
-        filter_target,
-        staging_dir,
-        simulate_flawed_attempts,
-    );
-    let _ = db.log_mission_and_memory(&result);
-    result
-}
-
+/// Runs the full 6-role El Gremio pipeline inside Rust (Capa 2.5) without holding DB locks.
 pub fn run_guild_mission_with_inputs(
     inputs: MissionInputs,
     prompt: &str,
@@ -1527,7 +1488,7 @@ fn forge_artifact(
                 target_path: filter_target.display().to_string(),
                 staged_path: staging_dir.join("candidate.filter").display().to_string(),
                 backup_path: None,
-                stage_state: crate::models::FilterStageState::StagedInvalid,
+                stage_state: atlas_core::models::FilterStageState::StagedInvalid,
                 affected_rules: count,
                 syntax_errors: errs,
                 shadowed_warnings: warns,

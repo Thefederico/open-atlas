@@ -9,6 +9,7 @@ use chrono::{Duration as ChronoDuration, Utc};
 use sha2::{Digest, Sha256};
 use url::Url;
 
+pub use atlas_core::assert_no_poesessid;
 use crate::vault::SecretVault;
 
 pub const CLERK_VAULT_SERVICE: &str = "open-atlas-clerk";
@@ -38,15 +39,8 @@ pub const GGG_ALLOWED_SCOPES: &[&str] = &[
 pub const GGG_DISCLAIMER: &str =
     "This product isn't affiliated with or endorsed by Grinding Gear Games in any way.";
 
-/// Non-negotiable security guard: strictly forbids requesting, reading, or storing POESESSID.
-pub fn assert_no_poesessid(text: &str, context: &str) -> Result<(), String> {
-    if text.to_ascii_lowercase().contains("poesessid") {
-        return Err(format!(
-            "Regla de seguridad: prohibido solicitar, leer o almacenar POESESSID ({context})."
-        ));
-    }
-    Ok(())
-}
+/// Re-exported from `atlas-core` security invariants.
+
 
 /// Generates a PKCE (RFC 7636) `S256` `(code_verifier, code_challenge)` pair in Rust memory.
 pub fn generate_pkce_pair() -> Result<(String, String), String> {

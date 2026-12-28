@@ -1,0 +1,20 @@
+[package]
+name = "atlas-service"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Open Atlas unified AtlasService facade consumed by both Tauri shell and Axum preview server"
+
+[dependencies]
+atlas-core.workspace = true
+atlas-auth.workspace = true
+atlas-ingest.workspace = true
+atlas-storage.workspace = true
+atlas-guild.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,10 +1,10 @@
 [package]
 name = "open-atlas"
-version = "0.1.0"
+version.workspace = true
 description = "Open Atlas — PoE 2 Tauri v2 companion with El Gremio Rust multi-agent harness"
-authors = ["Open Atlas"]
-license = "AGPL-3.0-or-later"
-edition = "2021"
+authors.workspace = true
+license.workspace = true
+edition.workspace = true
 default-run = "open-atlas"
 
 [lib]
@@ -12,21 +12,23 @@ name = "open_atlas_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build.workspace = true
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-rusqlite = { version = "0.32", features = ["bundled"] }
-sha2 = "0.10"
-chrono = { version = "0.4", features = ["serde"] }
-tiny_http = "0.12"
-ureq = { version = "2", features = ["json"] }
-base64 = "0.22"
-flate2 = "1"
-getrandom = "0.2"
-url = "2"
+atlas-core.workspace = true
+atlas-auth.workspace = true
+atlas-ingest.workspace = true
+atlas-storage.workspace = true
+atlas-guild.workspace = true
+atlas-service.workspace = true
+tauri.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+base64.workspace = true
+flate2.workspace = true
+url.workspace = true
 
 [dev-dependencies]
-tempfile = "3"
+rusqlite.workspace = true
+tempfile.workspace = true

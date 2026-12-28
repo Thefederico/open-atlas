@@ -6,8 +6,8 @@ use base64::Engine;
 use chrono::Utc;
 use flate2::read::ZlibDecoder;
 
-use crate::auth::assert_no_poesessid;
-use crate::models::{CharacterProfile, CharacterSlot, CharacterSourceOrigin};
+use atlas_core::assert_no_poesessid;
+use atlas_core::models::{CharacterProfile, CharacterSlot, CharacterSourceOrigin};
 
 const MAX_INPUT_BYTES: usize = 256 * 1024;
 const MAX_DECOMPRESSED_BYTES: u64 = 4 * 1024 * 1024;

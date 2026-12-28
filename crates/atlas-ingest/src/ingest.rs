@@ -1,4 +1,4 @@
-use crate::models::{BreakerState, ClientLogEvent, PriceState, SourceHealth, TriplePrice};
+use atlas_core::models::{BreakerState, ClientLogEvent, PriceState, SourceHealth, TriplePrice};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum RequestPriority {

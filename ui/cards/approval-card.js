@@ -1,0 +1,34 @@
+// ApprovalGateCard — renders inline HITL approval status for staged .filter writes.
+
+function esc(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export function renderApprovalCard(entry, density = "standard") {
+  const meta = entry.diff_meta || {};
+  const added = Number(meta.added_lines || 0);
+  const removed = Number(meta.removed_lines || 0);
+  const nulls = Number(meta.null_preserved_lines || 0);
+  const summary = String(entry.summary || "Cambio de filtro listo para revisión HITL.");
+  const resolved = Boolean(entry.decision);
+
+  const el = document.createElement("li");
+  el.className = `tool-step oa-card oa-card-approval${resolved ? " resolved" : " awaiting"}`;
+  el.dataset.cardKind = "approval_gate";
+  el.dataset.density = density;
+
+  const badge = resolved ? String(entry.decision) : "esperando";
+  const stats = `+${added} / -${removed} / =${nulls} NULL`;
+  const body =
+    density === "compact"
+      ? `<span class="oa-card-summary">${esc(stats)}</span>`
+      : `<span class="oa-card-summary">${esc(summary)}</span><span class="oa-card-meta">${esc(stats)} · Enter aprobar · Esc denegar</span>`;
+
+  el.innerHTML = `<span class="role">hitl</span><div class="oa-card-body">${body}</div><span class="status">${esc(badge)}</span>`;
+  return el;
+}

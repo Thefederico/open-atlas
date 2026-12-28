@@ -226,9 +226,145 @@ pub enum GuildRunState {
     Reasoning,
     Forging,
     Guarding,
+    AwaitingApproval,
     Approved,
     Escalated,
+    Cancelled,
     Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalKind {
+    FilterApply,
+    SensitiveAction,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalDecision {
+    Allow,
+    Deny,
+    Modify,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApprovalDiffMeta {
+    pub target_path: String,
+    pub staged_path: String,
+    pub affected_rules: u32,
+    pub added_lines: usize,
+    pub removed_lines: usize,
+    pub null_preserved_lines: usize,
+    pub syntax_errors: Vec<String>,
+    pub shadowed_warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PendingApproval {
+    pub approval_id: String,
+    pub session_id: String,
+    pub kind: ApprovalKind,
+    pub summary: String,
+    pub diff_meta: ApprovalDiffMeta,
+    pub requested_at_utc: String,
+}
+
+/// Domain-owned event-sourced session event (zero `strands` SDK types leak here).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AtlasSessionEvent {
+    MissionStarted {
+        session_id: String,
+        prompt: String,
+        provider_name: String,
+        model: String,
+        #[serde(default)]
+        specialist_hint: Option<String>,
+    },
+    StepRecorded {
+        step: CouncilStep,
+        #[serde(default)]
+        presentation_meta: serde_json::Value,
+    },
+    SpecialistDelegated {
+        from: String,
+        to: String,
+        hop: u8,
+        reason: String,
+    },
+    TokenDelta {
+        text: String,
+    },
+    GuardianVeto {
+        attempt: u8,
+        max_retries: u8,
+        reasons: Vec<String>,
+    },
+    ApprovalRequested {
+        approval_id: String,
+        kind: ApprovalKind,
+        summary: String,
+        diff_meta: ApprovalDiffMeta,
+    },
+    ApprovalDecided {
+        approval_id: String,
+        decision: ApprovalDecision,
+        #[serde(default)]
+        modified_content: Option<String>,
+        note: String,
+    },
+    DeliverablesReady {
+        filter_diff: Option<FilterDiff>,
+        upgrades: Vec<UpgradeSuggestion>,
+        memory_note: String,
+    },
+    MissionCompleted {
+        state: GuildRunState,
+        answer_summary: String,
+        retries: u8,
+        cancelled: bool,
+    },
+    MissionFailed {
+        error: crate::error::AtlasError,
+    },
+}
+
+impl AtlasSessionEvent {
+    pub fn kind_name(&self) -> &'static str {
+        match self {
+            Self::MissionStarted { .. } => "mission_started",
+            Self::StepRecorded { .. } => "step_recorded",
+            Self::SpecialistDelegated { .. } => "specialist_delegated",
+            Self::TokenDelta { .. } => "token_delta",
+            Self::GuardianVeto { .. } => "guardian_veto",
+            Self::ApprovalRequested { .. } => "approval_requested",
+            Self::ApprovalDecided { .. } => "approval_decided",
+            Self::DeliverablesReady { .. } => "deliverables_ready",
+            Self::MissionCompleted { .. } => "mission_completed",
+            Self::MissionFailed { .. } => "mission_failed",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SessionEventEnvelope {
+    pub session_id: String,
+    pub seq: i64,
+    pub kind: String,
+    pub event: AtlasSessionEvent,
+    #[serde(default)]
+    pub ignorable: bool,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CloseGuardStatus {
+    pub should_warn: bool,
+    pub active_mission: bool,
+    pub pending_approval: bool,
+    pub unapplied_filter_diff: bool,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -574,4 +710,8 @@ pub struct WorkspaceSnapshot {
     pub auth: AuthOverviewSnapshot,
     pub last_mission: Option<GuildMissionResult>,
     pub filter_preview: FilterDiff,
+    #[serde(default)]
+    pub active_session_id: Option<String>,
+    #[serde(default)]
+    pub pending_approval: Option<PendingApproval>,
 }

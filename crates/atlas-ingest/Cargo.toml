@@ -1,0 +1,15 @@
+[package]
+name = "atlas-ingest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Open Atlas TokenBucket 80%, Circuit Breaker, poe.ninja PoE 2 feed, PoB2/clipboard importer, and Client.txt parser"
+
+[dependencies]
+atlas-core.workspace = true
+base64.workspace = true
+chrono.workspace = true
+flate2.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq.workspace = true

@@ -1,0 +1,51 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/atlas-core",
+    "crates/atlas-auth",
+    "crates/atlas-ingest",
+    "crates/atlas-storage",
+    "crates/atlas-guild",
+    "crates/atlas-service",
+    "crates/atlas-preview",
+    "src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+authors = ["Open Atlas"]
+
+[workspace.dependencies]
+atlas-core = { path = "crates/atlas-core" }
+atlas-auth = { path = "crates/atlas-auth" }
+atlas-ingest = { path = "crates/atlas-ingest" }
+atlas-storage = { path = "crates/atlas-storage" }
+atlas-guild = { path = "crates/atlas-guild" }
+atlas-service = { path = "crates/atlas-service" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+sha2 = "0.10"
+base64 = "0.22"
+flate2 = "1"
+getrandom = "0.2"
+url = "2"
+rusqlite = { version = "0.32", features = ["bundled"] }
+thiserror = "2"
+ureq = { version = "2", features = ["json"] }
+tempfile = "3"
+async-trait = "0.1"
+async-stream = "0.3"
+futures = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tokio-util = "0.7"
+axum = "0.8"
+tower-http = { version = "0.6", features = ["limit"] }
+schemars = { version = "1", features = ["preserve_order"] }
+strands = { version = "0.1.0", default-features = false, features = ["openai", "anthropic"] }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-build = { version = "2", features = [] }

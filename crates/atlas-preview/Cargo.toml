@@ -1,0 +1,24 @@
+[package]
+name = "atlas-preview"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Open Atlas Axum HTTP + SSE preview server backed by AtlasService"
+
+[[bin]]
+name = "preview_server"
+path = "src/main.rs"
+
+[dependencies]
+atlas-core.workspace = true
+atlas-service.workspace = true
+axum.workspace = true
+futures.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+tower-http.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

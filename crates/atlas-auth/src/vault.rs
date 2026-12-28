@@ -71,6 +71,10 @@ impl MacOsKeychainVault {
 #[cfg(target_os = "macos")]
 impl SecretVault for MacOsKeychainVault {
     fn store_secret(&self, service: &str, account: &str, secret: &str) -> Result<(), String> {
+        // Delete any pre-existing entry first to avoid errSecDuplicateItem (-25299) on macOS Keychain.
+        let _ = std::process::Command::new("/usr/bin/security")
+            .args(["delete-generic-password", "-s", service, "-a", account])
+            .output();
         let status = std::process::Command::new("/usr/bin/security")
             .args([
                 "add-generic-password",
@@ -286,4 +290,38 @@ pub fn default_secret_vault() -> Arc<dyn SecretVault> {
     }
 
     Arc::new(InMemoryVault::new())
+}
+
+/// Service name in OS credential vault for BYOK AI provider API keys.
+pub const BYOK_VAULT_SERVICE: &str = "open-atlas-ai-providers";
+
+pub fn provider_api_key_account(provider_id: &str) -> String {
+    format!("provider:{}:api_key", provider_id.trim())
+}
+
+pub fn store_provider_api_key(
+    vault: &dyn SecretVault,
+    provider_id: &str,
+    api_key: &str,
+) -> Result<(), String> {
+    let trimmed = api_key.trim();
+    if trimmed.is_empty() {
+        return delete_provider_api_key(vault, provider_id);
+    }
+    atlas_core::assert_no_poesessid(trimmed, "BYOK provider api_key")?;
+    vault.store_secret(BYOK_VAULT_SERVICE, &provider_api_key_account(provider_id), trimmed)
+}
+
+pub fn load_provider_api_key(
+    vault: &dyn SecretVault,
+    provider_id: &str,
+) -> Result<Option<String>, String> {
+    vault.load_secret(BYOK_VAULT_SERVICE, &provider_api_key_account(provider_id))
+}
+
+pub fn delete_provider_api_key(
+    vault: &dyn SecretVault,
+    provider_id: &str,
+) -> Result<(), String> {
+    vault.delete_secret(BYOK_VAULT_SERVICE, &provider_api_key_account(provider_id))
 }

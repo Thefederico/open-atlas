@@ -142,12 +142,17 @@ mod tests {
         db
     }
 
+    fn init_test_service(dir: std::path::PathBuf) -> AppState {
+        let vault: std::sync::Arc<dyn atlas_auth::SecretVault> =
+            std::sync::Arc::new(atlas_auth::InMemoryVault::new());
+        let runtime: std::sync::Arc<dyn atlas_guild::AgentRuntime> =
+            std::sync::Arc::new(atlas_guild::StrandsRuntime::new(std::sync::Arc::clone(&vault)));
+        AppState::initialize_with_deps(dir, vault, runtime).unwrap()
+    }
+
     fn init_seeded_test_state(dir: std::path::PathBuf) -> AppState {
-        let state = AppState::initialize(dir).unwrap();
-        {
-            let db = state.db.lock().unwrap();
-            seed_test_db(&db);
-        }
+        let state = init_test_service(dir);
+        state.storage.write_blocking(|db| seed_test_db(db)).unwrap();
         let _ = state.execute_mission("Cerrar Caos -12% en Waystone T11 con 42 Ex y proteger Goldshaper SIN_DATOS en .filter", false).unwrap();
         state
     }
@@ -722,8 +727,7 @@ mod tests {
             let prompt = format!("Misión #{i}: revisar waystones tier 15 y anillo con resistencia al caos y filtros");
             let _ = state.execute_mission(&prompt, false).unwrap();
         }
-        let db = state.db.lock().expect("db lock");
-        let rows = db.get_recent_scribe_memory(20);
+        let rows = state.storage.read_blocking(|db| db.get_recent_scribe_memory(20)).unwrap();
         assert!(rows.len() <= 6, "expected <= 6 rows, got {}", rows.len());
         for (idx, row) in rows.iter().enumerate() {
             let len = row.chars().count();
@@ -933,7 +937,8 @@ Item Level: 75
              2026/12/26 20:05:00 100 [INFO Client 1] : Sparse (Witch) is now level 62.\n",
         )
         .unwrap();
-        state.db.lock().unwrap().set_config("client_txt_path", log_path.to_str().unwrap()).unwrap();
+        let log_path_s = log_path.to_str().unwrap().to_string();
+        state.storage.write_blocking(move |db| db.set_config("client_txt_path", &log_path_s)).unwrap().unwrap();
         let after_log = state.sync_client_log_character().unwrap();
         assert_eq!(after_log.character.source_origin, crate::models::CharacterSourceOrigin::ClientLog);
         assert_eq!(after_log.character.level, Some(62));
@@ -1015,18 +1020,20 @@ Item Level: 75
                 Some(1200),
             )
             .unwrap();
+        let exchange_c = exchange.clone();
         state
-            .db
-            .lock()
+            .storage
+            .write_blocking(move |db| {
+                db.upsert_clerk_session_meta(
+                    &exchange_c.clerk_user_id,
+                    &exchange_c.display_name,
+                    &exchange_c.provider_label,
+                    &exchange_c.access_expires_at_utc,
+                    exchange_c.balance_credits,
+                    &exchange_c.tier,
+                )
+            })
             .unwrap()
-            .upsert_clerk_session_meta(
-                &exchange.clerk_user_id,
-                &exchange.display_name,
-                &exchange.provider_label,
-                &exchange.access_expires_at_utc,
-                exchange.balance_credits,
-                &exchange.tier,
-            )
             .unwrap();
 
         // Tokens MUST reside in SecretVault
@@ -1417,10 +1424,7 @@ Item Level: 75
             "poe.ninja (live)",
         )
         .unwrap();
-        {
-            let db = state.db.lock().unwrap();
-            assert!(db.apply_live_economy_rates(&live).unwrap());
-        }
+        assert!(state.storage.write_blocking(move |db| db.apply_live_economy_rates(&live)).unwrap().unwrap());
         let after_live = state.snapshot();
         assert_eq!(after_live.market_items.len(), 2);
         let div_row = after_live.market_items.iter().find(|i| i.id == "divine_orb").unwrap();
@@ -1786,18 +1790,18 @@ Item Level: 75
         }"#;
         let parsed_multi = crate::ingest::parse_live_poe2_economy_json(multi_json, "poe.ninja (live)").unwrap();
         assert_eq!(parsed_multi.currencies.len(), 2);
-        {
-            let db = state.db.lock().unwrap();
-            assert!(db.apply_live_economy_rates(&parsed_multi).unwrap());
-            let items = db.get_market_items();
-            let div_item = items.iter().find(|i| i.id == "divine_orb").unwrap();
-            let ch_item = items.iter().find(|i| i.id == "chaos_orb").unwrap();
-            let annul_item = items.iter().find(|i| i.id == "poe2_annul").unwrap();
-            assert_eq!(div_item.price.chaos, parsed_multi.divine_in_chaos);
-            assert_eq!(ch_item.price.chaos, Some(1.0));
-            assert!((annul_item.price.exalted.unwrap() - 24.89).abs() < 0.01);
-            assert_eq!(annul_item.price.state, PriceState::Fresh);
-        }
+        let parsed_multi_check = parsed_multi.clone();
+        let items = state.storage.write_blocking(move |db| {
+            assert!(db.apply_live_economy_rates(&parsed_multi_check).unwrap());
+            db.get_market_items()
+        }).unwrap();
+        let div_item = items.iter().find(|i| i.id == "divine_orb").unwrap();
+        let ch_item = items.iter().find(|i| i.id == "chaos_orb").unwrap();
+        let annul_item = items.iter().find(|i| i.id == "poe2_annul").unwrap();
+        assert_eq!(div_item.price.chaos, parsed_multi.divine_in_chaos);
+        assert_eq!(ch_item.price.chaos, Some(1.0));
+        assert!((annul_item.price.exalted.unwrap() - 24.89).abs() < 0.01);
+        assert_eq!(annul_item.price.state, PriceState::Fresh);
 
         // Round 3 F4: parse_pob2_xml leaves area_tier empty instead of injecting "PoB2 Import".
         let pob_parsed = crate::pob2::parse_pob2_xml(
