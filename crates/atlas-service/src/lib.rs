@@ -25,7 +25,7 @@ use atlas_core::platform::{
 use atlas_core::security::{assert_no_poesessid, same_url_origin};
 use atlas_core::MissionProjection;
 use atlas_guild::{
-    audit_text_output, probe_ai_provider_endpoint, tool_character_gap_analyzer,
+    audit_text_output, guardian_audit, probe_ai_provider_endpoint, tool_character_gap_analyzer,
     tool_trade2_link_builder, AgentRuntime, GuildMissionRequest, MissionCancelToken,
     StrandsRuntime,
 };
@@ -56,7 +56,7 @@ pub struct AtlasService {
     pub last_mode_b_capture_utc: Mutex<Option<String>>,
     pub event_tx: broadcast::Sender<SessionEventEnvelope>,
     pub active_cancels: Arc<Mutex<HashMap<String, MissionCancelToken>>>,
-    pub pending_approval: Mutex<Option<PendingApproval>>,
+    pub pending_approvals: Mutex<HashMap<String, (PendingApproval, FilterDiff)>>,
     pub active_session_id: Mutex<Option<String>>,
     pub force_close_confirmed: Mutex<bool>,
 }
@@ -351,6 +351,11 @@ impl AtlasService {
             None
         };
 
+        let mut restored_approvals = HashMap::new();
+        if let Some(approval) = restored_approval {
+            restored_approvals.insert(approval.approval_id.clone(), (approval, initial_diff.clone()));
+        }
+
         let (event_tx, _) = broadcast::channel(512);
 
         Ok(Self {
@@ -371,7 +376,7 @@ impl AtlasService {
             last_mode_b_capture_utc: Mutex::new(None),
             event_tx,
             active_cancels: Arc::new(Mutex::new(HashMap::new())),
-            pending_approval: Mutex::new(restored_approval),
+            pending_approvals: Mutex::new(restored_approvals),
             active_session_id: Mutex::new(latest_session_id),
             force_close_confirmed: Mutex::new(false),
         })
@@ -492,7 +497,13 @@ impl AtlasService {
         let last_mission = self.last_mission.lock().expect("mission lock").clone();
         let filter_preview = self.staged_diff.lock().expect("diff lock").clone();
         let active_session_id = self.active_session_id.lock().expect("sid lock").clone();
-        let pending_approval = self.pending_approval.lock().expect("approval lock").clone();
+        let pending_approval = self
+            .pending_approvals
+            .lock()
+            .expect("approval lock")
+            .values()
+            .max_by(|a, b| a.0.requested_at_utc.cmp(&b.0.requested_at_utc))
+            .map(|(p, _)| p.clone());
 
         WorkspaceSnapshot {
             league: setup.league.clone(),
@@ -744,7 +755,10 @@ impl AtlasService {
                                 diff_meta: diff_meta.clone(),
                                 requested_at_utc: Utc::now().to_rfc3339(),
                             };
-                            *svc.pending_approval.lock().expect("approval lock") = Some(pending);
+                            svc.pending_approvals
+                                .lock()
+                                .expect("approval lock")
+                                .insert(approval_id.clone(), (pending, diff));
                             Self::persist_and_broadcast_async(
                                 &svc.storage,
                                 &svc.event_tx,
@@ -833,9 +847,20 @@ impl AtlasService {
             .enable_all()
             .build()
             .map_err(|e| AtlasError::guild("RUNTIME_ERR", e.to_string(), true))?;
-        let out = rt.block_on(self.runtime.run_mission_stream(req, cancel, tx))?;
+        let (out_res, buffered_events) = rt.block_on(async {
+            let drain = async {
+                let mut evs = Vec::new();
+                while let Some(ev) = rx.recv().await {
+                    evs.push(ev);
+                }
+                evs
+            };
+            let run = self.runtime.run_mission_stream(req, cancel, tx);
+            tokio::join!(run, drain)
+        });
+        let out = out_res?;
 
-        while let Ok(ev) = rx.try_recv() {
+        for ev in buffered_events {
             Self::persist_and_broadcast(&self.storage, &self.event_tx, &session_id, ev);
         }
 
@@ -882,7 +907,10 @@ impl AtlasService {
                     diff_meta: diff_meta.clone(),
                     requested_at_utc: Utc::now().to_rfc3339(),
                 };
-                *self.pending_approval.lock().expect("approval lock") = Some(pending);
+                self.pending_approvals
+                    .lock()
+                    .expect("approval lock")
+                    .insert(approval_id.clone(), (pending, diff));
                 Self::persist_and_broadcast(
                     &self.storage,
                     &self.event_tx,
@@ -947,46 +975,116 @@ impl AtlasService {
         Ok((events, projection))
     }
 
+    fn apply_staged_filter_inner(&self, current: &FilterDiff) -> Result<FilterDiff, AtlasError> {
+        let filter_target = self.filter_target_path();
+        let applied = apply_staged_filter_atomic(&filter_target, &self.backup_dir, current)
+            .map_err(AtlasError::filter)?;
+        *self.staged_diff.lock().expect("diff lock") = applied.clone();
+        if let Some(m) = self.last_mission.lock().expect("mission lock").as_mut() {
+            m.filter_diff = Some(applied.clone());
+            m.state = GuildRunState::Approved;
+            let mc = m.clone();
+            let _ = self.storage.write_blocking(move |db| {
+                let _ = db.update_mission_result(&mc);
+            });
+        }
+        Ok(applied)
+    }
+
     /// Resolves a pending HITL approval (`allow`, `deny`, or `modify`).
-    /// Target `.filter` disk writes NEVER occur unless `allow` or validated `modify` succeeds.
+    /// Target `.filter` disk writes NEVER occur unless `allow` or Guardián-validated `modify` succeeds.
     pub fn decide_approval(
         &self,
         approval_id: &str,
         decision: ApprovalDecision,
         modified_content: Option<String>,
     ) -> Result<WorkspaceSnapshot, AtlasError> {
-        let pending = self
-            .pending_approval
+        let (pending, approval_diff) = self
+            .pending_approvals
             .lock()
             .expect("approval lock")
-            .clone()
-            .ok_or_else(|| AtlasError::not_found("No hay ninguna aprobación HITL pendiente."))?;
-        if pending.approval_id != approval_id {
-            return Err(AtlasError::validation(format!(
-                "El approval_id `{approval_id}` no coincide con la solicitud pendiente."
-            )));
-        }
+            .get(approval_id)
+            .cloned()
+            .ok_or_else(|| {
+                AtlasError::not_found(format!(
+                    "No hay ninguna aprobación HITL pendiente con id `{approval_id}`."
+                ))
+            })?;
 
         let sid = pending.session_id.clone();
-        let note = match decision {
+        let prev_retries = self
+            .last_mission
+            .lock()
+            .expect("mission lock")
+            .as_ref()
+            .map(|m| m.retries)
+            .unwrap_or(0);
+
+        let (final_state, cancelled, note) = match decision {
             ApprovalDecision::Allow => {
-                let applied = self.apply_staged_filter()?;
-                *self.pending_approval.lock().expect("approval lock") = None;
-                format!(
-                    "Aprobado y aplicado con respaldo .bak ({}).",
-                    applied.backup_path.unwrap_or_else(|| "primera escritura".to_string())
+                let applied = self.apply_staged_filter_inner(&approval_diff)?;
+                self.pending_approvals
+                    .lock()
+                    .expect("approval lock")
+                    .remove(approval_id);
+                (
+                    GuildRunState::Approved,
+                    false,
+                    format!(
+                        "Aprobado y aplicado con respaldo .bak ({}).",
+                        applied
+                            .backup_path
+                            .unwrap_or_else(|| "primera escritura".to_string())
+                    ),
                 )
             }
             ApprovalDecision::Deny => {
-                *self.pending_approval.lock().expect("approval lock") = None;
-                "Denegado por el usuario: archivo .filter en disco intacto.".to_string()
+                let target = self.filter_target_path();
+                let unstaged = empty_filter_diff(&target, &self.staging_dir, &self.backup_dir);
+                *self.staged_diff.lock().expect("diff lock") = unstaged.clone();
+                if let Some(m) = self.last_mission.lock().expect("mission lock").as_mut() {
+                    m.filter_diff = Some(unstaged);
+                    m.state = GuildRunState::Cancelled;
+                    let mc = m.clone();
+                    let _ = self.storage.write_blocking(move |db| {
+                        let _ = db.update_mission_result(&mc);
+                    });
+                }
+                self.pending_approvals
+                    .lock()
+                    .expect("approval lock")
+                    .remove(approval_id);
+                (
+                    GuildRunState::Cancelled,
+                    true,
+                    "Denegado por el usuario: archivo .filter en disco intacto.".to_string(),
+                )
             }
             ApprovalDecision::Modify => {
                 let raw = modified_content.clone().ok_or_else(|| {
-                    AtlasError::validation("Debes proporcionar `modified_content` para modificar el filtro.")
+                    AtlasError::validation(
+                        "Debes proporcionar `modified_content` para modificar el filtro.",
+                    )
                 })?;
                 assert_no_poesessid(&raw, "modified .filter").map_err(AtlasError::from)?;
-                audit_text_output(&raw, &[], "Filtro modificado").map_err(AtlasError::from)?;
+                let restricted_names: Vec<String> = self
+                    .storage
+                    .read_blocking(|db| {
+                        db.get_market_items()
+                            .into_iter()
+                            .filter(|i| {
+                                matches!(
+                                    i.price.state,
+                                    PriceState::Null
+                                        | PriceState::Stale
+                                        | PriceState::LowLiquidity
+                                )
+                            })
+                            .map(|i| i.name)
+                            .collect::<Vec<_>>()
+                    })?;
+                audit_text_output(&raw, &restricted_names, "Filtro modificado")
+                    .map_err(AtlasError::from)?;
                 let (errs, _warns, _cnt) = validate_poe2_filter(&raw);
                 if !errs.is_empty() {
                     return Err(AtlasError::filter(format!(
@@ -997,19 +1095,41 @@ impl AtlasService {
                 let target = self.filter_target_path();
                 let staged = stage_filter_proposal(&target, &self.staging_dir, &raw)
                     .map_err(AtlasError::filter)?;
+                let forge = atlas_guild::legacy::ForgeOutput {
+                    summary: raw.clone(),
+                    filter_diff: Some(staged.clone()),
+                    upgrades: vec![],
+                    data_status: PriceState::Fresh,
+                    claims_null_as_zero: false,
+                };
+                guardian_audit(
+                    &forge,
+                    &restricted_names,
+                    atlas_guild::MAX_GUARDIAN_RETRIES,
+                    0,
+                )
+                .map_err(AtlasError::filter)?;
                 let applied = apply_staged_filter_atomic(&target, &self.backup_dir, &staged)
                     .map_err(AtlasError::filter)?;
                 *self.staged_diff.lock().expect("diff lock") = applied.clone();
                 if let Some(m) = self.last_mission.lock().expect("mission lock").as_mut() {
                     m.filter_diff = Some(applied.clone());
+                    m.state = GuildRunState::Approved;
                     let mc = m.clone();
                     let _ = self.storage.write_blocking(move |db| {
                         let _ = db.update_mission_result(&mc);
                     });
                 }
-                *self.pending_approval.lock().expect("approval lock") = None;
-                "Modificado, validado por El Guardián y aplicado atómicamente con respaldo .bak."
-                    .to_string()
+                self.pending_approvals
+                    .lock()
+                    .expect("approval lock")
+                    .remove(approval_id);
+                (
+                    GuildRunState::Approved,
+                    false,
+                    "Modificado, validado por El Guardián y aplicado atómicamente con respaldo .bak."
+                        .to_string(),
+                )
             }
         };
 
@@ -1029,10 +1149,10 @@ impl AtlasService {
             &self.event_tx,
             &sid,
             AtlasSessionEvent::MissionCompleted {
-                state: GuildRunState::Approved,
+                state: final_state,
                 answer_summary: note,
-                retries: 0,
-                cancelled: false,
+                retries: prev_retries,
+                cancelled,
             },
         );
 
@@ -1041,7 +1161,11 @@ impl AtlasService {
 
     pub fn close_guard_status(&self) -> CloseGuardStatus {
         let active_mission = !self.active_cancels.lock().expect("cancels lock").is_empty();
-        let pending_approval = self.pending_approval.lock().expect("approval lock").is_some();
+        let pending_approval = !self
+            .pending_approvals
+            .lock()
+            .expect("approval lock")
+            .is_empty();
         let unapplied_filter_diff = self
             .staged_diff
             .lock()
@@ -1076,19 +1200,19 @@ impl AtlasService {
     }
 
     pub fn apply_staged_filter(&self) -> Result<FilterDiff, AtlasError> {
-        let filter_target = self.filter_target_path();
-        let current = self.staged_diff.lock().expect("diff lock").clone();
-        let applied = apply_staged_filter_atomic(&filter_target, &self.backup_dir, &current)
-            .map_err(AtlasError::filter)?;
-        *self.staged_diff.lock().expect("diff lock") = applied.clone();
-        if let Some(m) = self.last_mission.lock().expect("mission lock").as_mut() {
-            m.filter_diff = Some(applied.clone());
-            let mc = m.clone();
-            let _ = self.storage.write_blocking(move |db| {
-                let _ = db.update_mission_result(&mc);
-            });
+        let maybe_pending_id = self
+            .pending_approvals
+            .lock()
+            .expect("approval lock")
+            .values()
+            .max_by(|a, b| a.0.requested_at_utc.cmp(&b.0.requested_at_utc))
+            .map(|(p, _)| p.approval_id.clone());
+        if let Some(aid) = maybe_pending_id {
+            let snap = self.decide_approval(&aid, ApprovalDecision::Allow, None)?;
+            return Ok(snap.filter_preview);
         }
-        Ok(applied)
+        let current = self.staged_diff.lock().expect("diff lock").clone();
+        self.apply_staged_filter_inner(&current)
     }
 
     pub fn rollback_filter(&self) -> Result<FilterDiff, AtlasError> {

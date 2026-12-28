@@ -765,16 +765,48 @@ async fn serve_static(State(st): State<PreviewAppState>, req: Request) -> Respon
     }
 }
 
+fn resolve_ui_root() -> Result<PathBuf, String> {
+    if let Some(env_ui) = std::env::var_os("OPEN_ATLAS_UI_DIR") {
+        let p = PathBuf::from(env_ui);
+        if p.join("index.html").is_file() {
+            return std::fs::canonicalize(&p)
+                .map_err(|e| format!("Failed to canonicalize OPEN_ATLAS_UI_DIR: {e}"));
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let sibling = dir.join("ui");
+            if sibling.join("index.html").is_file() {
+                return std::fs::canonicalize(&sibling)
+                    .map_err(|e| format!("Failed to canonicalize sibling ui dir: {e}"));
+            }
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        let local = cwd.join("ui");
+        if local.join("index.html").is_file() {
+            return std::fs::canonicalize(&local)
+                .map_err(|e| format!("Failed to canonicalize cwd ui dir: {e}"));
+        }
+    }
+    let manifest_ui = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(|p| p.parent())
+        .map(|p| p.join("ui"));
+    if let Some(p) = manifest_ui {
+        if p.join("index.html").is_file() {
+            return std::fs::canonicalize(&p)
+                .map_err(|e| format!("Failed to canonicalize repo ui dir: {e}"));
+        }
+    }
+    Err("Could not locate Open Atlas ui/ directory. Set OPEN_ATLAS_UI_DIR or place ui/ next to preview_server.".to_string())
+}
+
 #[tokio::main]
 async fn main() {
     let port = std::env::var("PORT").unwrap_or_else(|_| "4173".to_string());
     let addr = format!("127.0.0.1:{port}");
-    let ui_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(|p| p.parent())
-        .expect("repo root")
-        .join("ui");
-    let canon_root = std::fs::canonicalize(&ui_root).expect("canonical ui root");
+    let canon_root = resolve_ui_root().expect("locate ui root");
 
     let data_dir = std::env::var_os("OPEN_ATLAS_DATA_DIR")
         .map(PathBuf::from)

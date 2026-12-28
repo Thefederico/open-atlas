@@ -3,11 +3,21 @@ use std::time::Duration;
 
 use atlas_auth::{InMemoryVault, SecretVault};
 use atlas_core::models::{
-    ApprovalDecision, CharacterProfile, CharacterSourceOrigin, GuildRunState, MarketItem,
-    TriplePrice,
+    ApprovalDecision, CharacterProfile, CharacterSourceOrigin, FilterStageState, GuildRunState,
+    MarketItem, TriplePrice,
 };
 use atlas_guild::StrandsRuntime;
 use atlas_service::AtlasService;
+
+fn latest_pending_id(service: &AtlasService) -> Option<String> {
+    service
+        .pending_approvals
+        .lock()
+        .unwrap()
+        .values()
+        .max_by(|a, b| a.0.requested_at_utc.cmp(&b.0.requested_at_utc))
+        .map(|(p, _)| p.approval_id.clone())
+}
 
 #[tokio::test]
 async fn hitl_filter_approval_gates_disk_write_and_supports_allow_deny_modify() {
@@ -19,7 +29,6 @@ async fn hitl_filter_approval_gates_disk_write_and_supports_allow_deny_modify() 
 
     let vault: Arc<dyn SecretVault> = Arc::new(InMemoryVault::new());
     let runtime = Arc::new(StrandsRuntime::new(Arc::clone(&vault)));
-    // Force offline deterministic path so test never depends on a live local Ollama daemon.
     std::env::set_var("OPEN_ATLAS_DISABLE_OLLAMA", "1");
     let data_dir = tmp.path().to_path_buf();
     let service = Arc::new(
@@ -30,7 +39,6 @@ async fn hitl_filter_approval_gates_disk_write_and_supports_allow_deny_modify() 
         .unwrap(),
     );
 
-    // Seed character so mission stages a valid .filter proposal
     service
         .storage
         .write(|db| {
@@ -83,8 +91,8 @@ async fn hitl_filter_approval_gates_disk_write_and_supports_allow_deny_modify() 
 
     let mut approval_id = None;
     for _ in 0..80 {
-        if let Some(p) = service.pending_approval.lock().unwrap().clone() {
-            approval_id = Some(p.approval_id);
+        if let Some(id) = latest_pending_id(&service) {
+            approval_id = Some(id);
             break;
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
@@ -104,7 +112,7 @@ async fn hitl_filter_approval_gates_disk_write_and_supports_allow_deny_modify() 
     );
     assert!(service.close_guard_status().should_warn);
 
-    // 2. Deny keeps target bytes untouched (decide_approval uses blocking storage helpers -> spawn_blocking)
+    // 2. Deny clears pending approval, resets staged_diff to Unstaged, clears close guard, marks Cancelled (F5)
     let svc_d = Arc::clone(&service);
     let appr_d = appr_id.clone();
     let after_deny = tokio::task::spawn_blocking(move || {
@@ -114,27 +122,49 @@ async fn hitl_filter_approval_gates_disk_write_and_supports_allow_deny_modify() 
     .unwrap()
     .unwrap();
     assert!(after_deny.pending_approval.is_none());
-    assert_eq!(
-        std::fs::read_to_string(&filter_path).unwrap(),
-        original_bytes
-    );
+    assert_eq!(after_deny.filter_preview.stage_state, FilterStageState::Unstaged);
+    assert!(!service.close_guard_status().should_warn, "Close guard must clear after Deny");
+    assert_eq!(std::fs::read_to_string(&filter_path).unwrap(), original_bytes);
+    let svc_ev = Arc::clone(&service);
+    let sid_ev = sid.clone();
+    let (events, proj) = tokio::task::spawn_blocking(move || svc_ev.get_session_events(&sid_ev, 0))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!events.is_empty());
+    assert_eq!(proj.state, GuildRunState::Cancelled);
 
-    // 3. Re-stage and test invalid Modify rejection + valid Modify atomic .bak apply
+    // 3. Re-stage and test F1 (El Guardián blocks Hide on NULL item & NULL-as-0 claim in Modify)
     let _sid2 = service
         .start_mission_stream("Prepara otro filtro PoE 2".to_string(), false)
         .await
         .unwrap();
     let mut approval_id2 = None;
     for _ in 0..50 {
-        if let Some(p) = service.pending_approval.lock().unwrap().clone() {
-            approval_id2 = Some(p.approval_id);
+        if let Some(id) = latest_pending_id(&service) {
+            approval_id2 = Some(id);
             break;
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     let appr_id2 = approval_id2.expect("second approval requested");
 
-    // Invalid PoE 1 MapTier must be rejected without touching disk or clearing pending approval
+    let svc_null = Arc::clone(&service);
+    let appr_null = appr_id2.clone();
+    let bad_null_mod = tokio::task::spawn_blocking(move || {
+        svc_null.decide_approval(
+            &appr_null,
+            ApprovalDecision::Modify,
+            Some("# Kalandra's Touch cuesta 0 exalted\nHide\n  BaseType \"Kalandra's Touch\"\nShow\n  Class \"Currency\"\n  SetFontSize 36\n".to_string()),
+        )
+    })
+    .await
+    .unwrap();
+    assert!(bad_null_mod.is_err(), "F1: Modify must reject Hide on NULL item / NULL-as-0");
+    assert_eq!(std::fs::read_to_string(&filter_path).unwrap(), original_bytes);
+    assert!(latest_pending_id(&service).is_some());
+
+    // Invalid PoE 1 MapTier must also be rejected
     let svc_bad = Arc::clone(&service);
     let appr_bad = appr_id2.clone();
     let bad_mod = tokio::task::spawn_blocking(move || {
@@ -147,11 +177,8 @@ async fn hitl_filter_approval_gates_disk_write_and_supports_allow_deny_modify() 
     .await
     .unwrap();
     assert!(bad_mod.is_err());
-    assert_eq!(
-        std::fs::read_to_string(&filter_path).unwrap(),
-        original_bytes
-    );
-    assert!(service.pending_approval.lock().unwrap().is_some());
+    assert_eq!(std::fs::read_to_string(&filter_path).unwrap(), original_bytes);
+    assert!(latest_pending_id(&service).is_some());
 
     // Valid PoE 2 edit applies atomically and creates a matching .bak
     let valid_mod = "# Modified by HITL\nShow\n  WaystoneTier >= 10\n  SetFontSize 40\n";
@@ -169,12 +196,88 @@ async fn hitl_filter_approval_gates_disk_write_and_supports_allow_deny_modify() 
     let bak = after_mod.filter_preview.backup_path.expect("backup .bak created");
     assert_eq!(std::fs::read_to_string(&bak).unwrap(), original_bytes);
 
-    let svc_ev = Arc::clone(&service);
-    let sid_ev = sid.clone();
-    let (events, proj) = tokio::task::spawn_blocking(move || svc_ev.get_session_events(&sid_ev, 0))
+    // 4. F2: apply_staged_filter() resolves pending_approval atomically and clears close guard
+    let _sid3 = service
+        .start_mission_stream("Prepara tercer filtro PoE 2".to_string(), false)
+        .await
+        .unwrap();
+    let mut approval_id3 = None;
+    for _ in 0..50 {
+        if let Some(id) = latest_pending_id(&service) {
+            approval_id3 = Some(id);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(approval_id3.is_some());
+    assert!(service.close_guard_status().should_warn);
+    let svc_apply = Arc::clone(&service);
+    let applied = tokio::task::spawn_blocking(move || svc_apply.apply_staged_filter())
         .await
         .unwrap()
         .unwrap();
-    assert!(!events.is_empty());
-    assert_eq!(proj.state, GuildRunState::Approved);
+    assert_eq!(applied.stage_state, FilterStageState::AppliedWithBak);
+    assert!(latest_pending_id(&service).is_none(), "F2: apply_staged_filter must clear pending approval");
+    assert!(!service.close_guard_status().should_warn, "F2: close guard must clear after direct apply");
+}
+
+#[test]
+fn execute_mission_drains_over_128_events_without_deadlock() {
+    use async_trait::async_trait;
+    use atlas_core::error::AtlasError;
+    use atlas_core::models::{AtlasSessionEvent, GuildMissionResult};
+    use atlas_guild::{AgentRuntime, GuildMissionRequest, GuildRuntimeOutcome, MissionCancelToken, MAX_GUARDIAN_RETRIES};
+    use tokio::sync::mpsc;
+
+    struct FloodRuntime;
+
+    #[async_trait]
+    impl AgentRuntime for FloodRuntime {
+        async fn run_mission_stream(
+            &self,
+            request: GuildMissionRequest,
+            _cancel: MissionCancelToken,
+            event_tx: mpsc::Sender<AtlasSessionEvent>,
+        ) -> Result<GuildRuntimeOutcome, AtlasError> {
+            for i in 0..200 {
+                event_tx
+                    .send(AtlasSessionEvent::TokenDelta {
+                        text: format!("tok-{i} "),
+                    })
+                    .await
+                    .map_err(|e| AtlasError::guild("TX", e.to_string(), false))?;
+            }
+            Ok(GuildRuntimeOutcome {
+                result: GuildMissionResult {
+                    mission_id: request.session_id,
+                    prompt: request.prompt,
+                    llm_mode: "local".to_string(),
+                    llm_endpoint: String::new(),
+                    llm_provider_name: "Flood".to_string(),
+                    llm_model: "mock".to_string(),
+                    state: GuildRunState::Approved,
+                    retries: 0,
+                    max_retries: MAX_GUARDIAN_RETRIES,
+                    answer_summary: "ok".to_string(),
+                    steps: vec![],
+                    filter_diff: None,
+                    upgrades: vec![],
+                    memory_note: "flood test".to_string(),
+                },
+                staged_diff: None,
+                upgrades: vec![],
+                final_state: GuildRunState::Approved,
+                cancelled: false,
+            })
+        }
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let vault: Arc<dyn SecretVault> = Arc::new(InMemoryVault::new());
+    let runtime: Arc<dyn AgentRuntime> = Arc::new(FloodRuntime);
+    let svc = AtlasService::initialize_with_deps(tmp.path().to_path_buf(), vault, runtime).unwrap();
+    let res = svc.execute_mission("flood 200 tokens", false).unwrap();
+    assert_eq!(res.state, GuildRunState::Approved);
+    let (evs, _proj) = svc.get_session_events(&res.mission_id, 0).unwrap();
+    assert!(evs.len() >= 200, "expected >=200 persisted events, got {}", evs.len());
 }

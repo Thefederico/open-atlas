@@ -282,3 +282,15 @@ ts	id	event	commit	hash	note	result
 2026-12-28T04:34:28Z	guild-max-retries	sync	037e763	1951931e9dc77955	Fixed GuardianVeto attempt counter in strands_adapter.rs to monotonic 1..=MAX_GUARDIAN_RETRIES instead of step_index	holds
 2026-12-28T04:52:28Z	guild-max-retries	run	2d5338c	f3a76227afc687f5	exit 0, 6.5 s	holds
 2026-12-28T04:52:35Z	guild-max-retries	sync	2d5338c	f3a76227afc687f5	Replaced raw [fallback Rust] and Nube (sin configurar) strings in legacy.rs with clean Spanish copy	holds
+2026-12-28T05:12:24Z	guild-max-retries	run	d328cc0	f18d2d7195de7225	exit 0, 10.3 s	holds
+2026-12-28T05:12:34Z	guild-max-retries	sync	d328cc0	f18d2d7195de7225	Round 1 review fixes F1-F15 (HITL Guardián gate, unified apply/deny, router hook + specialist tools, non-deadlocking stream, buffered veto tokens, Keychain stdin, clean fallback copy)	holds
+2026-12-28T05:12:35Z	filter-atomic-bak	run	d328cc0	ae70e75d812f85a9	exit 0, 3 s	holds
+2026-12-28T05:12:38Z	filter-atomic-bak	sync	d328cc0	ae70e75d812f85a9	Round 1 review fixes F1-F15 (HITL Guardián gate, unified apply/deny, router hook + specialist tools, non-deadlocking stream, buffered veto tokens, Keychain stdin, clean fallback copy)	holds
+2026-12-28T05:12:38Z	ai-provider-key-mask-and-fallback	run	d328cc0	6e81cdff562fb048	exit 0, 0.2 s	holds
+2026-12-28T05:12:38Z	ai-provider-key-mask-and-fallback	sync	d328cc0	6e81cdff562fb048	Round 1 review fixes F1-F15 (HITL Guardián gate, unified apply/deny, router hook + specialist tools, non-deadlocking stream, buffered veto tokens, Keychain stdin, clean fallback copy)	holds
+2026-12-28T05:12:38Z	oauth-clerk-pkce-vault-poesessid	run	d328cc0	acc5991a72290c40	exit 0, 0.6 s	holds
+2026-12-28T05:12:39Z	oauth-clerk-pkce-vault-poesessid	sync	d328cc0	acc5991a72290c40	Round 1 review fixes F1-F15 (HITL Guardián gate, unified apply/deny, router hook + specialist tools, non-deadlocking stream, buffered veto tokens, Keychain stdin, clean fallback copy)	holds
+2026-12-28T05:12:39Z	zero-dummy-setup-null	run	d328cc0	6e81cdff562fb048	exit 0, 0.4 s	holds
+2026-12-28T05:12:39Z	zero-dummy-setup-null	sync	d328cc0	6e81cdff562fb048	Round 1 review fixes F1-F15 (HITL Guardián gate, unified apply/deny, router hook + specialist tools, non-deadlocking stream, buffered veto tokens, Keychain stdin, clean fallback copy)	holds
+2026-12-28T05:12:39Z	byok-vault-zero-sqlite-key	run	d328cc0	612268075022af25	exit 0, 1.5 s	holds
+2026-12-28T05:12:41Z	byok-vault-zero-sqlite-key	sync	d328cc0	612268075022af25	Round 1 review fixes F1-F15 (HITL Guardián gate, unified apply/deny, router hook + specialist tools, non-deadlocking stream, buffered veto tokens, Keychain stdin, clean fallback copy)	holds

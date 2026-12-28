@@ -71,28 +71,57 @@ impl MacOsKeychainVault {
 #[cfg(target_os = "macos")]
 impl SecretVault for MacOsKeychainVault {
     fn store_secret(&self, service: &str, account: &str, secret: &str) -> Result<(), String> {
-        // Delete any pre-existing entry first to avoid errSecDuplicateItem (-25299) on macOS Keychain.
-        let _ = std::process::Command::new("/usr/bin/security")
-            .args(["delete-generic-password", "-s", service, "-a", account])
-            .output();
-        let status = std::process::Command::new("/usr/bin/security")
-            .args([
-                "add-generic-password",
-                "-U",
-                "-s",
-                service,
-                "-a",
-                account,
-                "-w",
-                secret,
-            ])
-            .output()
-            .map_err(|e| format!("macOS Keychain write error: {e}"))?;
-        if status.status.success() {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+
+        fn escape_security_arg(val: &str) -> String {
+            let mut out = String::with_capacity(val.len() + 2);
+            out.push('"');
+            for ch in val.chars() {
+                if ch == '\\' || ch == '"' {
+                    out.push('\\');
+                }
+                out.push(ch);
+            }
+            out.push('"');
+            out
+        }
+
+        if service.contains(['\r', '\n'])
+            || account.contains(['\r', '\n'])
+            || secret.contains(['\r', '\n'])
+        {
+            return Err("macOS Keychain rejected secret containing newline characters.".to_string());
+        }
+
+        // Use `/usr/bin/security -i` over stdin so raw secrets never appear in process argv (`ps`).
+        let mut child = Command::new("/usr/bin/security")
+            .arg("-i")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("macOS Keychain spawn error: {e}"))?;
+
+        let cmd = format!(
+            "add-generic-password -U -s {} -a {} -w {}\n",
+            escape_security_arg(service),
+            escape_security_arg(account),
+            escape_security_arg(secret),
+        );
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin
+                .write_all(cmd.as_bytes())
+                .map_err(|e| format!("macOS Keychain stdin error: {e}"))?;
+        }
+        let out = child
+            .wait_with_output()
+            .map_err(|e| format!("macOS Keychain wait error: {e}"))?;
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        if out.status.success() && !stderr.contains("SecKeychainItem") && !stderr.contains("security: ") {
             Ok(())
         } else {
-            let err = String::from_utf8_lossy(&status.stderr);
-            Err(format!("macOS Keychain store failed: {}", err.trim()))
+            Err(format!("macOS Keychain store failed: {}", stderr.trim()))
         }
     }
 

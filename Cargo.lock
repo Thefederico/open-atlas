@@ -235,6 +235,7 @@ dependencies = [
 name = "atlas-service"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "atlas-auth",
  "atlas-core",
  "atlas-guild",

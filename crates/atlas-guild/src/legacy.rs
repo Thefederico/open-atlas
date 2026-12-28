@@ -1165,6 +1165,13 @@ pub fn run_guild_mission_with_inputs(
     let intent = classify_intent(&clean_prompt);
 
     // 1. El Estratega — Plan & route using Scribe memory
+    let route_model_label = if active_selection.is_some() {
+        format!("{model_name} · {locality_label} en {provider_name}")
+    } else if eff_mode == "cloud" {
+        "síntesis local verificada · proveedor nube sin API key".to_string()
+    } else {
+        format!("{model_name} · local en {provider_name}")
+    };
     steps.push(CouncilStep {
         step_index: step_idx,
         role: GuildRole::Estratega,
@@ -1172,7 +1179,7 @@ pub fn run_guild_mission_with_inputs(
         privilege: "orchestrator".into(),
         data_status: PriceState::Fresh,
         summary: format!(
-            "Ruta {intent} ({model_name} · {locality_label} en {provider_name}); recuperó {} notas de El Escriba; tope max_retries={MAX_GUARDIAN_RETRIES}.",
+            "Ruta {intent} ({route_model_label}); recuperó {} notas de El Escriba; tope max_retries={MAX_GUARDIAN_RETRIES}.",
             prior_memory.len()
         ),
         vetoed: false,

@@ -1093,8 +1093,7 @@ body.is-thinking .prompt-form { border-bottom-color: #fb923c; }
 
 @media (min-width: 1081px) and (min-height: 700px) {
   body {
-    height: 100vh;
-    overflow: hidden;
+    min-height: 100vh;
   }
   .topbar {
     flex-shrink: 0;
@@ -1103,47 +1102,20 @@ body.is-thinking .prompt-form { border-bottom-color: #fb923c; }
     border-bottom: 1px solid var(--line);
   }
   .shell {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow: hidden;
+    flex: 1 0 auto;
     padding-top: 10px;
-    padding-bottom: 8px;
-    align-items: stretch;
+    padding-bottom: 16px;
+    align-items: start;
   }
   .sidebar {
     padding-top: 12px;
-    min-height: 0;
-    overflow-y: auto;
   }
   .stage {
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
     padding-right: 6px;
-    padding-bottom: 12px;
-    scrollbar-width: thin;
-    scrollbar-color: var(--ruby-dim) transparent;
+    padding-bottom: 16px;
   }
   .char-panel {
     padding-top: 0;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
-    scrollbar-color: var(--ruby-dim) transparent;
-  }
-  .stage::-webkit-scrollbar,
-  .char-panel::-webkit-scrollbar {
-    width: 6px;
-  }
-  .stage::-webkit-scrollbar-thumb,
-  .char-panel::-webkit-scrollbar-thumb {
-    background: var(--ruby-dim);
-    border-radius: 3px;
-  }
-  .stage::-webkit-scrollbar-track,
-  .char-panel::-webkit-scrollbar-track {
-    background: transparent;
   }
   .avatar-block {
     margin-bottom: 8px;

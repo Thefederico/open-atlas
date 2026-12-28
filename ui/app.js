@@ -685,6 +685,7 @@ function renderSnapshot(data) {
   renderFilterDiff(data.filter_preview);
   renderRightPaneDiff(data.filter_preview);
   renderHitlBar(data.pending_approval || null);
+  setStreamingControls(Boolean(activeStreamSessionId));
   renderOverlayItems(data.market_items);
   renderMarket(data);
   renderSkills(data.skills || []);
@@ -694,6 +695,26 @@ function renderSnapshot(data) {
 
   if (data.last_mission) {
     renderMission(data.last_mission, { syncFilterDiff: false });
+    if (data.active_session_id && !activeStreamSessionId) {
+      atlasBridge
+        .getSessionEvents(data.active_session_id, 0)
+        .then((res) => {
+          const evs = res?.events || [];
+          if (!evs.length || activeStreamSessionId) return;
+          clearStreamCards();
+          streamBuffer = "";
+          for (const env of evs) {
+            if (env?.event?.type === "approval_requested" || env?.event?.type === "approval_decided" || env?.event?.type === "specialist_delegated" || env?.event?.type === "guardian_veto" || env?.event?.type === "step_recorded" || env?.event?.type === "deliverables_ready") {
+              handleSessionEnvelope(env, { replay: true });
+            }
+          }
+          if (data.pending_approval) {
+            renderHitlBar(data.pending_approval);
+            setStreamingControls(false);
+          }
+        })
+        .catch(() => {});
+    }
   } else {
     document.getElementById("userPrompt").textContent =
       data.character?.name
@@ -1867,9 +1888,10 @@ async function loadAndDrawTimeMachine(itemId) {
   }
 }
 
-function handleSessionEnvelope(env) {
+function handleSessionEnvelope(env, opts = {}) {
   if (!env || !env.event) return;
   const ev = env.event;
+  const isReplay = Boolean(opts.replay);
   switch (ev.type) {
     case "mission_started":
       document.getElementById("userPrompt").textContent = ev.prompt || "";
@@ -1886,8 +1908,11 @@ function handleSessionEnvelope(env) {
       });
       break;
     case "step_recorded": {
-      if (ev.step?.vetoed) break;
-      const kind = ev.presentation_meta?.card_kind || "generic_step";
+      const action = String(ev.step?.action || "");
+      if (ev.step?.vetoed && (action === "veto_gate_audit" || action.startsWith("guardian_veto_"))) {
+        break;
+      }
+      const kind = ev.presentation_meta?.card_kind || (ev.step?.vetoed ? "guardian_veto" : "generic_step");
       upsertCardEntry(`step-${env.seq}`, kind, ev);
       break;
     }
@@ -1898,31 +1923,37 @@ function handleSessionEnvelope(env) {
       break;
     case "deliverables_ready":
       upsertCardEntry("deliverables-tail", "deliverables", ev);
-      if (ev.filter_diff) {
+      if (!isReplay && ev.filter_diff) {
         if (snapshot) snapshot.filter_preview = ev.filter_diff;
         renderFilterDiff(ev.filter_diff);
         renderRightPaneDiff(ev.filter_diff);
       }
-      if (Array.isArray(ev.upgrades)) renderUpgrades(ev.upgrades);
+      if (!isReplay && Array.isArray(ev.upgrades)) renderUpgrades(ev.upgrades);
       break;
     case "approval_requested":
       upsertCardEntry(`approval-${ev.approval_id}`, "approval_gate", ev);
-      renderHitlBar({
-        approval_id: ev.approval_id,
-        session_id: env.session_id,
-        kind: ev.kind,
-        summary: ev.summary,
-        diff_meta: ev.diff_meta,
-      });
-      finishStream();
-      document.getElementById("cursorStatus").textContent = "AWAITING_APPROVAL (Enter aprobar · Esc denegar)";
+      if (!isReplay) {
+        renderHitlBar({
+          approval_id: ev.approval_id,
+          session_id: env.session_id,
+          kind: ev.kind,
+          summary: ev.summary,
+          diff_meta: ev.diff_meta,
+        });
+        setThinking(false);
+        setStreamingControls(false);
+        document.getElementById("cursorStatus").textContent = "AWAITING_APPROVAL (Enter aprobar · Esc denegar)";
+      }
       break;
     case "approval_decided":
       upsertCardEntry(`approval-${ev.approval_id}`, "approval_gate", {
         decision: ev.decision,
         summary: ev.note,
       });
-      renderHitlBar(null);
+      if (!isReplay) {
+        renderHitlBar(null);
+        setStreamingControls(false);
+      }
       break;
     case "mission_completed":
       if (ev.answer_summary) {
@@ -2535,11 +2566,9 @@ function wireControls() {
     const btn = document.getElementById("btnApply");
     btn.disabled = true;
     try {
-      const applied = await atlasBridge.applyFilter();
-      renderFilterDiff(applied);
+      await atlasBridge.applyFilter();
       const fresh = await atlasBridge.getSnapshot();
-      snapshot = fresh;
-      renderSetupSummaryCard(fresh);
+      renderSnapshot(fresh);
     } catch (err) {
       document.getElementById("applyNote").textContent = err.message;
       btn.disabled = false;
@@ -2854,11 +2883,9 @@ function wireControls() {
     const btn = document.getElementById("btnRightDiffApply");
     if (btn) btn.disabled = true;
     try {
-      const applied = await atlasBridge.applyFilter();
-      renderFilterDiff(applied);
-      renderRightPaneDiff(applied);
-      snapshot = await atlasBridge.getSnapshot();
-      renderHitlBar(snapshot.pending_approval || null);
+      await atlasBridge.applyFilter();
+      const fresh = await atlasBridge.getSnapshot();
+      renderSnapshot(fresh);
     } catch (err) {
       if (btn) btn.disabled = false;
       document.getElementById("applyNote").textContent = err.message;

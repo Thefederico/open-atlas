@@ -33,7 +33,7 @@ use crate::legacy::{
     tool_clientlog_session_summary, tool_trade2_link_builder, MissionInputs,
     LOCAL_MAX_PROMPT_TOKENS,
 };
-use crate::router::{SpecialistId, SpecialistResponse, SpecialistRouter};
+use crate::router::{SpecialistId, SpecialistRouter};
 use crate::runtime::{AgentRuntime, GuildMissionRequest, GuildRuntimeOutcome, MissionCancelToken};
 use crate::specialists::{all_specialists, infer_primary_specialist};
 
@@ -75,8 +75,8 @@ pub fn build_openai_compatible_model(
         ProviderLocality::Cloud => provider.base_url.trim().trim_end_matches('/').to_string(),
     };
     let timeout = match provider.locality {
-        ProviderLocality::Local => Duration::from_secs(3),
-        ProviderLocality::Cloud => Duration::from_secs(20),
+        ProviderLocality::Local => Duration::from_secs(45),
+        ProviderLocality::Cloud => Duration::from_secs(30),
     };
     let max_retries = match provider.locality {
         ProviderLocality::Local => 0,
@@ -149,7 +149,7 @@ pub fn build_anthropic_model(
         .client_config(
             AnthropicClientConfig::builder()
                 .base_url(base_url)
-                .timeout(Duration::from_secs(20))
+                .timeout(Duration::from_secs(30))
                 .build(),
         )
         .build()
@@ -165,11 +165,13 @@ fn extract_message_text(msg: &strands::Message) -> String {
         .join("\n")
 }
 
-/// Registers `El Guardián` monotonic deny-only hooks directly on a built `strands::Agent`.
+/// Registers `El Guardián` monotonic deny-only hooks (and optional `SpecialistRouter`
+/// anti-ping-pong enforcement) directly on a built `strands::Agent`.
 pub fn register_guardian_hooks(
     agent: &Agent,
     state: Arc<GuardianHookState>,
     restricted_items: Vec<String>,
+    router_state: Option<(Arc<Mutex<SpecialistRouter>>, Arc<Mutex<SpecialistId>>)>,
 ) {
     let state_tool = Arc::clone(&state);
     agent.add_hook(move |event: &mut BeforeToolCallEvent| {
@@ -178,6 +180,23 @@ pub fn register_guardian_hooks(
         if let Err(reason) = check_tool_call_policy(&name, &input_json) {
             state_tool.record_tool_cancel(reason.clone());
             event.set_cancel(reason);
+            return;
+        }
+        if let (Some(target), Some((router, current))) =
+            (SpecialistId::parse_id(&name), router_state.as_ref())
+        {
+            if let (Ok(mut r), Ok(mut cur)) = (router.lock(), current.lock()) {
+                match r.try_handoff(*cur, target) {
+                    Ok(_hop) => {
+                        *cur = target;
+                    }
+                    Err(denied) => {
+                        let msg = format!("{denied:?}");
+                        state_tool.record_tool_cancel(msg.clone());
+                        event.set_cancel(msg);
+                    }
+                }
+            }
         }
     });
 
@@ -205,6 +224,162 @@ pub fn register_guardian_hooks(
     });
 }
 
+fn build_la_fragua_tools(
+    ctx: Arc<MissionToolContext>,
+    restricted_items: Vec<String>,
+    allowed: Option<&[&str]>,
+) -> Vec<ToolSource> {
+    let want = |name: &str| match allowed {
+        Some(list) => list.contains(&name),
+        None => true,
+    };
+    let mut out: Vec<ToolSource> = Vec::new();
+
+    if want("market_price_bundle") {
+        let market_tool = FunctionTool::builder(
+            "market_price_bundle",
+            "Devuelve precios verificados en SQLite WAL preservando NULL/SIN_DATOS (nunca 0).",
+        )
+        .input_schema(json!({
+            "type": "object",
+            "properties": {
+                "query": { "type": "string", "description": "Filtro opcional de ítem." }
+            }
+        }))
+        .callback({
+            let ctx_m = Arc::clone(&ctx);
+            move |input: serde_json::Value, _tctx| {
+                let ctx_m = Arc::clone(&ctx_m);
+                async move {
+                    let q = input
+                        .get("query")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_lowercase();
+                    let matches: Vec<&MarketItem> = if q.is_empty() {
+                        ctx_m.market.iter().take(12).collect()
+                    } else {
+                        ctx_m
+                            .market
+                            .iter()
+                            .filter(|i| {
+                                i.name.to_lowercase().contains(&q)
+                                    || i.category.to_lowercase().contains(&q)
+                            })
+                            .take(12)
+                            .collect()
+                    };
+                    let s = serde_json::to_string(&matches)
+                        .map_err(|e| tool_err(format!("serialize market failed: {e}")))?;
+                    Ok(serde_json::Value::String(s))
+                }
+            }
+        });
+        out.push(ToolSource::from(market_tool));
+    }
+
+    if want("character_gap_analyzer") {
+        let gap_tool = FunctionTool::builder(
+            "character_gap_analyzer",
+            "Analiza brechas de resistencias, Spirit y nivel del personaje preservando NULL != 0.",
+        )
+        .input_schema(json!({ "type": "object", "properties": {} }))
+        .callback({
+            let ctx_c = Arc::clone(&ctx);
+            move |_input: serde_json::Value, _tctx| {
+                let c = ctx_c.character.clone();
+                async move { Ok(serde_json::Value::String(tool_character_gap_analyzer(&c))) }
+            }
+        });
+        out.push(ToolSource::from(gap_tool));
+    }
+
+    if want("clientlog_session_summary") {
+        let log_tool = FunctionTool::builder(
+            "clientlog_session_summary",
+            "Resume eventos recientes de Client.txt (solo lectura).",
+        )
+        .input_schema(json!({ "type": "object", "properties": {} }))
+        .callback({
+            let ctx_l = Arc::clone(&ctx);
+            move |_input: serde_json::Value, _tctx| {
+                let ev = ctx_l.events.clone();
+                async move { Ok(serde_json::Value::String(tool_clientlog_session_summary(&ev))) }
+            }
+        });
+        out.push(ToolSource::from(log_tool));
+    }
+
+    if want("trade2_link_builder") {
+        let trade_tool = FunctionTool::builder(
+            "trade2_link_builder",
+            "Genera enlaces seguros de trade2 y sugerencias de mejora sin asumir precio 0 para NULL.",
+        )
+        .input_schema(json!({ "type": "object", "properties": {} }))
+        .callback({
+            let ctx_t = Arc::clone(&ctx);
+            move |_input: serde_json::Value, _tctx| {
+                let ctx_t = Arc::clone(&ctx_t);
+                async move {
+                    let upgrades = tool_trade2_link_builder(
+                        &ctx_t.character,
+                        &ctx_t.market,
+                        &ctx_t.prompt,
+                    );
+                    let s = serde_json::to_string(&upgrades)
+                        .map_err(|e| tool_err(format!("serialize upgrades failed: {e}")))?;
+                    Ok(serde_json::Value::String(s))
+                }
+            }
+        });
+        out.push(ToolSource::from(trade_tool));
+    }
+
+    if want("filter_stage_and_validate") {
+        let filter_tool = FunctionTool::builder(
+            "filter_stage_and_validate",
+            "Genera un .filter en staging aislado y valida sintaxis PoE 2 sin tocar el archivo final.",
+        )
+        .input_schema(json!({
+            "type": "object",
+            "properties": {
+                "focus_hint": { "type": "string", "description": "Foco del filtro." }
+            }
+        }))
+        .callback({
+            let ctx_f = Arc::clone(&ctx);
+            let restricted = restricted_items;
+            move |input: serde_json::Value, _tctx| {
+                let ctx_f = Arc::clone(&ctx_f);
+                let restricted = restricted.clone();
+                async move {
+                    let hint = input
+                        .get("focus_hint")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("Waystones y divisas PoE 2");
+                    let content = build_poe2_filter_text(hint, &restricted);
+                    let diff =
+                        stage_filter_proposal(&ctx_f.filter_target, &ctx_f.staging_dir, &content)
+                            .map_err(tool_err)?;
+                    let summary = format!(
+                        "Staged {:?}: {} reglas, {} errores sintaxis.",
+                        diff.stage_state,
+                        diff.affected_rules,
+                        diff.syntax_errors.len()
+                    );
+                    if let Ok(mut slot) = ctx_f.staged_diff.lock() {
+                        *slot = Some(diff);
+                    }
+                    Ok(serde_json::Value::String(summary))
+                }
+            }
+        });
+        out.push(ToolSource::from(filter_tool));
+    }
+
+    out
+}
+
 /// Builds the 5 La Fragua tools and 7 PoE 2 specialists (`Agent::as_tool`, `preserve_context: false`)
 /// and attaches them to a `triage_mago` orchestrator `Agent`.
 fn build_orchestrator_agent(
@@ -212,149 +387,22 @@ fn build_orchestrator_agent(
     ctx: Arc<MissionToolContext>,
     guardian_state: Arc<GuardianHookState>,
     restricted_items: Vec<String>,
+    router: Arc<Mutex<SpecialistRouter>>,
+    current_agent: Arc<Mutex<SpecialistId>>,
 ) -> Result<Agent, AtlasError> {
-    let market_tool = FunctionTool::builder(
-        "market_price_bundle",
-        "Devuelve precios verificados en SQLite WAL preservando NULL/SIN_DATOS (nunca 0).",
-    )
-    .input_schema(json!({
-        "type": "object",
-        "properties": {
-            "query": { "type": "string", "description": "Filtro opcional de ítem." }
-        }
-    }))
-    .callback({
-        let ctx_m = Arc::clone(&ctx);
-        move |input: serde_json::Value, _tctx| {
-            let ctx_m = Arc::clone(&ctx_m);
-            async move {
-                let q = input
-                    .get("query")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_lowercase();
-                let matches: Vec<&MarketItem> = if q.is_empty() {
-                    ctx_m.market.iter().take(12).collect()
-                } else {
-                    ctx_m
-                        .market
-                        .iter()
-                        .filter(|i| {
-                            i.name.to_lowercase().contains(&q)
-                                || i.category.to_lowercase().contains(&q)
-                        })
-                        .take(12)
-                        .collect()
-                };
-                let s = serde_json::to_string(&matches)
-                    .map_err(|e| tool_err(format!("serialize market failed: {e}")))?;
-                Ok(serde_json::Value::String(s))
-            }
-        }
-    });
-
-    let gap_tool = FunctionTool::builder(
-        "character_gap_analyzer",
-        "Analiza brechas de resistencias, Spirit y nivel del personaje preservando NULL != 0.",
-    )
-    .input_schema(json!({ "type": "object", "properties": {} }))
-    .callback({
-        let ctx_c = Arc::clone(&ctx);
-        move |_input: serde_json::Value, _tctx| {
-            let c = ctx_c.character.clone();
-            async move { Ok(serde_json::Value::String(tool_character_gap_analyzer(&c))) }
-        }
-    });
-
-    let log_tool = FunctionTool::builder(
-        "clientlog_session_summary",
-        "Resume eventos recientes de Client.txt (solo lectura).",
-    )
-    .input_schema(json!({ "type": "object", "properties": {} }))
-    .callback({
-        let ctx_l = Arc::clone(&ctx);
-        move |_input: serde_json::Value, _tctx| {
-            let ev = ctx_l.events.clone();
-            async move { Ok(serde_json::Value::String(tool_clientlog_session_summary(&ev))) }
-        }
-    });
-
-    let trade_tool = FunctionTool::builder(
-        "trade2_link_builder",
-        "Genera enlaces seguros de trade2 y sugerencias de mejora sin asumir precio 0 para NULL.",
-    )
-    .input_schema(json!({ "type": "object", "properties": {} }))
-    .callback({
-        let ctx_t = Arc::clone(&ctx);
-        move |_input: serde_json::Value, _tctx| {
-            let ctx_t = Arc::clone(&ctx_t);
-            async move {
-                let upgrades = tool_trade2_link_builder(
-                    &ctx_t.character,
-                    &ctx_t.market,
-                    &ctx_t.prompt,
-                );
-                let s = serde_json::to_string(&upgrades)
-                    .map_err(|e| tool_err(format!("serialize upgrades failed: {e}")))?;
-                Ok(serde_json::Value::String(s))
-            }
-        }
-    });
-
-    let filter_tool = FunctionTool::builder(
-        "filter_stage_and_validate",
-        "Genera un .filter en staging aislado y valida sintaxis PoE 2 sin tocar el archivo final.",
-    )
-    .input_schema(json!({
-        "type": "object",
-        "properties": {
-            "focus_hint": { "type": "string", "description": "Foco del filtro." }
-        }
-    }))
-    .callback({
-        let ctx_f = Arc::clone(&ctx);
-        let restricted = restricted_items.clone();
-        move |input: serde_json::Value, _tctx| {
-            let ctx_f = Arc::clone(&ctx_f);
-            let restricted = restricted.clone();
-            async move {
-                let hint = input
-                    .get("focus_hint")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("Waystones y divisas PoE 2");
-                let content = build_poe2_filter_text(hint, &restricted);
-                let diff = stage_filter_proposal(&ctx_f.filter_target, &ctx_f.staging_dir, &content)
-                    .map_err(tool_err)?;
-                let summary = format!(
-                    "Staged {:?}: {} reglas, {} errores sintaxis.",
-                    diff.stage_state,
-                    diff.affected_rules,
-                    diff.syntax_errors.len()
-                );
-                if let Ok(mut slot) = ctx_f.staged_diff.lock() {
-                    *slot = Some(diff);
-                }
-                Ok(serde_json::Value::String(summary))
-            }
-        }
-    });
-
-    let mut tools_list: Vec<ToolSource> = vec![
-        ToolSource::from(market_tool),
-        ToolSource::from(gap_tool),
-        ToolSource::from(log_tool),
-        ToolSource::from(trade_tool),
-        ToolSource::from(filter_tool),
-    ];
+    let mut tools_list = build_la_fragua_tools(Arc::clone(&ctx), restricted_items.clone(), None);
 
     // Register all 7 PoE 2 specialists from docs/prompts-strands-poe2.md as Agent::as_tool
-    // with preserve_context: false so context stays bounded.
+    // with preserve_context: false and each specialist's declared La Fragua tools.
     for spec in all_specialists() {
+        let spec_tools =
+            build_la_fragua_tools(Arc::clone(&ctx), restricted_items.clone(), Some(spec.allowed_tools));
         let specialist_agent = Agent::builder()
             .model(Arc::clone(&model))
             .name(spec.id.as_str())
             .description(spec.description)
             .system_prompt(spec.system_prompt)
+            .tools(spec_tools)
             .printer(false)
             .build()
             .map_err(|e| AtlasError::guild("STRANDS_SPECIALIST_BUILD", format!("{}: {e}", spec.id.as_str()), true))?;
@@ -362,6 +410,7 @@ fn build_orchestrator_agent(
             &specialist_agent,
             Arc::clone(&guardian_state),
             restricted_items.clone(),
+            Some((Arc::clone(&router), Arc::clone(&current_agent))),
         );
         let wrapped = specialist_agent.as_tool(
             AgentAsToolOptions::builder()
@@ -389,7 +438,12 @@ fn build_orchestrator_agent(
         .printer(false)
         .build()
         .map_err(|e| AtlasError::guild("STRANDS_AGENT_BUILD", format!("Orchestrator build failed: {e}"), true))?;
-    register_guardian_hooks(&agent, guardian_state, restricted_items);
+    register_guardian_hooks(
+        &agent,
+        guardian_state,
+        restricted_items,
+        Some((router, current_agent)),
+    );
     Ok(agent)
 }
 
@@ -722,6 +776,8 @@ impl StrandsRuntime {
         } else {
             res.state
         };
+        let mut res = res;
+        res.state = final_state;
 
         Ok(GuildRuntimeOutcome {
             result: res,
@@ -807,12 +863,16 @@ impl AgentRuntime for StrandsRuntime {
             staged_diff: Mutex::new(None),
         });
         let guardian_state = Arc::new(GuardianHookState::new());
+        let router = Arc::new(Mutex::new(SpecialistRouter::new(2)));
+        let current_agent = Arc::new(Mutex::new(SpecialistId::TriageMago));
 
         let mut agent = build_orchestrator_agent(
             model,
             Arc::clone(&tool_ctx),
             Arc::clone(&guardian_state),
             restricted_items.clone(),
+            Arc::clone(&router),
+            Arc::clone(&current_agent),
         )?;
 
         // Wire cooperative CancelHandle without exposing strands types publicly.
@@ -828,11 +888,11 @@ impl AgentRuntime for StrandsRuntime {
         let bounded_prompt = Self::build_bounded_prompt(&request);
         let mut steps: Vec<CouncilStep> = Vec::new();
         let mut step_index: u32 = 1;
-        let mut streamed_raw = String::new();
         let mut final_turn_text = String::new();
+        let mut turn_visible_buffer = String::new();
         let mut think_filter = ThinkStreamFilter::new();
-        let mut router = SpecialistRouter::new(2);
-        let mut current_agent = SpecialistId::TriageMago;
+        let mut emitted_vetos: usize = 0;
+        let mut emitted_delegations: u8 = 0;
         let mut had_model_error = false;
         let mut model_error_msg = String::new();
 
@@ -846,38 +906,90 @@ impl AgentRuntime for StrandsRuntime {
                     Ok(ev) => match ev {
                         AgentStreamEvent::ModelStreamUpdate(update) => {
                             if let Some(delta) = update.text_delta() {
-                                streamed_raw.push_str(delta);
                                 final_turn_text.push_str(delta);
                                 let visible = think_filter.push(delta);
                                 if !visible.is_empty() {
-                                    Self::emit(&event_tx, AtlasSessionEvent::TokenDelta { text: visible })
-                                        .await;
+                                    // Buffer turn tokens until AfterModelCall confirms El Guardián approval.
+                                    turn_visible_buffer.push_str(&visible);
                                 }
                             }
                         }
                         AgentStreamEvent::AfterModelCall(am) => {
-                            if let Some(stop) = am.stop_data.as_ref() {
-                                let txt = extract_message_text(&stop.message);
-                                if !txt.trim().is_empty() {
-                                    final_turn_text = txt;
+                            let tail = std::mem::replace(&mut think_filter, ThinkStreamFilter::new()).finish();
+                            if !tail.is_empty() {
+                                turn_visible_buffer.push_str(&tail);
+                            }
+                            let vetos_now = guardian_state.snapshot_vetos();
+                            if vetos_now.len() > emitted_vetos {
+                                // Discard un-audited/vetoed turn tokens so forbidden text never streams out.
+                                turn_visible_buffer.clear();
+                                for veto in &vetos_now[emitted_vetos..] {
+                                    Self::emit(
+                                        &event_tx,
+                                        AtlasSessionEvent::GuardianVeto {
+                                            attempt: veto.attempt,
+                                            max_retries: MAX_GUARDIAN_RETRIES,
+                                            reasons: veto.reasons.clone(),
+                                        },
+                                    )
+                                    .await;
+                                    let step = CouncilStep {
+                                        step_index,
+                                        role: GuildRole::Guardian,
+                                        action: format!("guardian_veto_{}", veto.attempt),
+                                        privilege: "deny_only".to_string(),
+                                        data_status: PriceState::Null,
+                                        summary: veto.reasons.join(" | "),
+                                        vetoed: true,
+                                    };
+                                    step_index += 1;
+                                    Self::emit(
+                                        &event_tx,
+                                        AtlasSessionEvent::StepRecorded {
+                                            step: step.clone(),
+                                            presentation_meta: json!({ "card_kind": "guardian_veto", "attempt": veto.attempt }),
+                                        },
+                                    )
+                                    .await;
+                                    steps.push(step);
+                                }
+                                emitted_vetos = vetos_now.len();
+                            } else {
+                                if let Some(stop) = am.stop_data.as_ref() {
+                                    let txt = extract_message_text(&stop.message);
+                                    if !txt.trim().is_empty() {
+                                        final_turn_text = txt;
+                                    }
+                                }
+                                if !turn_visible_buffer.is_empty() {
+                                    Self::emit(
+                                        &event_tx,
+                                        AtlasSessionEvent::TokenDelta {
+                                            text: std::mem::take(&mut turn_visible_buffer),
+                                        },
+                                    )
+                                    .await;
                                 }
                             }
                         }
                         AgentStreamEvent::BeforeToolCall(bt) => {
                             let tname = bt.tool_use.name.clone();
                             if let Some(spec_id) = SpecialistId::parse_id(&tname) {
-                                if let Ok(hop) = router.try_handoff(current_agent, spec_id) {
+                                let taken = router.lock().ok().map(|r| r.handoffs_taken).unwrap_or(0);
+                                if taken > emitted_delegations {
+                                    let from = emitted_delegations;
+                                    let _ = from;
                                     Self::emit(
                                         &event_tx,
                                         AtlasSessionEvent::SpecialistDelegated {
-                                            from: current_agent.as_str().to_string(),
+                                            from: SpecialistId::TriageMago.as_str().to_string(),
                                             to: spec_id.as_str().to_string(),
-                                            hop,
+                                            hop: taken,
                                             reason: format!("Consulta aislada (`preserve_context: false`) a {}", spec_id.as_str()),
                                         },
                                     )
                                     .await;
-                                    current_agent = spec_id;
+                                    emitted_delegations = taken;
                                 }
                             }
                         }
@@ -926,9 +1038,26 @@ impl AgentRuntime for StrandsRuntime {
             }
         }
 
+        // Flush any remaining buffered text only if no un-emitted veto fired.
         let tail = think_filter.finish();
-        if !tail.is_empty() && !cancel.is_cancelled() {
-            Self::emit(&event_tx, AtlasSessionEvent::TokenDelta { text: tail }).await;
+        if !tail.is_empty() {
+            turn_visible_buffer.push_str(&tail);
+        }
+        let all_vetos = guardian_state.snapshot_vetos();
+        if all_vetos.len() == emitted_vetos
+            && !turn_visible_buffer.is_empty()
+            && !cancel.is_cancelled()
+            && !had_model_error
+        {
+            Self::emit(
+                &event_tx,
+                AtlasSessionEvent::TokenDelta {
+                    text: std::mem::take(&mut turn_visible_buffer),
+                },
+            )
+            .await;
+        } else {
+            turn_visible_buffer.clear();
         }
 
         let _ = agent.shutdown().await;
@@ -982,8 +1111,8 @@ impl AgentRuntime for StrandsRuntime {
                 .await;
         }
 
-        // Emit Guardián veto events captured during hooks.
-        for veto in guardian_state.snapshot_vetos() {
+        // Emit any Guardián veto events captured after the last AfterModelCall stream event.
+        for veto in all_vetos.iter().skip(emitted_vetos) {
             Self::emit(
                 &event_tx,
                 AtlasSessionEvent::GuardianVeto {
@@ -1036,22 +1165,6 @@ impl AgentRuntime for StrandsRuntime {
             steps.push(step);
         }
 
-        // Emit bounded handoff if specialist delegated via structured JSON.
-        if let Some((target, reason, _facts)) = SpecialistResponse::try_parse_delegation(&streamed_raw) {
-            if let Ok(hop) = router.try_handoff(current_agent, target) {
-                Self::emit(
-                    &event_tx,
-                    AtlasSessionEvent::SpecialistDelegated {
-                        from: current_agent.as_str().to_string(),
-                        to: target.as_str().to_string(),
-                        hop,
-                        reason,
-                    },
-                )
-                .await;
-            }
-        }
-
         // Final monotonic post-filter over the final accepted model turn + artifacts.
         let sanitized = sanitize_llm_output(&final_turn_text).unwrap_or_default();
         let mut escalated = guardian_state.is_escalated();
@@ -1077,7 +1190,7 @@ impl AgentRuntime for StrandsRuntime {
         let upgrades = tool_trade2_link_builder(
             &request.character,
             &request.market,
-            &request.character.league,
+            &request.prompt,
         );
         let retries = guardian_state.veto_count().min(u8::MAX as usize) as u8;
         let final_state = if escalated {
@@ -1133,11 +1246,7 @@ impl AgentRuntime for StrandsRuntime {
                     .unwrap_or_default(),
                 llm_provider_name: provider_name,
                 llm_model: model_name,
-                state: if final_state == GuildRunState::AwaitingApproval {
-                    GuildRunState::Approved
-                } else {
-                    final_state
-                },
+                state: final_state,
                 retries,
                 max_retries: MAX_GUARDIAN_RETRIES,
                 answer_summary: final_answer,
