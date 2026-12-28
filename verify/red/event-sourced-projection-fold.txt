@@ -1,0 +1,32 @@
+# made by 100x verify mutate
+# command: cargo test --offline -p atlas-core --test snapshot_replay
+# defect: crates/atlas-core/src/projection.rs:117 edit: Accept ignorable and out-of-order seq events
+# exit: 101
+# digest: 090dd9620973766f
+FAIL  event-sourced-projection-fold. a planted defect made the check fail at crates/atlas-core/src/projection.rs:117: edit: Accept ignorable and out-of-order seq events (exit 101)
+Compiling atlas-core v0.1.0 (<project>/crates/atlas-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.43s
+     Running tests/snapshot_replay.rs (target/debug/deps/snapshot_replay-232619f6a3813ad8)
+
+running 5 tests
+test replay_poesessid_block_snapshot ... ok
+test replay_null_veto_retry_snapshot ... ok
+test replay_hitl_filter_bak_snapshot ... ok
+test replay_guardian_3_retry_escalation_is_monotonic ... ok
+test replay_cooperative_cancel_skips_ignorable_event ... FAILED
+
+failures:
+
+---- replay_cooperative_cancel_skips_ignorable_event stdout ----
+
+thread 'replay_cooperative_cancel_skips_ignorable_event' (8245385) panicked at crates/atlas-core/tests/snapshot_replay.rs:53:5:
+ignorable event seq=3 must be skipped
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    replay_cooperative_cancel_skips_ignorable_event
+
+test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p atlas-core --test snapshot_replay`

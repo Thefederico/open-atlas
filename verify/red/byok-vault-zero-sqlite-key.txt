@@ -1,0 +1,28 @@
+# made by 100x verify mutate
+# command: cargo test --offline -p atlas-storage --test vault_and_events && cargo test --offline -p open-atlas probe_and_upsert_block_cross_origin_key_exfiltration
+# defect: crates/atlas-storage/src/db.rs:409 edit: Leave plaintext api_key in SQLite during migration
+# exit: 101
+# digest: 51fa061fcff8332c
+FAIL  byok-vault-zero-sqlite-key. a planted defect made the check fail at crates/atlas-storage/src/db.rs:409: edit: Leave plaintext api_key in SQLite during migration (exit 101)
+Compiling atlas-storage v0.1.0 (<project>/crates/atlas-storage)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.88s
+     Running tests/vault_and_events.rs (target/debug/deps/vault_and_events-d30ab6693bd8f6d6)
+
+running 1 test
+test byok_keys_migrate_from_sqlite_to_vault_and_never_persist_plaintext ... FAILED
+
+failures:
+
+---- byok_keys_migrate_from_sqlite_to_vault_and_never_persist_plaintext stdout ----
+
+thread 'byok_keys_migrate_from_sqlite_to_vault_and_never_persist_plaintext' (8285810) panicked at crates/atlas-storage/tests/vault_and_events.rs:35:9:
+SQLite must not retain plaintext BYOK API key after migration
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    byok_keys_migrate_from_sqlite_to_vault_and_never_persist_plaintext
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p atlas-storage --test vault_and_events`

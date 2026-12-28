@@ -21,4 +21,6 @@ tokio-stream.workspace = true
 tower-http.workspace = true
 
 [dev-dependencies]
+atlas-auth.workspace = true
+atlas-guild.workspace = true
 tempfile.workspace = true

@@ -1,48 +1,72 @@
-# Open Atlas — El Gremio (Tauri v2 + Rust)
+# Open Atlas — El Gremio (v0.1.0, Tauri v2 + Rust Workspace)
 
-**Open Atlas** is a single-binary **Tauri v2 + Rust** desktop companion for *Path of Exile 2* (v1.0.1 *Conquerors of Wraeclast*) that unifies:
-- **El Gremio (Capa 2.5 in Rust):** 6-role multi-agent harness (`Estratega`, `Explorador`, `Mago`, `Herrero` / *La Fragua*, `Guardián` with a hard 3-retry veto guardrail, and `Escriba` / *El Consejo*) backed by the verified PoE 2 v1.0.1 knowledge pack (*La Biblioteca* from `docs/db.md`).
-- **Local Ingestion & Analytics (Capas 1 & 2 in Rust):** SQLite WAL (`rusqlite` bundled), dynamic 80% Token Bucket (`X-Rate-Limit-*`), per-source Circuit Breaker, triple-currency normalization (`Exalted`, `Chaos`, `Divine`) with trimmed median and strict `NULL != 0` integrity, Time Machine (MAD + real broken `NULL` gaps), Arbitrage Engine (Gold fee deduction, excluding `NULL`/`Stale` legs), Signal Audit, and read-only `Client.txt` tail parser. Starts with an **honest empty database** (zero dummy players, prices, candles, or logs).
-- **3-Step Setup Wizard (`ui/`):** First-run configuration flow for PoE 2 install path (with auto-detection), read-only `Client.txt`, `.filter` target (validated `.filter` file, never a directory), active league, and character profile (manual stats or read-only **PoB2 Base64+zlib/XML** preview committed transactionally on Save). Blank optional stats persist strictly as `NULL`, never `0`. Reopenable anytime from **Config**.
-- **Human-in-the-Loop `.filter` Safety:** Isolated staging → PoE 2 syntax & shadowed-rule validation → diff viewer → timestamped `.bak` backup → atomic rename.
-- **Multi-Window WebView UI (`ui/`):** Obsidian & Ruby Terminal default theme (`#090809` / `#e11d48`) with a live Instrument Panel (`#0B1220` / `#D4A72C`) switch, `cowork-studio`, `overlay-card` (Mode A), and `overlay-hud` (Mode B). Root `index.html` is the static design mockup; `ui/` is the Tauri frontend served by the app and `preview_server` (`tiny_http` + `ureq`, zero TypeScript/Node/Python backend sidecars).
+**Open Atlas** is a single-binary **pure-Rust** desktop companion for *Path of Exile 2* (v1.0.1 *Conquerors of Wraeclast*) with zero Node or Python backend sidecars.
+
+## Architecture (8-Member Cargo Workspace)
+
+- **`crates/atlas-core`**: Shared domain models, `AtlasError`, *La Biblioteca* verified PoE 2 v1.0.1 facts (`docs/db.md`), pure event-sourced `MissionProjection`, platform `.filter` validation & atomic `.bak` rename, and `POESESSID` / URL-origin security invariants.
+- **`crates/atlas-auth`**: Two-plane auth boundary (optional Clerk desktop handoff & disabled-by-default GGG OAuth 2.1 Public Client + PKCE `S256`) and OS-backed `SecretVault` (macOS Keychain / Windows Credential Manager, plus `InMemoryVault` for tests and headless CI).
+- **`crates/atlas-ingest`**: Dynamic 80% Token Bucket (`X-Rate-Limit-*`), per-source Circuit Breaker, triple-currency normalization (`Exalted`, `Chaos`, `Divine`) with trimmed median and strict `NULL != 0` integrity, `poe.ninja` PoE 2 Exchange reader, PoB2 Base64+zlib/XML & clipboard importer (`source_origin` preserved), and read-only `Client.txt` tail parser (64 KiB cap).
+- **`crates/atlas-storage`**: SQLite WAL (`rusqlite` bundled) behind a bounded `mpsc` writer actor with `spawn_blocking` reads, `session_events` append-only log, and automatic legacy migration moving BYOK `api_key` values out of SQLite into `SecretVault`.
+- **`crates/atlas-guild`**: Official `strands = { version = "0.1.0", default-features = false, features = ["openai", "anthropic"] }` SDK isolated behind `AgentRuntime` (zero AWS Bedrock SDK crates, zero `strands::*` types leaked outside `strands_adapter.rs`). Registers all 7 PoE 2 specialists from `docs/prompts-strands-poe2.md` as `Agent::as_tool` (`preserve_context: false`), bounded anti-ping-pong `SpecialistRouter` (`max_handoffs = 2`, `visited` set), monotonic deny-only `El Guardián` hooks (`MAX_GUARDIAN_RETRIES = 3`), `<think>...</think>` sanitizer, context token budget, and cooperative cancellation (`CancelHandle`).
+- **`crates/atlas-service`**: Single `AtlasService` facade consumed by both `src-tauri` IPC commands and `crates/atlas-preview` Axum routes without duplicating business logic.
+- **`crates/atlas-preview`**: Pure-Rust **Axum 0.8** HTTP + SSE server (`GET /api/sessions/{id}/stream` with `Last-Event-ID` replay) serving `ui/` and `/api/*` from SQLite WAL.
+- **`src-tauri`**: Tauri v2 desktop shell emitting `atlas:session-event`, multi-window views (`cowork-studio`, `overlay-card`, `overlay-hud`), and `CloseRequested` guard when a mission is running or a `.filter` diff awaits approval.
+
+## WebView UI (`ui/`)
+
+- **3-Step Setup Wizard:** Empty DB starts with zero dummy data and opens the setup wizard (PoE 2 path auto-detection, `.filter` file validation, league, and manual or read-only PoB2 character profile). Blank optional stats persist strictly as `NULL`, never `0`.
+- **Streaming Cards & Density Modes:** Decoupled `ui/cards/` modules via `cardRegistry[kind]` (with safe `GenericStepCard` fallback), keyed `requestAnimationFrame` incremental rendering, and **Compacto / Estándar / Detallado** density switches.
+- **HITL Composer & Right-Pane Diff:** Real `AwaitingApproval` state with composer controls (`Enter` Allow, `Esc` Deny/Cancel, Modify), opening staged `.filter` diffs side-by-side in the right pane (`Personaje | Diff .filter`) before `.bak` copy + atomic rename.
+- **Dual Themes:** Obsidian & Ruby Terminal default (`#090809` / `#e11d48`) with live Instrument Panel (`#0B1220` / `#D4A72C`) switch.
 
 ## Prerequisites & Run
 
-Requires **Rust** (`cargo`, 1.77+) and Tauri v2 OS WebView dependencies (Xcode CLT + WebKit on macOS; WebView2 + MSVC on Windows). Licensed under [GNU AGPL-3.0-or-later](LICENSE) — any modified version distributed or offered as a network service must publish its source code under the same license.
+Requires **Rust** (`cargo`, 1.77+), **Node.js 22+** (only for offline JS property checks — never used at runtime), and Tauri v2 OS WebView dependencies (Xcode CLT + WebKit on macOS; WebView2 + MSVC + CMake on Windows). Licensed under [GNU AGPL-3.0-or-later](LICENSE).
 
 ```bash
-# Run Rust unit & integration tests (NULL != 0, Token Bucket 80%, Guardián 3-retry veto, .filter/.bak)
-cargo test --manifest-path src-tauri/Cargo.toml
+# Run all workspace unit & integration tests (uses InMemoryVault in tests; no Keychain prompts)
+cargo test --workspace
 
-# Run formal property checks + ledger verification
+# Offline-only test run (if crates are already cached)
+cargo test --workspace --offline
+
+# Run exhaustive JS currency-unit property check (NULL != 0 across EX/CH/DIV)
+node verify/check-currency-unit.mjs
+
+# Check formal verification ledger (13 active properties)
 100x verify status
 
-# Launch the pure-Rust local preview server (serves ui/ + /api/* from SQLite WAL)
-PORT=4173 cargo run --manifest-path src-tauri/Cargo.toml --bin preview_server
+# Launch the pure-Rust Axum HTTP + SSE preview server (serves ui/ + /api/*)
+PORT=4173 cargo run -p atlas-preview --bin preview_server
 
 # Launch the Tauri v2 desktop app (macOS / Windows)
-cargo run --manifest-path src-tauri/Cargo.toml
+cargo run -p open-atlas
 ```
 
 > **Environment variables:**
-> - `OPEN_ATLAS_DATA_DIR`: override the local SQLite WAL / backups directory.
-> - `OPEN_ATLAS_FILTER_PATH`: target a specific `.filter` file (otherwise auto-detects `Documents/My Games/Path of Exile 2/OpenAtlas.filter` if present, or app data).
+> - `OPEN_ATLAS_DATA_DIR`: override the local SQLite WAL / staging / backups directory.
+> - `OPEN_ATLAS_VAULT_MODE=memory`: use ephemeral `InMemoryVault` for headless preview/CI runs (default uses OS Keychain / Credential Manager).
+> - `OPEN_ATLAS_FILTER_PATH`: target a specific `.filter` file.
 > - `OPEN_ATLAS_CLIENT_TXT`: tail a real PoE 2 `Client.txt` in read-only mode.
-> - `OPEN_ATLAS_MARKET_FEED_URL`: override the read-only PoE 2 currency feed (defaults to `poe.ninja` PoE 2 Exchange Overview JSON API; set `OPEN_ATLAS_DISABLE_LIVE_MARKET=1` to skip live fetches and keep SQLite `NULL` offline).
+> - `OPEN_ATLAS_MARKET_FEED_URL`: override the read-only PoE 2 currency feed (defaults to `poe.ninja` PoE 2 Exchange Overview JSON API).
+> - `OPEN_ATLAS_DISABLE_LIVE_MARKET=1`: skip live market fetches and keep SQLite prices `NULL` offline.
+> - `OPEN_ATLAS_DISABLE_OLLAMA=1`: disable local Ollama probing during tests or offline runs.
 
 ## Windows CI & Releases
 
-The GitHub Actions workflow [`.github/workflows/windows-ci.yml`](.github/workflows/windows-ci.yml) runs on `windows-latest` (`x86_64-pc-windows-msvc`) for pushes to `main` / `100x/**`, PRs to `main`, `v*` tags, and manual dispatch (with selectable `bundles`: `nsis,msi`, `nsis`, `msi`, or `none`).
+The GitHub Actions workflow [`.github/workflows/windows-ci.yml`](.github/workflows/windows-ci.yml) targets the root Cargo workspace on `windows-latest` (`x86_64-pc-windows-msvc`) for pushes to `main` / `100x/**`, PRs to `main`, `v*` tags, and manual dispatch (`bundles`: `nsis,msi`, `nsis`, `msi`, or `none`).
 
-- **Checks:** validates `src-tauri/icons/icon.ico` and `tauri.conf.json`, then runs `cargo check --all-targets --locked`, `cargo test --locked` (offline/memory-vault env), and `node verify/check-currency-unit.mjs`.
-- **Artifacts (`open-atlas-windows-x64`, 14-day retention):** `open-atlas.exe`, `preview_server.exe`, NSIS `.exe` and WiX `.msi` installers, and `SHA256SUMS.txt`.
+- **`aws-lc-sys` build support:** sets `AWS_LC_SYS_PREBUILT_NASM: "1"` and verifies `cmake --version` before building.
+- **Checks:** validates `src-tauri/icons/icon.ico` and `tauri.conf.json`, then runs `cargo check --workspace --all-targets --locked`, `cargo test --workspace --locked`, and `node verify/check-currency-unit.mjs`.
+- **Artifacts (`target/x86_64-pc-windows-msvc/release` → `open-atlas-windows-x64`):** `open-atlas.exe`, `preview_server.exe`, NSIS `.exe` and WiX `.msi` installers, and `SHA256SUMS.txt`.
 - **Releases:** pushing a `v*` tag creates or updates a draft GitHub Release with all Windows x64 artifacts attached.
 
-## Honest Limits
+## Honest Limits (v0.1.0)
 
-- **Windows Overlays & WGC/OCR:** Win32 `WS_EX_NOACTIVATE`, `WS_EX_TOOLWINDOW`, `WS_EX_TRANSPARENT`, and Windows Graphics Capture OCR currently expose platform capability stubs (`false`) pending a native Windows CI/hardware test pass.
-- **Market Feeds & `Client.txt`:** Refreshing market sources probes GGG's public leagues endpoint (recording measured latency and consuming the persistent 80% token bucket) and fetches read-only `poe.ninja` PoE 2 Exchange JSON rates into SQLite WAL (with real `TokenBucket`/error tracking in `source_health_state` and strict `NULL != 0` for unverified items). When offline or when a probe fails, prices stay `NULL` and source health reports `NULL` instead of fake `FRESH` or seed fixtures. `Client.txt` tailing seeks at most the last 64 KiB with lossy UTF-8.
-- **LLM Inference & Multi-Provider Config:** Configure local providers (**Ollama** / **LM Studio**, auto-normalizing `/v1`, `6s` timeout) and BYOK cloud providers (**OpenAI**, **Anthropic**, **OpenRouter**, **Groq**, **Custom**, `12s` timeout) directly in the **Config** tab. API keys are masked in UI responses, stored in owner-only (`0600`) SQLite, never sent cross-origin on URL changes, and can be cleared anytime. When offline or unconfigured, El Gremio falls back cleanly to Guardián-verified Rust synthesis.
-- **Zero-Config Auth & Optional Modules:** Operates 100% without GGG OAuth (local PoB2 Base64+zlib/XML & clipboard importer with `source_origin` + `NULL` preservation, passive `Client.txt` sync, local `.filter`/`.bak` staging). `POESESSID` is strictly prohibited across Rust validation, SQLite, and El Guardián. Optional **Clerk Desktop Auth Handoff** (for future Cloud Credits) and **GGG OAuth 2.1 Public Client + PKCE** (`feature_ggg_oauth=false` by default, ephemeral `127.0.0.1` 60s loopback socket, OS credential vault only) are decoupled in [docs/oauth-clerk-architecture.md](docs/oauth-clerk-architecture.md). Mode B (WGC/OCR) defaults to strict manual hotkey (`1 human action = 1 capture`).
+- **Windows Overlays & WGC/OCR:** Win32 `WS_EX_NOACTIVATE`, `WS_EX_TOOLWINDOW`, `WS_EX_TRANSPARENT`, and Windows Graphics Capture OCR expose platform capability stubs (`false`) pending native Windows CI/hardware validation.
+- **Market Feeds & `Client.txt`:** When offline or when a probe fails, prices and source health stay `NULL` rather than fabricating `FRESH` or seed rows. `Client.txt` tailing reads at most the last 64 KiB with lossy UTF-8.
+- **No `account:stashes` in PoE 2:** Automated stash tab polling is excluded because GGG does not expose `account:stashes` for Path of Exile 2.
+- **Local & BYOK LLM Fallback:** Local providers (**Ollama** / **LM Studio**, OpenAI-compatible with `params: {"stream_options": null}`, `6s` timeout) and BYOK cloud providers (**OpenAI**, **Anthropic** with custom `base_url`, **OpenRouter**, **Groq**, **Custom**, `12s` timeout) are configured in **Config**. BYOK keys are stored in `SecretVault` (OS Keychain / Credential Manager), masked in `AiProviderView`, never stored in plaintext SQLite, and never sent cross-origin. When no LLM server is reachable, El Gremio falls back honestly to Guardián-verified Rust synthesis.
+- **Strict `POESESSID` Prohibition:** `POESESSID` is rejected across Rust validation, SQLite, auth, and `El Guardián`. Mode B defaults to strict manual hotkey (`1 human action = 1 capture`).
 - **Legal:** This product isn't affiliated with, sponsored by, or endorsed by Grinding Gear Games in any way. Provided "AS IS" without warranty of any kind under the [GNU AGPL-3.0-or-later](LICENSE) license; use at your own risk.

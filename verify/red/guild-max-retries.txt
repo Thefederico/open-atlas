@@ -1,12 +1,14 @@
 # made by 100x verify mutate
-# command: cargo test --offline --manifest-path src-tauri/Cargo.toml guardian_vetoes_flaws_injection_and_escalates_at_max_3_retries
-# defect: src-tauri/src/guild.rs:14 edit: Loosen Guardian retry guardrail from 3 to 9
+# command: cargo test --offline -p open-atlas guardian_vetoes_flaws_injection_and_escalates_at_max_3_retries && cargo test --offline -p atlas-guild mock_model_escalates_at_max_3_retries_on_poe1_trap_and_poesessid
+# defect: crates/atlas-guild/src/guardian.rs:8 edit: Relax max guardian retry cap from 3 to 5
 # exit: 101
-# digest: 3dbbb637d93b6a18
-FAIL  guild-max-retries. a planted defect made the check fail at src-tauri/src/guild.rs:14: edit: Loosen Guardian retry guardrail from 3 to 9 (exit 101)
-Compiling open-atlas v0.1.0 (<project>/src-tauri)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.58s
-     Running unittests src/lib.rs (src-tauri/target/debug/deps/open_atlas_lib-831ded3653d37410)
+# digest: 3f13bb7d2533961c
+FAIL  guild-max-retries. a planted defect made the check fail at crates/atlas-guild/src/guardian.rs:8: edit: Relax max guardian retry cap from 3 to 5 (exit 101)
+Compiling atlas-guild v0.1.0 (<project>/crates/atlas-guild)
+   Compiling atlas-service v0.1.0 (<project>/crates/atlas-service)
+   Compiling open-atlas v0.1.0 (<project>/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.46s
+     Running unittests src/lib.rs (target/debug/deps/open_atlas_lib-937a5fef63e0577f)
 
 running 1 test
 test tests::tests::guardian_vetoes_flaws_injection_and_escalates_at_max_3_retries ... FAILED
@@ -15,16 +17,16 @@ failures:
 
 ---- tests::tests::guardian_vetoes_flaws_injection_and_escalates_at_max_3_retries stdout ----
 
-thread 'tests::tests::guardian_vetoes_flaws_injection_and_escalates_at_max_3_retries' (6418591) panicked at src/tests.rs:101:9:
+thread 'tests::tests::guardian_vetoes_flaws_injection_and_escalates_at_max_3_retries' (7988564) panicked at src-tauri/src/tests.rs:246:9:
 assertion `left == right` failed
-  left: Approved
- right: Escalated
+  left: 3
+ right: 5
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 
 failures:
     tests::tests::guardian_vetoes_flaws_injection_and_escalates_at_max_3_retries
 
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.02s
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 23 filtered out; finished in 0.02s
 
-error: test failed, to rerun pass `--lib`
+error: test failed, to rerun pass `-p open-atlas --lib`

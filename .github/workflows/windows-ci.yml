@@ -35,6 +35,8 @@ jobs:
     name: Build & test (Windows x64)
     runs-on: windows-latest
     timeout-minutes: 30
+    env:
+      AWS_LC_SYS_PREBUILT_NASM: "1"
 
     steps:
       - name: Checkout repository
@@ -48,17 +50,21 @@ jobs:
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri -> target
+          workspaces: . -> target
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Verify Windows icon & Tauri config
+      - name: Verify CMake, Windows icon & Tauri config
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+          if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) {
+            throw "CMake is required to build aws-lc-sys on Windows x64"
+          }
+          cmake --version
           if (-not (Test-Path "src-tauri/icons/icon.ico")) {
             throw "Missing required Windows icon: src-tauri/icons/icon.ico"
           }
@@ -70,19 +76,20 @@ jobs:
           if (-not ($conf.bundle.icon -contains "icons/icon.ico")) {
             throw "src-tauri/tauri.conf.json bundle.icon must include icons/icon.ico"
           }
-          Write-Host "Verified icons/icon.ico ($($ico.Length) bytes) and tauri.conf.json"
+          Write-Host "Verified CMake, icons/icon.ico ($($ico.Length) bytes), and tauri.conf.json"
 
       - name: Rust check & unit/integration tests
         shell: pwsh
         env:
+          AWS_LC_SYS_PREBUILT_NASM: "1"
           OPEN_ATLAS_VAULT_MODE: memory
           OPEN_ATLAS_DISABLE_LIVE_MARKET: "1"
           OPEN_ATLAS_DISABLE_OLLAMA: "1"
         run: |
           $ErrorActionPreference = "Stop"
-          cargo check --manifest-path src-tauri/Cargo.toml --all-targets --locked
+          cargo check --workspace --all-targets --locked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --manifest-path src-tauri/Cargo.toml --locked
+          cargo test --workspace --locked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Formal JS currency property check
@@ -102,13 +109,13 @@ jobs:
           }
           Write-Host "Building x86_64-pc-windows-msvc with bundles=$bundles"
           if ($bundles -eq "none") {
-            cargo build --manifest-path src-tauri/Cargo.toml --release --target x86_64-pc-windows-msvc --locked
+            cargo build -p open-atlas --release --target x86_64-pc-windows-msvc --locked
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } else {
             npx --yes @tauri-apps/cli@2 build --ci --target x86_64-pc-windows-msvc --bundles "$bundles" -- --locked
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          cargo build --manifest-path src-tauri/Cargo.toml --release --bin preview_server --target x86_64-pc-windows-msvc --locked
+          cargo build -p atlas-preview --release --bin preview_server --target x86_64-pc-windows-msvc --locked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Collect artifacts & SHA256SUMS
@@ -119,7 +126,7 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($bundles)) {
             $bundles = "nsis,msi"
           }
-          $releaseDir = "src-tauri/target/x86_64-pc-windows-msvc/release"
+          $releaseDir = "target/x86_64-pc-windows-msvc/release"
           $distDir = "dist-windows"
           if (Test-Path $distDir) {
             Remove-Item -Recurse -Force $distDir

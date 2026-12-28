@@ -1,12 +1,14 @@
 # made by 100x verify mutate
-# command: cargo test --offline --manifest-path src-tauri/Cargo.toml arbitrage_excludes_null_and_low_liquidity_routes
-# defect: src-tauri/src/db.rs:813 edit: Stop excluding Null/Stale/LowLiquidity legs from Arbitrage
+# command: cargo test --offline -p open-atlas arbitrage_excludes_null_and_low_liquidity_routes
+# defect: crates/atlas-storage/src/db.rs:1461 edit: Bypass NULL/Stale/LowLiquidity leg exclusion in get_arbitrage_routes
 # exit: 101
-# digest: 17038e415b13160f
-FAIL  null-not-zero-arbitrage. a planted defect made the check fail at src-tauri/src/db.rs:813: edit: Stop excluding Null/Stale/LowLiquidity legs from Arbitrage (exit 101)
-Compiling open-atlas v0.1.0 (<project>/src-tauri)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.80s
-     Running unittests src/lib.rs (src-tauri/target/debug/deps/open_atlas_lib-831ded3653d37410)
+# digest: 67dcd0ec31df2dfa
+FAIL  null-not-zero-arbitrage. a planted defect made the check fail at crates/atlas-storage/src/db.rs:1461: edit: Bypass NULL/Stale/LowLiquidity leg exclusion in get_arbitrage_routes (exit 101)
+Compiling atlas-storage v0.1.0 (<project>/crates/atlas-storage)
+   Compiling atlas-service v0.1.0 (<project>/crates/atlas-service)
+   Compiling open-atlas v0.1.0 (<project>/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.65s
+     Running unittests src/lib.rs (target/debug/deps/open_atlas_lib-937a5fef63e0577f)
 
 running 1 test
 test tests::tests::arbitrage_excludes_null_and_low_liquidity_routes ... FAILED
@@ -15,7 +17,7 @@ failures:
 
 ---- tests::tests::arbitrage_excludes_null_and_low_liquidity_routes stdout ----
 
-thread 'tests::tests::arbitrage_excludes_null_and_low_liquidity_routes' (6364258) panicked at src/tests.rs:180:9:
+thread 'tests::tests::arbitrage_excludes_null_and_low_liquidity_routes' (8088840) panicked at src-tauri/src/tests.rs:368:9:
 assertion failed: tainted.net_profit_pct.is_none()
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -23,6 +25,6 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::tests::arbitrage_excludes_null_and_low_liquidity_routes
 
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.01s
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 23 filtered out; finished in 0.01s
 
-error: test failed, to rerun pass `--lib`
+error: test failed, to rerun pass `-p open-atlas --lib`

@@ -430,13 +430,13 @@ mod tests {
         assert_ne!(fs::read_to_string(&target_path).unwrap(), before);
 
         // Reloading AppState from disk after apply preserves AppliedWithBak (never resurrects StagedValid!)
-        let reloaded_applied = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        let reloaded_applied = init_test_service(tmp.path().to_path_buf());
         assert_eq!(reloaded_applied.snapshot().filter_preview.stage_state, FilterStageState::AppliedWithBak);
         assert!(reloaded_applied.snapshot().filter_preview.backup_path.is_some());
         let rb = reloaded_applied.rollback_filter().unwrap();
         assert_eq!(rb.stage_state, FilterStageState::Unstaged);
         assert_eq!(fs::read_to_string(&reloaded_applied.filter_target_path()).unwrap(), before);
-        let reloaded_rb = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        let reloaded_rb = init_test_service(tmp.path().to_path_buf());
         assert_eq!(reloaded_rb.snapshot().filter_preview.stage_state, FilterStageState::Unstaged);
         assert!(!reloaded_rb.library_facts().is_empty());
     }
@@ -445,7 +445,7 @@ mod tests {
     fn ai_providers_and_model_selection_coexist_organically() {
         std::env::set_var("OPEN_ATLAS_DISABLE_OLLAMA", "1");
         let tmp = TempDir::new().unwrap();
-        let state = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        let state = init_test_service(tmp.path().to_path_buf());
 
         let snap0 = state.snapshot();
         assert_eq!(snap0.active_provider_id, "ollama_local");
@@ -541,7 +541,7 @@ mod tests {
         assert!(!same_url_origin("https://user:pass@api.openai.com/v1", "https://api.openai.com/v1"));
 
         let tmp = TempDir::new().unwrap();
-        let state = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        let state = init_test_service(tmp.path().to_path_buf());
         state
             .upsert_ai_provider(AiProviderUpsert {
                 id: Some("openai_cloud".into()),
@@ -666,7 +666,7 @@ mod tests {
         assert_eq!(snap.character.res_chaos, Some(60));
 
         // Survives full SQLite reload from disk and recomputes last_mission.upgrades dynamically.
-        let reloaded = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        let reloaded = init_test_service(tmp.path().to_path_buf());
         let snap2 = reloaded.snapshot();
         assert!((snap2.character.budget_exalted - 150.0).abs() < 0.01);
         assert_eq!(snap2.character.res_chaos, Some(60));
@@ -722,7 +722,7 @@ mod tests {
     fn scribe_memory_compaction_stays_bounded_across_many_missions() {
         std::env::set_var("OPEN_ATLAS_DISABLE_OLLAMA", "1");
         let tmp = TempDir::new().unwrap();
-        let state = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        let state = init_test_service(tmp.path().to_path_buf());
         for i in 0..20 {
             let prompt = format!("Misión #{i}: revisar waystones tier 15 y anillo con resistencia al caos y filtros");
             let _ = state.execute_mission(&prompt, false).unwrap();
@@ -865,7 +865,7 @@ Item Level: 79
         let pob_code = URL_SAFE_NO_PAD.encode(compressed);
 
         let tmp = TempDir::new().unwrap();
-        let state = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        let state = init_test_service(tmp.path().to_path_buf());
         let snap = state.import_pob2_character(&pob_code).unwrap();
         assert_eq!(snap.character.name, "Alder_Monk");
         assert_eq!(snap.character.source_origin, crate::models::CharacterSourceOrigin::Pob2);
@@ -884,7 +884,7 @@ Item Level: 79
         assert_eq!(snap.character.slots[0].slot, "Offhand");
 
         // Survives SQLite reload with source_origin column preserved
-        let reloaded = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        let reloaded = init_test_service(tmp.path().to_path_buf());
         let c2 = reloaded.snapshot().character;
         assert_eq!(c2.source_origin, crate::models::CharacterSourceOrigin::Pob2);
         assert_eq!(c2.res_chaos, None);
@@ -908,7 +908,7 @@ Item Level: 79
     #[test]
     fn clipboard_and_client_log_preserve_source_origin_and_nulls() {
         let tmp = TempDir::new().unwrap();
-        let state = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        let state = init_test_service(tmp.path().to_path_buf());
         // Start from a sparse PoB2 character with Chaos/ES unobserved (None)
         let sparse_xml = r#"<PathOfBuilding2><Build characterName="Sparse" level="60" className="Witch" ascendClassName="Lich"/></PathOfBuilding2>"#;
         state.import_pob2_character(sparse_xml).unwrap();
@@ -969,7 +969,7 @@ Item Level: 75
     #[test]
     fn clerk_desktop_handoff_pkce_state_vault_and_zero_sqlite_tokens() {
         let tmp = TempDir::new().unwrap();
-        let state = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        let state = init_test_service(tmp.path().to_path_buf());
         let view = state.start_clerk_login(false).unwrap();
         let login_url = view.pending_login_url.expect("expected login url");
         assert!(login_url.contains("challenge_method=S256"));
@@ -1076,7 +1076,7 @@ Item Level: 75
     #[test]
     fn ggg_oauth_flag_scopes_user_agent_and_ephemeral_loopback_socket() {
         let tmp = TempDir::new().unwrap();
-        let state = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        let state = init_test_service(tmp.path().to_path_buf());
 
         // Feature flag MUST be disabled by default
         assert!(!state.auth_overview().ggg_oauth.feature_enabled);
@@ -1139,7 +1139,7 @@ Item Level: 75
     #[test]
     fn mode_b_strict_hotkey_blocks_unprompted_capture_and_allows_manual_keypress() {
         let tmp = TempDir::new().unwrap();
-        let state = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        let state = init_test_service(tmp.path().to_path_buf());
 
         // Strict hotkey MUST be ON by default (1 human action = 1 capture)
         assert!(state.snapshot().platform.mode_b_strict_hotkey);
@@ -1391,7 +1391,7 @@ Item Level: 75
     #[test]
     fn fresh_db_and_app_state_have_zero_dummy_data() {
         let tmp = TempDir::new().unwrap();
-        let state = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        let state = init_test_service(tmp.path().to_path_buf());
         let snap = state.snapshot();
 
         // Setup must be pending on fresh install
@@ -1446,7 +1446,7 @@ Item Level: 75
         let custom_filter = tmp.path().join("custom.filter");
         fs::write(&custom_filter, "Show\n  Class \"Currency\"\n").unwrap();
 
-        let state = AppState::initialize(tmp.path().join("data")).unwrap();
+        let state = init_test_service(tmp.path().join("data"));
         assert!(!state.snapshot().setup.completed);
 
         // Saving setup with empty client_txt_path auto-derives <install>/logs/Client.txt
@@ -1555,7 +1555,7 @@ Item Level: 75
         }
 
         // Survives full SQLite reload from disk
-        let reloaded = AppState::initialize(tmp.path().join("data")).unwrap();
+        let reloaded = init_test_service(tmp.path().join("data"));
         let snap2 = reloaded.snapshot();
         assert!(snap2.setup.completed);
         assert_eq!(snap2.character.name, "Kaelen_Monk");
@@ -1566,7 +1566,7 @@ Item Level: 75
     #[test]
     fn detect_poe2_paths_returns_safe_structure() {
         let tmp = TempDir::new().unwrap();
-        let state = AppState::initialize(tmp.path().to_path_buf()).unwrap();
+        let state = init_test_service(tmp.path().to_path_buf());
         let det = state.detect_poe2_paths();
         assert!(!det.checked_locations.is_empty());
         assert!(det.filter_path.is_some());
@@ -1579,7 +1579,7 @@ Item Level: 75
         fs::create_dir_all(&dir_target).unwrap();
         let not_filter = tmp.path().join("Client.txt");
         fs::write(&not_filter, "do not overwrite").unwrap();
-        let state = AppState::initialize(tmp.path().join("data")).unwrap();
+        let state = init_test_service(tmp.path().join("data"));
 
         // F1: Failed character validation rolls back paths and setup_completed atomically.
         let fail = state.save_setup_config(SaveSetupRequest {

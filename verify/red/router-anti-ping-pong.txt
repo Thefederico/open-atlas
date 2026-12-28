@@ -1,0 +1,36 @@
+# made by 100x verify mutate
+# command: cargo test --offline -p atlas-guild specialist_router_blocks_cycles_and_enforces_max_2_handoffs
+# defect: crates/atlas-guild/src/router.rs:104 edit: Allow specialist ping-pong cycle
+# exit: 101
+# digest: bb2777a2f86948df
+FAIL  router-anti-ping-pong. a planted defect made the check fail at crates/atlas-guild/src/router.rs:104: edit: Allow specialist ping-pong cycle (exit 101)
+Compiling atlas-guild v0.1.0 (<project>/crates/atlas-guild)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.79s
+     Running unittests src/lib.rs (target/debug/deps/atlas_guild-1f684e11c86bcd65)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/strands_offline.rs (target/debug/deps/strands_offline-2319ef8ca8e1ec93)
+
+running 1 test
+test specialist_router_blocks_cycles_and_enforces_max_2_handoffs ... FAILED
+
+failures:
+
+---- specialist_router_blocks_cycles_and_enforces_max_2_handoffs stdout ----
+
+thread 'specialist_router_blocks_cycles_and_enforces_max_2_handoffs' (8261300) panicked at crates/atlas-guild/tests/strands_offline.rs:226:5:
+assertion `left == right` failed
+  left: Ok(2)
+ right: Err(AlreadyVisited(TriageMago))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    specialist_router_blocks_cycles_and_enforces_max_2_handoffs
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p atlas-guild --test strands_offline`

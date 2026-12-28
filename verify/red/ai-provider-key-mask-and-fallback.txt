@@ -1,12 +1,23 @@
 # made by 100x verify mutate
-# command: cargo test --offline --manifest-path src-tauri/Cargo.toml ai_providers_and_model_selection_coexist_organically
-# defect: src-tauri/src/db.rs:1397 edit: Expose raw API key instead of masking
+# command: cargo test --offline -p open-atlas ai_providers_and_model_selection_coexist_organically
+# defect: crates/atlas-storage/src/db.rs:2144 edit: Leak raw api_key in AiProviderView
 # exit: 101
-# digest: 9be7783df84afe16
-FAIL  ai-provider-key-mask-and-fallback. a planted defect made the check fail at src-tauri/src/db.rs:1397: edit: Expose raw API key instead of masking (exit 101)
-Compiling open-atlas v0.1.0 (<project>/src-tauri)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.14s
-     Running unittests src/lib.rs (src-tauri/target/debug/deps/open_atlas_lib-831ded3653d37410)
+# digest: b787fd241bf6d661
+FAIL  ai-provider-key-mask-and-fallback. a planted defect made the check fail at crates/atlas-storage/src/db.rs:2144: edit: Leak raw api_key in AiProviderView (exit 101)
+Compiling atlas-storage v0.1.0 (<project>/crates/atlas-storage)
+warning: function `mask_api_key` is never used
+    --> crates/atlas-storage/src/db.rs:2129:4
+     |
+2129 | fn mask_api_key(key: &str) -> (bool, String) {
+     |    ^^^^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+   Compiling atlas-service v0.1.0 (<project>/crates/atlas-service)
+warning: `atlas-storage` (lib) generated 1 warning
+   Compiling open-atlas v0.1.0 (<project>/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.15s
+     Running unittests src/lib.rs (target/debug/deps/open_atlas_lib-937a5fef63e0577f)
 
 running 1 test
 test tests::tests::ai_providers_and_model_selection_coexist_organically ... FAILED
@@ -15,7 +26,7 @@ failures:
 
 ---- tests::tests::ai_providers_and_model_selection_coexist_organically stdout ----
 
-thread 'tests::tests::ai_providers_and_model_selection_coexist_organically' (6465066) panicked at src/tests.rs:291:9:
+thread 'tests::tests::ai_providers_and_model_selection_coexist_organically' (8110569) panicked at src-tauri/src/tests.rs:473:9:
 assertion `left == right` failed
   left: "sk-test-secret-9876"
  right: "••••9876"
@@ -25,6 +36,6 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::tests::ai_providers_and_model_selection_coexist_organically
 
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.02s
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 23 filtered out; finished in 0.02s
 
-error: test failed, to rerun pass `--lib`
+error: test failed, to rerun pass `-p open-atlas --lib`

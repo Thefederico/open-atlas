@@ -813,9 +813,15 @@ mod tests {
 
         let data_dir = tmp.path().join("data");
         let service = Arc::new(
-            tokio::task::spawn_blocking(move || AtlasService::initialize(data_dir).unwrap())
-                .await
-                .unwrap(),
+            tokio::task::spawn_blocking(move || {
+                let vault: Arc<dyn atlas_auth::SecretVault> =
+                    Arc::new(atlas_auth::InMemoryVault::new());
+                let runtime: Arc<dyn atlas_guild::AgentRuntime> =
+                    Arc::new(atlas_guild::StrandsRuntime::new(Arc::clone(&vault)));
+                AtlasService::initialize_with_deps(data_dir, vault, runtime).unwrap()
+            })
+            .await
+            .unwrap(),
         );
         service
             .storage

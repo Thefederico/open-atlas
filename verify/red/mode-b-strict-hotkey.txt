@@ -1,12 +1,18 @@
 # made by 100x verify mutate
-# command: cargo test --offline --manifest-path src-tauri/Cargo.toml mode_b_strict_hotkey_blocks_unprompted_capture_and_allows_manual_keypress
-# defect: src-tauri/src/platform.rs:42 edit: Allow unprompted Mode B screen capture without manual hotkey press
+# command: cargo test --offline -p open-atlas mode_b_strict_hotkey_blocks_unprompted_capture_and_allows_manual_keypress
+# defect: crates/atlas-core/src/platform.rs:42 edit: Bypass Mode B strict manual hotkey policy check
 # exit: 101
-# digest: dd4c19f2c7d32aa8
-FAIL  mode-b-strict-hotkey. a planted defect made the check fail at src-tauri/src/platform.rs:42: edit: Allow unprompted Mode B screen capture without manual hotkey press (exit 101)
-Compiling open-atlas v0.1.0 (<project>/src-tauri)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.39s
-     Running unittests src/lib.rs (src-tauri/target/debug/deps/open_atlas_lib-3623b8bc764c57e6)
+# digest: 509be9f5c01adba4
+FAIL  mode-b-strict-hotkey. a planted defect made the check fail at crates/atlas-core/src/platform.rs:42: edit: Bypass Mode B strict manual hotkey policy check (exit 101)
+Compiling atlas-core v0.1.0 (<project>/crates/atlas-core)
+   Compiling atlas-auth v0.1.0 (<project>/crates/atlas-auth)
+   Compiling atlas-ingest v0.1.0 (<project>/crates/atlas-ingest)
+   Compiling atlas-guild v0.1.0 (<project>/crates/atlas-guild)
+   Compiling atlas-storage v0.1.0 (<project>/crates/atlas-storage)
+   Compiling atlas-service v0.1.0 (<project>/crates/atlas-service)
+   Compiling open-atlas v0.1.0 (<project>/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.39s
+     Running unittests src/lib.rs (target/debug/deps/open_atlas_lib-937a5fef63e0577f)
 
 running 1 test
 test tests::tests::mode_b_strict_hotkey_blocks_unprompted_capture_and_allows_manual_keypress ... FAILED
@@ -15,7 +21,7 @@ failures:
 
 ---- tests::tests::mode_b_strict_hotkey_blocks_unprompted_capture_and_allows_manual_keypress stdout ----
 
-thread 'tests::tests::mode_b_strict_hotkey_blocks_unprompted_capture_and_allows_manual_keypress' (6813254) panicked at src/tests.rs:1001:9:
+thread 'tests::tests::mode_b_strict_hotkey_blocks_unprompted_capture_and_allows_manual_keypress' (8222063) panicked at src-tauri/src/tests.rs:1146:9:
 assertion failed: state.trigger_mode_b_capture(false).is_err()
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -23,6 +29,6 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::tests::mode_b_strict_hotkey_blocks_unprompted_capture_and_allows_manual_keypress
 
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.02s
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 23 filtered out; finished in 0.02s
 
-error: test failed, to rerun pass `--lib`
+error: test failed, to rerun pass `-p open-atlas --lib`

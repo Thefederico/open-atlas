@@ -1,12 +1,18 @@
 # made by 100x verify mutate
-# command: cargo test --offline --manifest-path src-tauri/Cargo.toml filter_staging_validation_and_atomic_bak_apply
-# defect: src-tauri/src/platform.rs:217 edit: Allow applying unvalidated .filter without StagedValid precondition
+# command: cargo test --offline -p open-atlas filter_staging_validation_and_atomic_bak_apply && cargo test --offline -p atlas-service hitl_filter_approval_gates_disk_write_and_supports_allow_deny_modify
+# defect: crates/atlas-core/src/platform.rs:248 edit: Bypass StagedValid precondition before apply
 # exit: 101
-# digest: f378365175b282d9
-FAIL  filter-atomic-bak. a planted defect made the check fail at src-tauri/src/platform.rs:217: edit: Allow applying unvalidated .filter without StagedValid precondition (exit 101)
-Compiling open-atlas v0.1.0 (<project>/src-tauri)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.51s
-     Running unittests src/lib.rs (src-tauri/target/debug/deps/open_atlas_lib-831ded3653d37410)
+# digest: 3d0fd944e9820afd
+FAIL  filter-atomic-bak. a planted defect made the check fail at crates/atlas-core/src/platform.rs:248: edit: Bypass StagedValid precondition before apply (exit 101)
+Compiling atlas-core v0.1.0 (<project>/crates/atlas-core)
+   Compiling atlas-auth v0.1.0 (<project>/crates/atlas-auth)
+   Compiling atlas-ingest v0.1.0 (<project>/crates/atlas-ingest)
+   Compiling atlas-storage v0.1.0 (<project>/crates/atlas-storage)
+   Compiling atlas-guild v0.1.0 (<project>/crates/atlas-guild)
+   Compiling atlas-service v0.1.0 (<project>/crates/atlas-service)
+   Compiling open-atlas v0.1.0 (<project>/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.03s
+     Running unittests src/lib.rs (target/debug/deps/open_atlas_lib-937a5fef63e0577f)
 
 running 1 test
 test tests::tests::filter_staging_validation_and_atomic_bak_apply ... FAILED
@@ -15,7 +21,7 @@ failures:
 
 ---- tests::tests::filter_staging_validation_and_atomic_bak_apply stdout ----
 
-thread 'tests::tests::filter_staging_validation_and_atomic_bak_apply' (6353314) panicked at src/tests.rs:155:9:
+thread 'tests::tests::filter_staging_validation_and_atomic_bak_apply' (8044558) panicked at src-tauri/src/tests.rs:343:9:
 assertion failed: apply_staged_filter_atomic(&target, &backup, &forged_state).is_err()
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -23,6 +29,6 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::tests::filter_staging_validation_and_atomic_bak_apply
 
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.01s
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 23 filtered out; finished in 0.01s
 
-error: test failed, to rerun pass `--lib`
+error: test failed, to rerun pass `-p open-atlas --lib`

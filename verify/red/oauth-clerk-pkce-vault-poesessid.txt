@@ -1,28 +1,60 @@
 # made by 100x verify mutate
-# command: cargo test --offline --manifest-path src-tauri/Cargo.toml poesessid_strictly_blocked_across_guardian_auth_and_config && cargo test --offline --manifest-path src-tauri/Cargo.toml clerk_desktop_handoff_pkce_state_vault_and_zero_sqlite_tokens && cargo test --offline --manifest-path src-tauri/Cargo.toml ggg_oauth_flag_scopes_user_agent_and_ephemeral_loopback_socket
-# defect: src-tauri/src/auth.rs:43 edit: Bypass non-negotiable POESESSID rejection guard
+# command: cargo test --offline -p open-atlas poesessid_strictly_blocked_across_guardian_auth_and_config && cargo test --offline -p open-atlas clerk_desktop_handoff_pkce_state_vault_and_zero_sqlite_tokens && cargo test --offline -p open-atlas ggg_oauth_flag_scopes_user_agent_and_ephemeral_loopback_socket
+# defect: crates/atlas-auth/src/auth.rs:555 edit: Downgrade GGG OAuth PKCE challenge method from S256 to plain
 # exit: 101
-# digest: f34a9543400123a4
-FAIL  oauth-clerk-pkce-vault-poesessid. a planted defect made the check fail at src-tauri/src/auth.rs:43: edit: Bypass non-negotiable POESESSID rejection guard (exit 101)
-Compiling open-atlas v0.1.0 (<project>/src-tauri)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.63s
-     Running unittests src/lib.rs (src-tauri/target/debug/deps/open_atlas_lib-3623b8bc764c57e6)
+# digest: ecdefbde58b7af68
+FAIL  oauth-clerk-pkce-vault-poesessid. a planted defect made the check fail at crates/atlas-auth/src/auth.rs:555: edit: Downgrade GGG OAuth PKCE challenge method from S256 to plain (exit 101)
+Compiling atlas-auth v0.1.0 (<project>/crates/atlas-auth)
+   Compiling atlas-storage v0.1.0 (<project>/crates/atlas-storage)
+   Compiling atlas-guild v0.1.0 (<project>/crates/atlas-guild)
+   Compiling atlas-service v0.1.0 (<project>/crates/atlas-service)
+   Compiling open-atlas v0.1.0 (<project>/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.13s
+     Running unittests src/lib.rs (target/debug/deps/open_atlas_lib-937a5fef63e0577f)
 
 running 1 test
-test tests::tests::poesessid_strictly_blocked_across_guardian_auth_and_config ... FAILED
+test tests::tests::poesessid_strictly_blocked_across_guardian_auth_and_config ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 23 filtered out; finished in 0.01s
+
+     Running unittests src/main.rs (target/debug/deps/open_atlas-6a22f635249fea32)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s
+     Running unittests src/lib.rs (target/debug/deps/open_atlas_lib-937a5fef63e0577f)
+
+running 1 test
+test tests::tests::clerk_desktop_handoff_pkce_state_vault_and_zero_sqlite_tokens ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 23 filtered out; finished in 0.01s
+
+     Running unittests src/main.rs (target/debug/deps/open_atlas-6a22f635249fea32)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s
+     Running unittests src/lib.rs (target/debug/deps/open_atlas_lib-937a5fef63e0577f)
+
+running 1 test
+test tests::tests::ggg_oauth_flag_scopes_user_agent_and_ephemeral_loopback_socket ... FAILED
 
 failures:
 
----- tests::tests::poesessid_strictly_blocked_across_guardian_auth_and_config stdout ----
+---- tests::tests::ggg_oauth_flag_scopes_user_agent_and_ephemeral_loopback_socket stdout ----
 
-thread 'tests::tests::poesessid_strictly_blocked_across_guardian_auth_and_config' (6802744) panicked at src/tests.rs:808:9:
-assertion failed: crate::auth::assert_no_poesessid("Cookie: POESESSID=abc123", "test").is_err()
+thread 'tests::tests::ggg_oauth_flag_scopes_user_agent_and_ephemeral_loopback_socket' (8177718) panicked at src-tauri/src/tests.rs:1110:9:
+assertion failed: auth_url.contains("code_challenge_method=S256")
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 
 failures:
-    tests::tests::poesessid_strictly_blocked_across_guardian_auth_and_config
+    tests::tests::ggg_oauth_flag_scopes_user_agent_and_ephemeral_loopback_socket
 
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 23 filtered out; finished in 0.01s
 
-error: test failed, to rerun pass `--lib`
+error: test failed, to rerun pass `-p open-atlas --lib`
