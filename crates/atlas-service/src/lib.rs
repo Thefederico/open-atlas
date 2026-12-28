@@ -742,7 +742,7 @@ impl AtlasService {
                             let approval_id = new_id("appr");
                             let diff_meta = compute_approval_diff_meta(&diff);
                             let summary = format!(
-                                "Propuesta de filtro PoE 2 lista en staging (+{} / -{} / ={} NULL). Aprueba para respaldar .bak y aplicar atómicamente.",
+                                "Borrador de filtro PoE 2 listo (+{} / -{} / ={} sin dato). Aprueba para respaldar .bak y aplicar.",
                                 diff_meta.added_lines,
                                 diff_meta.removed_lines,
                                 diff_meta.null_preserved_lines
@@ -928,7 +928,7 @@ impl AtlasService {
                 let approval_id = new_id("appr");
                 let diff_meta = compute_approval_diff_meta(&diff);
                 let summary = format!(
-                    "Propuesta de filtro PoE 2 lista en staging (+{} / -{} / ={} NULL).",
+                    "Borrador de filtro PoE 2 listo (+{} / -{} / ={} sin dato).",
                     diff_meta.added_lines, diff_meta.removed_lines, diff_meta.null_preserved_lines
                 );
                 let pending = PendingApproval {

@@ -200,23 +200,25 @@
         <div class="league-tag" id="modeBCaptureNote"></div>
       </div>
 
-      <details class="quiet-details">
-        <summary>Detalles técnicos de plataforma (Win32 / WGC)</summary>
-        <div class="quiet-list" id="platformTechDetails"></div>
-      </details>
+      <div class="quiet-details-row">
+        <details class="quiet-details">
+          <summary>Detalles técnicos de plataforma (Win32 / WGC)</summary>
+          <div class="quiet-list" id="platformTechDetails"></div>
+        </details>
 
-      <details class="quiet-details">
-        <summary>Vista integrada de overlays A y B</summary>
-        <div class="overlay-iframes-grid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:16px; align-items:start; padding-top:12px;">
-          <iframe id="iframeOverlayCard" src="./overlay-card.html" title="Overlay Modo A" style="width:100%; height:320px; border:1px solid var(--line); background:var(--bg);"></iframe>
-          <iframe id="iframeOverlayHud" src="./overlay-hud.html" title="Overlay Modo B" style="width:100%; height:156px; border:1px solid var(--line); background:var(--bg);"></iframe>
-        </div>
-      </details>
+        <details class="quiet-details">
+          <summary>Vista integrada de overlays A y B</summary>
+          <div class="overlay-iframes-grid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:16px; align-items:start; padding-top:12px;">
+            <iframe id="iframeOverlayCard" src="./overlay-card.html" title="Overlay Modo A" style="width:100%; height:320px; border:1px solid var(--line); background:var(--bg);"></iframe>
+            <iframe id="iframeOverlayHud" src="./overlay-hud.html" title="Overlay Modo B" style="width:100%; height:156px; border:1px solid var(--line); background:var(--bg);"></iframe>
+          </div>
+        </details>
+      </div>
     </section>
 
     <!-- VIEW: MERCADO -->
     <section class="view" id="view-mercado">
-      <p class="user-line">Historial de precios en SQLite. Cuando no hay datos, la línea se corta — nunca baja a cero. <span class="league-tag" id="marketDemoTag">Sin datos · SQLite vacío</span></p>
+      <p class="user-line">Historial de precios local. Cuando no hay datos, la línea se corta — nunca baja a cero. <span class="league-tag" id="marketDemoTag">Sin datos · historial vacío</span></p>
 
       <div class="action-row market-controls-bar" style="margin-top:0; justify-content:space-between;">
         <div class="mode-inline" id="tmItemTabs"></div>
@@ -297,6 +299,7 @@
       <div class="provider-list" id="providersList"></div>
       <div class="league-tag" id="providersStatusNote" role="alert" aria-live="assertive" style="margin-bottom:8px;"></div>
 
+      <div class="config-details-row">
       <details class="quiet-details config-details" id="providerFormDetails">
         <summary id="providerFormSummary">Agregar proveedor de IA</summary>
         <form class="provider-form" id="providerForm">
@@ -443,6 +446,7 @@
           </div>
         </div>
       </details>
+      </div>
     </section>
   </main>
 
@@ -468,13 +472,13 @@
       <div class="doll-detail" id="dollDetail"></div>
 
       <div class="oauth-row">
-        <span id="charOriginRow">Zero-Config (sin OAuth) · SQLite WAL</span>
+        <span id="charOriginRow">Zero-Config (sin OAuth) · historial local</span>
       </div>
       </div>
       <div id="rightPaneDiff" hidden>
         <div class="config-section-head" style="margin-bottom:8px;">
           <strong>Propuesta .filter</strong>
-          <span class="league-tag" id="rightDiffState">UNSTAGED</span>
+          <span class="league-tag" id="rightDiffState">sin cambios</span>
         </div>
         <div class="diff-list diff-list-compact" id="rightDiffList"></div>
         <div class="action-row" style="margin-top:10px;">

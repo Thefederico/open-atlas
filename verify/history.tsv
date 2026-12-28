@@ -304,3 +304,11 @@ ts	id	event	commit	hash	note	result
 2026-12-28T05:33:26Z	zero-dummy-setup-null	sync	6b91fa1	19abad10d12eebce	Round 2 review fixes F1-F8 (line-by-line Hide guardian_audit, superseding FilterApply approvals, UTF-8 char-safe chunks, MockModel router E2E test)	holds
 2026-12-28T05:59:54Z	guild-max-retries	run	66d0858	21cdc9de9f6290ef	exit 0, 9.7 s	holds
 2026-12-28T06:00:04Z	guild-max-retries	sync	66d0858	21cdc9de9f6290ef	Round 3 F1 fast local probe and honest Spanish offline copy	holds
+2026-12-28T11:49:07Z	guild-max-retries	run	45002eb	87eaf6ffdfe9ffe8	exit 0, 8.9 s	holds
+2026-12-28T11:49:16Z	filter-atomic-bak	run	45002eb	f79ff95412ed15db	exit 0, 2.5 s	holds
+2026-12-28T11:49:19Z	ai-provider-key-mask-and-fallback	run	45002eb	86ade9112bb3235f	exit 0, 0.2 s	holds
+2026-12-28T11:49:19Z	zero-dummy-setup-null	run	45002eb	86ade9112bb3235f	exit 0, 0.4 s	holds
+2026-12-28T11:49:36Z	guild-max-retries	sync	45002eb	87eaf6ffdfe9ffe8	Hardened guardian_audit to ignore styling actions in Hide blocks and evaluate Rarity operator ranges against Unique; verified offline notice and Spanish copy updates; 42/42 tests pass	holds
+2026-12-28T11:49:36Z	filter-atomic-bak	sync	45002eb	f79ff95412ed15db	Added F1 negative tests (styled Hide, Rarity >= Rare, > Magic, != Normal) and safe Hide Rarity <= Magic check; only HITL summary copy wording changed in atlas-service; atomic .bak rename intact	holds
+2026-12-28T11:49:36Z	ai-provider-key-mask-and-fallback	sync	45002eb	86ade9112bb3235f	Only Spanish HITL summary copy wording changed in atlas-service; key masking and blank-key preservation untouched and passing	holds
+2026-12-28T11:49:36Z	zero-dummy-setup-null	sync	45002eb	86ade9112bb3235f	Only Spanish HITL summary copy wording changed in atlas-service; empty DB and NULL preservation untouched and passing	holds

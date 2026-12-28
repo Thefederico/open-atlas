@@ -539,12 +539,12 @@ pub fn tool_character_gap_analyzer(c: &CharacterProfile) -> String {
     let lvl_label = c
         .level
         .map(|l| format!("lvl {l}"))
-        .unwrap_or_else(|| "lvl SIN_DATOS".to_string());
+        .unwrap_or_else(|| "nivel sin dato".to_string());
     let origin = c.source_origin.as_str();
     let unobserved_note = if unobserved.is_empty() {
         String::new()
     } else {
-        format!(" Sin observar (NULL): {}.", unobserved.join(", "))
+        format!(" Sin observar (sin dato): {}.", unobserved.join(", "))
     };
     let area_clause = if c.area_tier.trim().is_empty() {
         String::new()
@@ -612,7 +612,7 @@ pub fn tool_trade2_link_builder(
             continue;
         }
         let reason = match item.price.state {
-            PriceState::Null => "Precio SIN_DATOS (NULL): excluido de la suma automática del presupuesto.".to_string(),
+            PriceState::Null => "Precio sin dato: excluido de la suma automática del presupuesto.".to_string(),
             PriceState::LowLiquidity => format!(
                 "Baja liquidez (n={}): verificar manualmente en trade2 antes de ofertar.",
                 item.price.sample_size
@@ -665,12 +665,12 @@ pub fn tool_trade2_link_builder(
                         None => {
                             if over_budget {
                                 format!(
-                                    "Excede presupuesto ({:.1} Ex > {:.0} Ex disponibles). Resistencia de Caos SIN_DATOS (importa PoB2 o perfil).",
+                                    "Excede presupuesto ({:.1} Ex > {:.0} Ex disponibles). Resistencia de Caos sin dato (importa PoB2 o perfil).",
                                     est, char_profile.budget_exalted
                                 )
                             } else {
                                 format!(
-                                    "Opción recomendada para Caos (actualmente SIN_DATOS; no se asume 0%) dentro de {:.0} Exalted.",
+                                    "Opción recomendada para Caos (actualmente sin dato; no se asume 0%) dentro de {:.0} Exalted.",
                                     char_profile.budget_exalted
                                 )
                             }
@@ -725,15 +725,15 @@ pub fn tool_trade2_link_builder(
                 Some(v) if v < 75 => upgrades.push(UpgradeSuggestion {
                     slot: slot.to_string(),
                     target_item: format!("{label} (+{}%)", 75 - v),
-                    reason: format!("{desc} (actual {v}%, sin precio en SQLite → verificar en trade2)."),
+                    reason: format!("{desc} (actual {v}%, sin precio en historial local → verificar en trade2)."),
                     est_exalted: None,
                     price_state: PriceState::Null,
                     trade2_url: trade_base.clone(),
                 }),
                 None => upgrades.push(UpgradeSuggestion {
                     slot: slot.to_string(),
-                    target_item: format!("{label} (NULL)"),
-                    reason: format!("Stat no observado (NULL): verifica tu {label} antes de comprar en trade2."),
+                    target_item: format!("{label} (sin dato)"),
+                    reason: format!("Stat sin dato: verifica tu {label} antes de comprar en trade2."),
                     est_exalted: None,
                     price_state: PriceState::Null,
                     trade2_url: trade_base.clone(),
@@ -1105,7 +1105,9 @@ pub fn guardian_audit(
                 continue;
             }
             if in_hide {
-                hide_has_condition = true;
+                if is_filter_condition_keyword(first_tok) {
+                    hide_has_condition = true;
+                }
                 if lower.contains("sin_datos") || lower.contains("null") {
                     return Err("VETO (Fail-Safe .filter): Prohibido usar Hide en bloques SIN_DATOS / NULL.".to_string());
                 }
@@ -1117,7 +1119,7 @@ pub fn guardian_audit(
                         ));
                     }
                 }
-                if first_tok == "rarity" && lower.contains("unique") {
+                if first_tok == "rarity" && rarity_predicate_matches_unique(clean) {
                     return Err("VETO (Fail-Safe .filter): Prohibido ocultar ítems Unique en bloque Hide.".to_string());
                 }
                 if first_tok == "class" && lower.contains("currency") {
@@ -1128,6 +1130,107 @@ pub fn guardian_audit(
         check_hide_block_end(in_hide, hide_has_condition)?;
     }
     Ok(())
+}
+
+/// Returns true only for PoE 2 filter match condition keywords (never styling/sound/minimap actions).
+fn is_filter_condition_keyword(tok: &str) -> bool {
+    matches!(
+        tok,
+        "class"
+            | "basetype"
+            | "rarity"
+            | "itemlevel"
+            | "arealevel"
+            | "waystonetier"
+            | "unidentifieditemtier"
+            | "quality"
+            | "stacksize"
+            | "corrupted"
+            | "identified"
+            | "mirrored"
+            | "sockets"
+            | "height"
+            | "width"
+            | "hasexplicitmod"
+            | "droplevel"
+            | "gemlevel"
+            | "basearmour"
+            | "baseevasion"
+            | "baseenergyshield"
+            | "basedefencepercentile"
+    )
+}
+
+/// Evaluates whether a `Rarity ...` line inside a `Hide` block can match `Unique` items.
+/// Fails closed (`true`) when the predicate is empty or contains an unrecognized token.
+fn rarity_predicate_matches_unique(clean_line: &str) -> bool {
+    const UNIQUE_RANK: u8 = 3;
+    let spaced = clean_line
+        .replace(">=", " >= ")
+        .replace("<=", " <= ")
+        .replace("!=", " != ")
+        .replace("<>", " <> ")
+        .replace("==", " == ")
+        .replace('>', " > ")
+        .replace('<', " < ")
+        .replace('=', " = ");
+    let mut normalized_tokens = Vec::new();
+    let raw_parts: Vec<&str> = spaced.split_whitespace().collect();
+    if raw_parts.is_empty() {
+        return true;
+    }
+    // Rejoin two-character operators split by single-char replacements above.
+    let mut i = 1; // skip `Rarity` keyword
+    while i < raw_parts.len() {
+        let cur = raw_parts[i];
+        let next = raw_parts.get(i + 1).copied();
+        if (cur == ">" || cur == "<" || cur == "!" || cur == "=") && next == Some("=") {
+            normalized_tokens.push(format!("{cur}="));
+            i += 2;
+        } else if cur == "<" && next == Some(">") {
+            normalized_tokens.push("<>".to_string());
+            i += 2;
+        } else {
+            normalized_tokens.push(cur.to_lowercase());
+            i += 1;
+        }
+    }
+    if normalized_tokens.is_empty() {
+        return true;
+    }
+    let op = match normalized_tokens[0].as_str() {
+        "=" | "==" | ">=" | ">" | "<=" | "<" | "!=" | "<>" => normalized_tokens[0].as_str(),
+        _ => "==",
+    };
+    let operands = match normalized_tokens[0].as_str() {
+        "=" | "==" | ">=" | ">" | "<=" | "<" | "!=" | "<>" => &normalized_tokens[1..],
+        _ => &normalized_tokens[..],
+    };
+    if operands.is_empty() {
+        return true;
+    }
+    for tok in operands {
+        let rank = match tok.trim_matches('"') {
+            "normal" => 0,
+            "magic" => 1,
+            "rare" => 2,
+            "unique" => 3,
+            _ => return true, // Fail closed on unknown rarity token
+        };
+        let matches = match op {
+            "=" | "==" => UNIQUE_RANK == rank,
+            ">=" => UNIQUE_RANK >= rank,
+            ">" => UNIQUE_RANK > rank,
+            "<=" => UNIQUE_RANK <= rank,
+            "<" => UNIQUE_RANK < rank,
+            "!=" | "<>" => UNIQUE_RANK != rank,
+            _ => true,
+        };
+        if matches {
+            return true;
+        }
+    }
+    false
 }
 
 /// Snapshot of DB inputs needed to execute a guild mission without holding SQLite's Mutex during HTTP LLM calls.
@@ -1317,10 +1420,10 @@ pub fn run_guild_mission_with_inputs(
         format!("Presupuesto: {:.0} Exalted.", char_profile.budget_exalted)
     };
     let restricted_note = if restricted_names.is_empty() {
-        "Sin ítems con estado SIN_DATOS en SQLite todavía.".to_string()
+        "Mercado sin actualizar aún (abre Mercado para consultar precios reales).".to_string()
     } else {
         format!(
-            "{} siguen SIN_DATOS: se protegen con Show en .filter y nunca se asumen 0.",
+            "{} siguen sin dato de precio: se protegen con Show en .filter y nunca se asumen 0.",
             restricted_names.join(", ")
         )
     };
@@ -1435,15 +1538,26 @@ pub fn run_guild_mission_with_inputs(
         }
     }
 
-    // 6. El Escriba — Compact & persist in El Consejo / SQLite (count includes this step!)
+    // 6. El Escriba — Compact & persist in El Consejo / historial local (count includes this step!)
     let total_steps = steps.len() + 1;
     let chaos_note = char_profile
         .res_chaos
         .map(|v| format!("{v}%"))
-        .unwrap_or_else(|| "SIN_DATOS".to_string());
+        .unwrap_or_else(|| "sin dato".to_string());
+    let state_label = match final_state {
+        GuildRunState::Approved => "aprobado",
+        GuildRunState::AwaitingApproval => "pendiente de aprobación",
+        GuildRunState::Escalated => "escalado",
+        GuildRunState::Cancelled => "cancelado",
+        GuildRunState::Pending => "pendiente",
+        GuildRunState::Exploring => "explorando",
+        GuildRunState::Reasoning => "razonando",
+        GuildRunState::Forging => "forjando",
+        GuildRunState::Guarding => "auditando",
+        GuildRunState::Failed => "fallido",
+    };
     let memory_note = format!(
-        "Misión '{intent}' ({clean_prompt}) -> {:?} (vetos {retries}/{MAX_GUARDIAN_RETRIES}, Caos {chaos_note}).",
-        final_state
+        "Misión '{intent}' ({clean_prompt}) -> {state_label} (vetos {retries}/{MAX_GUARDIAN_RETRIES}, Caos {chaos_note})."
     );
     steps.push(CouncilStep {
         step_index: step_idx,
@@ -1451,7 +1565,7 @@ pub fn run_guild_mission_with_inputs(
         action: "el_consejo_persist_and_compact".into(),
         privilege: "memory_log".into(),
         data_status: PriceState::Fresh,
-        summary: format!("Registró {total_steps} pasos en El Consejo y compactó memoria en SQLite WAL."),
+        summary: format!("Registró {total_steps} pasos en El Consejo y compactó memoria en historial local."),
         vetoed: false,
     });
 
@@ -1554,7 +1668,7 @@ fn forge_artifact(
 
     ForgeOutput {
         summary: format!(
-            "Filtro PoE 2 v1.0.1 preparado en staging (Show fail-safe para {} ítems sin datos) y {in_budget} de {} enlaces trade2 dentro de presupuesto.",
+            "Borrador de filtro PoE 2 v1.0.1 listo para revisar (Show fail-safe para {} ítems sin dato) y {in_budget} de {} enlaces trade2 dentro de presupuesto.",
             restricted_items.len(),
             upgrades.len()
         ),

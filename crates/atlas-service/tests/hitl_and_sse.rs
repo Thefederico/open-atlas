@@ -164,11 +164,16 @@ async fn hitl_filter_approval_gates_disk_write_and_supports_allow_deny_modify() 
     assert_eq!(std::fs::read_to_string(&filter_path).unwrap(), original_bytes);
     assert!(latest_pending_id(&service).is_some());
 
-    // Round 2 F2: operator-form Rarity == Unique, Class == "Currency", and catch-all Hide MUST be rejected
+    // Round 2 F2 + Round 4 F1: operator-form Rarity == Unique, Class == "Currency",
+    // catch-all Hide, styled catch-all Hide, and Rarity ranges matching Unique MUST be rejected.
     for (label, bad_filter) in [
         ("Rarity == Unique", "Hide\n  Rarity == Unique\nShow\n  Class \"Currency\"\n  SetFontSize 36\n"),
         ("Class == Currency", "Hide\n  Class == \"Currency\"\nShow\n  WaystoneTier >= 10\n  SetFontSize 36\n"),
         ("catch-all Hide", "Hide\nShow\n  Class \"Currency\"\n  SetFontSize 36\n"),
+        ("styled catch-all Hide", "Hide\n  SetFontSize 20\nShow\n  Class \"Currency\"\n  SetFontSize 36\n"),
+        ("Rarity >= Rare", "Hide\n  Rarity >= Rare\n  SetFontSize 20\nShow\n  Class \"Currency\"\n  SetFontSize 36\n"),
+        ("Rarity > Magic", "Hide\n  Rarity > Magic\nShow\n  Class \"Currency\"\n  SetFontSize 36\n"),
+        ("Rarity != Normal", "Hide\n  Rarity != Normal\nShow\n  Class \"Currency\"\n  SetFontSize 36\n"),
     ] {
         let svc_f2 = Arc::clone(&service);
         let appr_f2 = appr_id2.clone();
@@ -178,9 +183,29 @@ async fn hitl_filter_approval_gates_disk_write_and_supports_allow_deny_modify() 
         })
         .await
         .unwrap();
-        assert!(res_f2.is_err(), "Round 2 F2: Modify must reject {label}");
+        assert!(res_f2.is_err(), "F1/F2: Modify must reject {label}");
         assert_eq!(std::fs::read_to_string(&filter_path).unwrap(), original_bytes);
     }
+
+    // Safe `Hide Rarity <= Magic` must NOT be falsely vetoed by guardian_audit
+    let safe_hide = atlas_core::platform::stage_filter_proposal(
+        &filter_path,
+        &tmp.path().join("safe_stage"),
+        "Hide\n  Rarity <= Magic\n  SetFontSize 20\nShow\n  Class \"Currency\"\n  SetFontSize 36\n",
+    )
+    .unwrap();
+    let safe_forge = atlas_guild::legacy::ForgeOutput {
+        summary: "ok".to_string(),
+        filter_diff: Some(safe_hide),
+        upgrades: vec![],
+        data_status: atlas_core::models::PriceState::Fresh,
+        claims_null_as_zero: false,
+    };
+    assert!(
+        atlas_guild::legacy::guardian_audit(&safe_forge, &[], atlas_guild::MAX_GUARDIAN_RETRIES, 0)
+            .is_ok(),
+        "Safe Hide Rarity <= Magic must pass guardian_audit"
+    );
 
     // Invalid PoE 1 MapTier must also be rejected
     let svc_bad = Arc::clone(&service);

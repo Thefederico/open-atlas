@@ -10,6 +10,17 @@ const sendBtn = document.getElementById("sendBtn");
 
 let focusItemName = "";
 
+const STATE_LABELS = {
+  NULL: "sin dato",
+  FRESH: "al día",
+  STALE: "desactualizado",
+  LOW_LIQUIDITY: "baja liquidez",
+};
+
+function labelPriceState(state) {
+  return STATE_LABELS[state] || String(state || "sin dato");
+}
+
 async function hydrate() {
   try {
     const snap = await atlasBridge.getSnapshot();
@@ -19,7 +30,7 @@ async function hydrate() {
     if (item) {
       focusItemName = item.name;
       titleEl.textContent = item.name;
-      badgeEl.textContent = item.price.state;
+      badgeEl.textContent = labelPriceState(item.price.state);
       const ex = item.price.exalted != null ? item.price.exalted.toFixed(1) : "—";
       const ch = item.price.chaos != null ? item.price.chaos.toFixed(1) : "—";
       const dv = item.price.divine != null ? item.price.divine.toFixed(2) : "—";
@@ -32,9 +43,9 @@ async function hydrate() {
     } else {
       focusItemName = "";
       titleEl.textContent = "Sin datos";
-      badgeEl.textContent = "NULL";
+      badgeEl.textContent = "sin dato";
       priceEl.textContent = "EX: —   CH: —   DIV: —";
-      noteEl.textContent = "SQLite vacío — actualiza el mercado para ver precios reales";
+      noteEl.textContent = "Sin precios cargados — actualiza el mercado para ver precios reales";
       sendBtn.disabled = true;
     }
     if (snap.platform) {

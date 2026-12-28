@@ -715,6 +715,9 @@ impl StrandsRuntime {
         }
         if let Some(prefix) = note_prefix {
             res.memory_note = format!("{prefix} {}", res.memory_note);
+            if prefix.contains("no responde") || prefix.contains("no respondió") {
+                res.answer_summary = format!("{prefix} {}", res.answer_summary);
+            }
             if let Some(est) = res.steps.iter_mut().find(|s| s.role == GuildRole::Estratega) {
                 est.summary = format!("{prefix} {}", est.summary);
             }
@@ -842,6 +845,12 @@ impl StrandsRuntime {
         };
         let mut res = res;
         res.state = final_state;
+        if final_state == GuildRunState::AwaitingApproval {
+            res.memory_note = res
+                .memory_note
+                .replace("-> Approved", "-> pendiente de aprobación")
+                .replace("-> aprobado", "-> pendiente de aprobación");
+        }
 
         Ok(GuildRuntimeOutcome {
             result: res,

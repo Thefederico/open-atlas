@@ -87,9 +87,12 @@ function syncMagoVisibility() {
   const hasMission = Boolean(
     activeStreamSessionId || missionHasStarted || snapshot?.last_mission || cardEntries.length > 0
   );
-  const hasDiff = Boolean(
-    (snapshot?.filter_preview?.diff_lines || []).length > 0 ||
-      (snapshot?.last_mission?.filter_diff?.diff_lines || []).length > 0
+  const fp = snapshot?.filter_preview;
+  const hasActiveDiff = Boolean(
+    fp &&
+      fp.stage_state !== "UNSTAGED" &&
+      Array.isArray(fp.diff_lines) &&
+      fp.diff_lines.length > 0
   );
   const starter = document.getElementById("starterPrompts");
   const controlsRow = document.getElementById("magoControlsRow");
@@ -98,7 +101,11 @@ function syncMagoVisibility() {
   const traceDetails = document.getElementById("councilTraceDetails");
   if (starter) starter.hidden = hasMission;
   if (controlsRow) controlsRow.hidden = !hasMission;
-  if (btnFiltro) btnFiltro.hidden = !hasDiff;
+  if (btnFiltro) {
+    btnFiltro.hidden = !hasActiveDiff;
+    btnFiltro.classList.toggle("btn-primary", fp?.stage_state === "STAGED_VALID");
+    btnFiltro.classList.toggle("btn-quiet", fp?.stage_state !== "STAGED_VALID");
+  }
   if (primaryUl) primaryUl.hidden = primaryUl.children.length === 0;
   if (traceDetails) {
     const traceCount = document.getElementById("toolSteps")?.children.length || 0;
@@ -135,7 +142,11 @@ function buildHumanReplyText(m) {
     .replace(/\bSIN_DATOS\b/g, "sin dato")
     .replace(/\(NULL\)/g, "(sin dato)")
     .replace(/\bNULL\b/g, "sin dato");
-  return `${offlineNotice}${mainBody} ${diffNote}${upgradeNote ? ` ${upgradeNote}` : ""}`.trim();
+  const lead =
+    offlineNotice && mainBody.toLowerCase().startsWith(offlineNotice.trim().toLowerCase())
+      ? ""
+      : offlineNotice;
+  return `${lead}${mainBody} ${diffNote}${upgradeNote ? ` ${upgradeNote}` : ""}`.trim();
 }
 
 function setRightPaneTab(tab) {
@@ -826,14 +837,9 @@ function renderSnapshot(data) {
     banner.style.display = setupDone ? "none" : "flex";
   }
   const btnBanner = document.getElementById("btnBannerOpenSetup");
-  const btnFiltro = document.getElementById("btnGoFiltro");
   if (btnBanner) {
     btnBanner.classList.toggle("btn-primary", !setupDone);
     btnBanner.classList.toggle("btn-quiet", setupDone);
-  }
-  if (btnFiltro) {
-    btnFiltro.classList.toggle("btn-primary", setupDone);
-    btnFiltro.classList.toggle("btn-quiet", !setupDone);
   }
 
   renderModelSelector(data);
@@ -1371,7 +1377,7 @@ function renderSetupReview() {
   const ch = checked.ok ? checked.draft : null;
   const fmt = (v, suffix = "") =>
     v == null || v === ""
-      ? `<strong class="is-null">NULL</strong>`
+      ? `<strong class="is-null">Sin configurar</strong>`
       : `<strong>${escapeHtml(String(v) + suffix)}</strong>`;
 
   const charBlock = ch
@@ -1599,7 +1605,7 @@ function renderDoll(c) {
     renderDollDefenses(null);
     document.getElementById("dollDetail").innerHTML = `
       <div class="empty-doll-cta">
-        <div>Aún no hay personaje cargado en SQLite.</div>
+        <div>Aún no hay personaje configurado.</div>
         <button type="button" class="btn btn-quiet" id="btnDollOpenSetup" style="margin-top:8px;">Configurar personaje</button>
       </div>
     `;
@@ -1852,12 +1858,12 @@ function renderOverlayItems(items) {
     document.getElementById("itemPicks").innerHTML = "";
     document.getElementById("ovIcon").innerHTML = "";
     document.getElementById("ovName").textContent = "Sin ítems todavía";
-    document.getElementById("ovType").textContent = "NULL";
+    document.getElementById("ovType").textContent = "sin dato";
     const priceEl = document.getElementById("ovPrice");
     priceEl.textContent = "sin datos";
     priceEl.classList.add("is-null");
     document.getElementById("ovMeta").textContent =
-      "SQLite está vacío. Pulsa Actualizar mercado en la vista Mercado.";
+      "Aún no hay precios cargados. Pulsa Actualizar mercado en la vista Mercado.";
     if (askBtn) {
       askBtn.disabled = true;
       askBtn.classList.remove("btn-primary");
@@ -1894,7 +1900,7 @@ function renderOverlayItems(items) {
   const isNull = sel.price.state === "NULL" || sel.price.exalted == null;
   document.getElementById("ovIcon").innerHTML = pixelIcon(itemIconKey(sel), 18);
   document.getElementById("ovName").textContent = sel.name;
-  document.getElementById("ovType").textContent = `${sel.category} (${sel.price.state})`;
+  document.getElementById("ovType").textContent = `${sel.category} (${humanizeState(sel.price.state)})`;
   const priceEl = document.getElementById("ovPrice");
   priceEl.textContent = isNull ? "sin datos" : `${sel.price.exalted.toFixed(1)} exalted`;
   priceEl.classList.toggle("is-null", isNull);
@@ -1912,15 +1918,15 @@ function renderMarket(data) {
       return src.includes("(live)") || src.includes("en vivo");
     });
     demoTag.textContent = !items.length
-      ? "Sin datos · SQLite vacío"
+      ? "Sin datos · historial vacío"
       : hasLive
-      ? "En vivo · SQLite"
-      : "Datos locales · SQLite";
+      ? "En vivo · historial local"
+      : "Datos locales · historial local";
   }
 
   const mBody = document.getElementById("marketBody");
   if (!data.market_items || !data.market_items.length) {
-    mBody.innerHTML = `<tr><td colspan="6" style="color:var(--ink-mute);">Sin ítems en SQLite todavía. Pulsa "Actualizar mercado" para consultar precios reales.</td></tr>`;
+    mBody.innerHTML = `<tr><td colspan="6" style="color:var(--ink-mute);">Sin ítems todavía. Pulsa "Actualizar mercado" para consultar precios reales.</td></tr>`;
   } else {
     mBody.innerHTML = data.market_items
       .map((it) => {
@@ -1957,7 +1963,7 @@ function renderMarket(data) {
   if (tabsHost) {
     const items = data.market_items || [];
     if (!items.length) {
-      tabsHost.innerHTML = `<span class="league-tag" style="margin-right:8px;">Sin ítems en SQLite</span>`;
+      tabsHost.innerHTML = `<span class="league-tag" style="margin-right:8px;">Sin ítems aún</span>`;
     } else {
       if (!items.some((it) => it.id === currentTmItem)) currentTmItem = items[0].id;
       tabsHost.innerHTML = items
@@ -2148,6 +2154,18 @@ function handleSessionEnvelope(env, opts = {}) {
         setThinking(false);
         setStreamingControls(false);
         document.getElementById("cursorStatus").textContent = "pendiente de aprobación (Enter aprobar · Esc denegar)";
+        atlasBridge
+          .getSnapshot()
+          .then((fresh) => {
+            if (!fresh) return;
+            snapshot = fresh;
+            if (fresh.last_mission) {
+              const r = document.getElementById("replyText");
+              if (r) r.textContent = buildHumanReplyText(fresh.last_mission);
+            }
+            syncMagoVisibility();
+          })
+          .catch(() => {});
       }
       break;
     case "approval_decided": {
@@ -2890,11 +2908,11 @@ function wireControls() {
         const count = (updated.market_items || []).length;
         const unitLabel = count === 1 ? "ítem" : "ítems";
         if (count > 0 && eco?.freshness === "FRESH") {
-          setStatusNote(noteEl, `Actualizado (${count} ${unitLabel} en SQLite · ${eco.latency_ms ?? "—"}ms).`, false);
+          setStatusNote(noteEl, `Actualizado (${count} ${unitLabel} · ${eco.latency_ms ?? "—"}ms).`, false);
         } else if (eco?.last_error) {
           setStatusNote(noteEl, humanizeError(eco.last_error, "market"), true);
         } else {
-          setStatusNote(noteEl, `Completado (${count} ${unitLabel} en SQLite).`, false);
+          setStatusNote(noteEl, `Completado (${count} ${unitLabel}).`, false);
         }
       }
       ["iframeOverlayCard", "iframeOverlayHud"].forEach((id) => {
