@@ -1072,32 +1072,60 @@ pub fn guardian_audit(
                 diff.syntax_errors.join("; ")
             ));
         }
-        // Strip `# ...` comments first, then inspect every real `Hide` block against restricted items
-        // AND reject hiding Unique/Currency unconditionally.
-        let code_only: String = diff
-            .staged_content
-            .lines()
-            .map(|l| l.split('#').next().unwrap_or(""))
-            .collect::<Vec<_>>()
-            .join("\n");
-        for raw_block in code_only.split("Hide").skip(1) {
-            let block = raw_block.split("Show").next().unwrap_or(raw_block);
-            let block_lower = block.to_lowercase();
-            if block_lower.contains("sin_datos") || block_lower.contains("null") {
-                return Err("VETO (Fail-Safe .filter): Prohibido usar Hide en bloques SIN_DATOS / NULL.".to_string());
+        // Strip `# ...` comments first, then inspect every real `Hide` block line-by-line (case-insensitive)
+        // to reject catch-all `Hide`, restricted/`SIN_DATOS`/`NULL` items, Unique, and Currency regardless of operator.
+        let mut in_hide = false;
+        let mut hide_has_condition = false;
+        let check_hide_block_end = |in_h: bool, has_cond: bool| -> Result<(), String> {
+            if in_h && !has_cond {
+                return Err(
+                    "VETO (Fail-Safe .filter): Bloque Hide sin condiciones (catch-all) prohibido porque oculta ítems Unique, Currency y SIN_DATOS."
+                        .to_string(),
+                );
             }
-            for item in restricted_item_names {
-                let short = item.split('(').next().unwrap_or(item).trim().to_lowercase();
-                if !short.is_empty() && block_lower.contains(&short) {
-                    return Err(format!(
-                        "VETO (Fail-Safe .filter): Hide intenta ocultar ítem sin datos confiables ({item})."
-                    ));
+            Ok(())
+        };
+        for raw_line in diff.staged_content.lines() {
+            let clean = raw_line.split('#').next().unwrap_or("").trim();
+            if clean.is_empty() {
+                continue;
+            }
+            let lower = clean.to_lowercase();
+            let first_tok = lower.split_whitespace().next().unwrap_or("");
+            if first_tok == "hide" {
+                check_hide_block_end(in_hide, hide_has_condition)?;
+                in_hide = true;
+                hide_has_condition = false;
+                continue;
+            }
+            if first_tok == "show" || first_tok == "continue" {
+                check_hide_block_end(in_hide, hide_has_condition)?;
+                in_hide = false;
+                hide_has_condition = false;
+                continue;
+            }
+            if in_hide {
+                hide_has_condition = true;
+                if lower.contains("sin_datos") || lower.contains("null") {
+                    return Err("VETO (Fail-Safe .filter): Prohibido usar Hide en bloques SIN_DATOS / NULL.".to_string());
+                }
+                for item in restricted_item_names {
+                    let short = item.split('(').next().unwrap_or(item).trim().to_lowercase();
+                    if !short.is_empty() && lower.contains(&short) {
+                        return Err(format!(
+                            "VETO (Fail-Safe .filter): Hide intenta ocultar ítem sin datos confiables ({item})."
+                        ));
+                    }
+                }
+                if first_tok == "rarity" && lower.contains("unique") {
+                    return Err("VETO (Fail-Safe .filter): Prohibido ocultar ítems Unique en bloque Hide.".to_string());
+                }
+                if first_tok == "class" && lower.contains("currency") {
+                    return Err("VETO (Fail-Safe .filter): Prohibido ocultar ítems Currency en bloque Hide.".to_string());
                 }
             }
-            if block_lower.contains("rarity unique") || block_lower.contains("class \"currency\"") {
-                return Err("VETO (Fail-Safe .filter): Prohibido ocultar ítems Unique o Currency en bloque Hide.".to_string());
-            }
         }
+        check_hide_block_end(in_hide, hide_has_condition)?;
     }
     Ok(())
 }

@@ -755,10 +755,42 @@ impl AtlasService {
                                 diff_meta: diff_meta.clone(),
                                 requested_at_utc: Utc::now().to_rfc3339(),
                             };
-                            svc.pending_approvals
-                                .lock()
-                                .expect("approval lock")
-                                .insert(approval_id.clone(), (pending, diff));
+                            let superseded: Vec<(String, String)> = {
+                                let mut map = svc.pending_approvals.lock().expect("approval lock");
+                                let old: Vec<(String, String)> = map
+                                    .drain()
+                                    .map(|(old_id, (p, _))| (old_id, p.session_id))
+                                    .collect();
+                                map.insert(approval_id.clone(), (pending, diff));
+                                old
+                            };
+                            for (old_id, old_sid) in superseded {
+                                let note = "Supersedido por una propuesta de filtro más reciente.".to_string();
+                                Self::persist_and_broadcast_async(
+                                    &svc.storage,
+                                    &svc.event_tx,
+                                    &old_sid,
+                                    AtlasSessionEvent::ApprovalDecided {
+                                        approval_id: old_id,
+                                        decision: ApprovalDecision::Deny,
+                                        modified_content: None,
+                                        note: note.clone(),
+                                    },
+                                )
+                                .await;
+                                Self::persist_and_broadcast_async(
+                                    &svc.storage,
+                                    &svc.event_tx,
+                                    &old_sid,
+                                    AtlasSessionEvent::MissionCompleted {
+                                        state: GuildRunState::Cancelled,
+                                        answer_summary: note,
+                                        retries: 0,
+                                        cancelled: true,
+                                    },
+                                )
+                                .await;
+                            }
                             Self::persist_and_broadcast_async(
                                 &svc.storage,
                                 &svc.event_tx,
@@ -907,10 +939,40 @@ impl AtlasService {
                     diff_meta: diff_meta.clone(),
                     requested_at_utc: Utc::now().to_rfc3339(),
                 };
-                self.pending_approvals
-                    .lock()
-                    .expect("approval lock")
-                    .insert(approval_id.clone(), (pending, diff));
+                let superseded: Vec<(String, String)> = {
+                    let mut map = self.pending_approvals.lock().expect("approval lock");
+                    let old: Vec<(String, String)> = map
+                        .drain()
+                        .map(|(old_id, (p, _))| (old_id, p.session_id))
+                        .collect();
+                    map.insert(approval_id.clone(), (pending, diff));
+                    old
+                };
+                for (old_id, old_sid) in superseded {
+                    let note = "Supersedido por una propuesta de filtro más reciente.".to_string();
+                    Self::persist_and_broadcast(
+                        &self.storage,
+                        &self.event_tx,
+                        &old_sid,
+                        AtlasSessionEvent::ApprovalDecided {
+                            approval_id: old_id,
+                            decision: ApprovalDecision::Deny,
+                            modified_content: None,
+                            note: note.clone(),
+                        },
+                    );
+                    Self::persist_and_broadcast(
+                        &self.storage,
+                        &self.event_tx,
+                        &old_sid,
+                        AtlasSessionEvent::MissionCompleted {
+                            state: GuildRunState::Cancelled,
+                            answer_summary: note,
+                            retries: 0,
+                            cancelled: true,
+                        },
+                    );
+                }
                 Self::persist_and_broadcast(
                     &self.storage,
                     &self.event_tx,

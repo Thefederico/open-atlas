@@ -754,12 +754,13 @@ impl StrandsRuntime {
             .await;
         }
 
-        // Stream final answer summary in small readable chunks
-        for chunk in res.answer_summary.as_bytes().chunks(48) {
+        // Stream final answer summary in UTF-8 character-safe chunks (never slice mid-codepoint).
+        let chars: Vec<char> = res.answer_summary.chars().collect();
+        for chunk in chars.chunks(36) {
             if cancel.is_cancelled() {
                 break;
             }
-            let text = String::from_utf8_lossy(chunk).to_string();
+            let text: String = chunk.iter().collect();
             Self::emit(event_tx, AtlasSessionEvent::TokenDelta { text }).await;
         }
 

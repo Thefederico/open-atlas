@@ -164,6 +164,24 @@ async fn hitl_filter_approval_gates_disk_write_and_supports_allow_deny_modify() 
     assert_eq!(std::fs::read_to_string(&filter_path).unwrap(), original_bytes);
     assert!(latest_pending_id(&service).is_some());
 
+    // Round 2 F2: operator-form Rarity == Unique, Class == "Currency", and catch-all Hide MUST be rejected
+    for (label, bad_filter) in [
+        ("Rarity == Unique", "Hide\n  Rarity == Unique\nShow\n  Class \"Currency\"\n  SetFontSize 36\n"),
+        ("Class == Currency", "Hide\n  Class == \"Currency\"\nShow\n  WaystoneTier >= 10\n  SetFontSize 36\n"),
+        ("catch-all Hide", "Hide\nShow\n  Class \"Currency\"\n  SetFontSize 36\n"),
+    ] {
+        let svc_f2 = Arc::clone(&service);
+        let appr_f2 = appr_id2.clone();
+        let bad_s = bad_filter.to_string();
+        let res_f2 = tokio::task::spawn_blocking(move || {
+            svc_f2.decide_approval(&appr_f2, ApprovalDecision::Modify, Some(bad_s))
+        })
+        .await
+        .unwrap();
+        assert!(res_f2.is_err(), "Round 2 F2: Modify must reject {label}");
+        assert_eq!(std::fs::read_to_string(&filter_path).unwrap(), original_bytes);
+    }
+
     // Invalid PoE 1 MapTier must also be rejected
     let svc_bad = Arc::clone(&service);
     let appr_bad = appr_id2.clone();

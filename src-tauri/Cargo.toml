@@ -22,6 +22,7 @@ atlas-storage.workspace = true
 atlas-guild.workspace = true
 atlas-service.workspace = true
 tauri.workspace = true
+tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true

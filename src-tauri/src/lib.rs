@@ -469,8 +469,14 @@ pub fn run() {
             let handle = app.handle().clone();
             let mut rx = service_for_events.subscribe_events();
             tauri::async_runtime::spawn(async move {
-                while let Ok(env) = rx.recv().await {
-                    let _ = handle.emit("atlas:session-event", &env);
+                loop {
+                    match rx.recv().await {
+                        Ok(env) => {
+                            let _ = handle.emit("atlas:session-event", &env);
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                    }
                 }
             });
 

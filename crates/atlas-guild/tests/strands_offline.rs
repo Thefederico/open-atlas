@@ -300,3 +300,76 @@ fn provider_builders_support_openai_compatible_and_anthropic_with_vault_and_thin
     assert_eq!(cleaned, "Respuesta limpia.");
     assert_eq!(PriceState::Null, PriceState::Null);
 }
+
+#[tokio::test]
+async fn mock_model_specialist_router_blocks_cycle_and_third_hop() {
+    let tmp = tempfile::tempdir().unwrap();
+    let vault: Arc<dyn SecretVault> = Arc::new(InMemoryVault::new());
+    let model = MockModel::from_turns([
+        // Hop 1: TriageMago -> early_game (allowed)
+        MockTurn::content([ContentBlock::ToolUse(ToolUseBlock::new(
+            "early_game",
+            "sp-1",
+            serde_json::json!({ "input": "Revisa acto 1" }),
+        ))]),
+        // Specialist early_game response
+        MockTurn::text("Early game revisado sin problemas."),
+        // Cycle attempt: early_game -> early_game (blocked by BeforeToolCallEvent)
+        MockTurn::content([ContentBlock::ToolUse(ToolUseBlock::new(
+            "early_game",
+            "sp-2",
+            serde_json::json!({ "input": "Revisa de nuevo" }),
+        ))]),
+        // Hop 2: early_game -> mid_game (allowed)
+        MockTurn::content([ContentBlock::ToolUse(ToolUseBlock::new(
+            "mid_game",
+            "sp-3",
+            serde_json::json!({ "input": "Revisa acto 4" }),
+        ))]),
+        // Specialist mid_game response
+        MockTurn::text("Mid game revisado."),
+        // Hop 3: mid_game -> endgame (blocked by max_handoffs=2)
+        MockTurn::content([ContentBlock::ToolUse(ToolUseBlock::new(
+            "endgame",
+            "sp-4",
+            serde_json::json!({ "input": "Revisa waystones" }),
+        ))]),
+        MockTurn::text("Resumen final acotado a 2 saltos."),
+    ]);
+    let runtime = StrandsRuntime::with_test_model(vault, model);
+    let req = GuildMissionRequest {
+        session_id: "test-router-e2e".to_string(),
+        prompt: "Revisa progresion completa".to_string(),
+        simulate_flaw_first: false,
+        active_provider: None,
+        character: sample_char(),
+        market: sample_market(),
+        events: vec![],
+        filter_target: tmp.path().join("OpenAtlas.filter"),
+        staging_dir: tmp.path().join("staging"),
+    };
+    let (tx, mut rx) = mpsc::channel(64);
+    let out = runtime
+        .run_mission_stream(req, MissionCancelToken::new(), tx)
+        .await
+        .expect("stream ok");
+
+    let mut delegated = Vec::new();
+    let mut blocked = Vec::new();
+    while let Ok(e) = rx.try_recv() {
+        match e {
+            AtlasSessionEvent::SpecialistDelegated { to, hop, .. } => {
+                delegated.push((to, hop));
+            }
+            AtlasSessionEvent::StepRecorded { step, .. }
+                if step.action == "tool_blocked" && step.vetoed =>
+            {
+                blocked.push(step.summary);
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(delegated.len(), 2, "expected exactly 2 allowed hops, got {delegated:?}");
+    assert_eq!(blocked.len(), 2, "expected cycle + 3rd hop blocked, got {blocked:?}");
+    assert!(out.result.answer_summary.contains("Resumen final acotado"));
+}

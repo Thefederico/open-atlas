@@ -27,7 +27,9 @@ export function renderApprovalCard(entry, density = "standard") {
   const body =
     density === "compact"
       ? `<span class="oa-card-summary">${esc(stats)}</span>`
-      : `<span class="oa-card-summary">${esc(summary)}</span><span class="oa-card-meta">${esc(stats)} · Enter aprobar · Esc denegar</span>`;
+      : resolved
+        ? `<span class="oa-card-summary">${esc(summary)}</span><span class="oa-card-meta">${esc(stats)}</span>`
+        : `<span class="oa-card-summary">${esc(summary)}</span><span class="oa-card-meta">${esc(stats)} · Enter aprobar · Esc denegar</span>`;
 
   el.innerHTML = `<span class="role">hitl</span><div class="oa-card-body">${body}</div><span class="status">${esc(badge)}</span>`;
   return el;

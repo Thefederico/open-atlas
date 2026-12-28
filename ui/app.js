@@ -1945,16 +1945,19 @@ function handleSessionEnvelope(env, opts = {}) {
         document.getElementById("cursorStatus").textContent = "AWAITING_APPROVAL (Enter aprobar · Esc denegar)";
       }
       break;
-    case "approval_decided":
+    case "approval_decided": {
+      const existing = cardEntries.find((c) => c.key === `approval-${ev.approval_id}`)?.entry;
       upsertCardEntry(`approval-${ev.approval_id}`, "approval_gate", {
         decision: ev.decision,
         summary: ev.note,
+        diff_meta: existing?.diff_meta || ev.diff_meta || null,
       });
       if (!isReplay) {
         renderHitlBar(null);
         setStreamingControls(false);
       }
       break;
+    }
     case "mission_completed":
       if (ev.answer_summary) {
         pendingStreamText = ev.answer_summary;
@@ -2943,19 +2946,28 @@ function wireControls() {
     submitHitl("modify", hitlEditor ? hitlEditor.value : "")
   );
 
-  // Keyboard shortcuts: Enter approves pending HITL (outside inputs/textarea), Esc cancels stream or denies HITL
+  // Keyboard shortcuts: Enter approves pending HITL (outside inputs/interactive controls), Esc denies HITL before cancelling stream
   document.addEventListener("keydown", (e) => {
     const tag = (e.target?.tagName || "").toLowerCase();
-    const editing = tag === "input" || tag === "textarea" || tag === "select";
+    const isInteractive =
+      tag === "input" ||
+      tag === "textarea" ||
+      tag === "select" ||
+      tag === "button" ||
+      tag === "a" ||
+      tag === "summary" ||
+      e.target?.getAttribute?.("role") === "button" ||
+      e.target?.isContentEditable;
+    const isTextInput = tag === "input" || tag === "textarea" || tag === "select" || e.target?.isContentEditable;
     if (e.key === "Escape") {
-      if (activeStreamSessionId) {
-        e.preventDefault();
-        atlasBridge.cancelMission(activeStreamSessionId).catch(() => {});
-      } else if (pendingApproval && !editing) {
+      if (pendingApproval && !isTextInput) {
         e.preventDefault();
         submitHitl("deny");
+      } else if (activeStreamSessionId) {
+        e.preventDefault();
+        atlasBridge.cancelMission(activeStreamSessionId).catch(() => {});
       }
-    } else if (e.key === "Enter" && pendingApproval && !editing) {
+    } else if (e.key === "Enter" && pendingApproval && !isInteractive) {
       e.preventDefault();
       submitHitl("allow");
     }
