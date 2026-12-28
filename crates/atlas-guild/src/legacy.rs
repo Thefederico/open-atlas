@@ -1482,7 +1482,7 @@ pub fn run_guild_mission_with_inputs(
             privilege: "staging_write_only".into(),
             data_status: candidate.data_status,
             summary: if is_planted_flaw {
-                format!("Intento {}: borrador defectuoso en staging.", attempt + 1)
+                format!("Intento {}: borrador defectuoso.", attempt + 1)
             } else {
                 candidate.summary.clone()
             },
@@ -1498,7 +1498,7 @@ pub fn run_guild_mission_with_inputs(
                     action: "veto_gate_audit".into(),
                     privilege: "qa_veto".into(),
                     data_status: candidate.data_status,
-                    summary: "Aprobado: NULL != 0 intacto, sintaxis PoE 2 válida, cero trampas PoE 1/ToS, staging listo para aprobación humana.".into(),
+                    summary: "Aprobado: NULL != 0 intacto, sintaxis PoE 2 válida, cero trampas PoE 1/ToS, borrador listo para aprobación humana.".into(),
                     vetoed: false,
                 });
                 step_idx += 1;
@@ -1699,7 +1699,7 @@ pub fn build_poe2_filter_text(focus_hint: &str, restricted_items: &[String]) -> 
         ""
     };
     let protected_section = if restricted_items.is_empty() {
-        "# Regla de Oro SIN_DATOS (NULL != 0): sin ítems restringidos cargados todavía en SQLite.\n".to_string()
+        "# Regla de Oro SIN_DATOS (NULL != 0): sin ítems restringidos cargados todavía en el historial local.\n".to_string()
     } else {
         let protected_bases = restricted_items
             .iter()

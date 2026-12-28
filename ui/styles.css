@@ -2076,7 +2076,8 @@ body.is-setup .workspace-dock {
 }
 
 .setup-review-row.is-nowrap strong {
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .setup-review-row .is-null {

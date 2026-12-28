@@ -155,6 +155,21 @@ pub fn validate_poe2_filter(content: &str) -> (Vec<String>, Vec<String>, u32) {
                     errors.push(format!("Line {line_no}: `Rarity` requires Normal/Magic/Rare/Unique, got `{last}`."));
                 }
             }
+            "Class" | "BaseType" => {
+                let op_tok = parts[1];
+                let has_bad_op = matches!(op_tok, "!=" | "<>" | "<=" | ">=" | "<" | ">")
+                    || op_tok.starts_with("!=")
+                    || op_tok.starts_with("<>")
+                    || op_tok.starts_with("<=")
+                    || op_tok.starts_with(">=")
+                    || op_tok.starts_with('<')
+                    || op_tok.starts_with('>');
+                if has_bad_op {
+                    errors.push(format!(
+                        "Line {line_no}: `{keyword}` only supports exact `==` or substring matching in PoE 2, not `{op_tok}`."
+                    ));
+                }
+            }
             _ => {}
         }
 

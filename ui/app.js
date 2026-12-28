@@ -1388,8 +1388,8 @@ function renderSetupReview() {
         <div class="setup-review-row"><span>Clase / Ascendencia</span><strong>${escapeHtml([ch.class_name, ch.ascendancy].filter(Boolean).join(" · ") || "—")}</strong></div>
         <div class="setup-review-row"><span>Nivel</span>${fmt(ch.level)}</div>
         <div class="setup-review-row"><span>Presupuesto</span><strong>${ch.budget_exalted} Ex · ${ch.budget_divine} Div</strong></div>
-        <div class="setup-review-row is-nowrap"><span>Res. F/C/L/Caos</span><strong>${[ch.res_fire, ch.res_cold, ch.res_lightning, ch.res_chaos].map((v) => (v == null ? `<span class="is-null">Sin dato</span>` : `${v}%`)).join(" / ")}</strong></div>
-        <div class="setup-review-row is-nowrap"><span>Vida / ES / Spirit</span><strong>${[ch.life, ch.energy_shield, ch.spirit_max].map((v) => (v == null ? `<span class="is-null">Sin dato</span>` : v)).join(" / ")}</strong></div>
+        <div class="setup-review-row is-stack"><span>Res. F/C/L/Caos</span><strong>${[ch.res_fire, ch.res_cold, ch.res_lightning, ch.res_chaos].map((v) => (v == null ? `<span class="is-null">Sin dato</span>` : `${v}%`)).join(" / ")}</strong></div>
+        <div class="setup-review-row is-stack"><span>Vida / ES / Spirit</span><strong>${[ch.life, ch.energy_shield, ch.spirit_max].map((v) => (v == null ? `<span class="is-null">Sin dato</span>` : v)).join(" / ")}</strong></div>
       </div>`
     : `
       <div class="setup-review-block">
@@ -2985,7 +2985,7 @@ function wireControls() {
       const updated = await atlasBridge.importClipboard(importRaw?.value || "");
       renderSnapshot(updated);
       if (importNote) {
-        importNote.textContent = `Portapapeles aplicado (origen: ${updated.character.source_origin}). Campos no observados se conservan NULL.`;
+        importNote.textContent = `Portapapeles aplicado (origen: ${updated.character.source_origin}). Campos no observados quedan sin dato.`;
       }
     } catch (err) {
       if (importNote) importNote.textContent = err.message;

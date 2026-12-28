@@ -1240,7 +1240,7 @@ impl AtlasService {
         } else if pending_approval {
             "Hay una aprobación HITL pendiente para aplicar un .filter.".to_string()
         } else if unapplied_filter_diff {
-            "Hay cambios de .filter validados en staging sin aplicar.".to_string()
+            "Hay cambios de .filter validados en borrador sin aplicar.".to_string()
         } else {
             "Todo guardado; seguro cerrar.".to_string()
         };
@@ -1352,7 +1352,7 @@ impl AtlasService {
                     profile.budget_exalted
                 );
                 let herrero_text = format!(
-                    "Filtro PoE 2 v1.0.1 preparado en staging (Show fail-safe para {restricted_count} ítems sin datos) y {in_budget} de {} enlaces trade2 dentro de presupuesto.",
+                    "Borrador de filtro PoE 2 v1.0.1 listo para revisar (Show fail-safe para {restricted_count} ítems sin dato) y {in_budget} de {} enlaces trade2 dentro de presupuesto.",
                     m.upgrades.len()
                 );
                 for st in m.steps.iter_mut() {

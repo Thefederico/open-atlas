@@ -312,3 +312,13 @@ ts	id	event	commit	hash	note	result
 2026-12-28T11:49:36Z	filter-atomic-bak	sync	45002eb	f79ff95412ed15db	Added F1 negative tests (styled Hide, Rarity >= Rare, > Magic, != Normal) and safe Hide Rarity <= Magic check; only HITL summary copy wording changed in atlas-service; atomic .bak rename intact	holds
 2026-12-28T11:49:36Z	ai-provider-key-mask-and-fallback	sync	45002eb	86ade9112bb3235f	Only Spanish HITL summary copy wording changed in atlas-service; key masking and blank-key preservation untouched and passing	holds
 2026-12-28T11:49:36Z	zero-dummy-setup-null	sync	45002eb	86ade9112bb3235f	Only Spanish HITL summary copy wording changed in atlas-service; empty DB and NULL preservation untouched and passing	holds
+2026-12-28T12:08:54Z	guild-max-retries	run	88bd5b1	6a7e1049b7c533a4	exit 0, 7.4 s	holds
+2026-12-28T12:09:01Z	filter-atomic-bak	run	88bd5b1	f660af3e44ec413b	exit 0, 2.4 s	holds
+2026-12-28T12:09:04Z	mode-b-strict-hotkey	run	88bd5b1	bc198b032fd356c6	exit 0, 0.2 s	holds
+2026-12-28T12:09:04Z	ai-provider-key-mask-and-fallback	run	88bd5b1	5c55e0fb2f2bf661	exit 0, 0.2 s	holds
+2026-12-28T12:09:04Z	zero-dummy-setup-null	run	88bd5b1	5c55e0fb2f2bf661	exit 0, 0.4 s	holds
+2026-12-28T12:09:05Z	guild-max-retries	sync	88bd5b1	6a7e1049b7c533a4	Only Spanish wording updates in legacy.rs; retry/veto logic unchanged and 42/42 tests pass	holds
+2026-12-28T12:09:05Z	filter-atomic-bak	sync	88bd5b1	f660af3e44ec413b	Added Class/BaseType unsupported comparison operator rejection in validate_poe2_filter with regression tests; atomic .bak apply intact	holds
+2026-12-28T12:09:05Z	mode-b-strict-hotkey	sync	88bd5b1	bc198b032fd356c6	Only Class/BaseType validator arm added in platform.rs; enforce_mode_b_capture_policy untouched and passing	holds
+2026-12-28T12:09:05Z	ai-provider-key-mask-and-fallback	sync	88bd5b1	5c55e0fb2f2bf661	Only Spanish borrador wording changed in atlas-service; key masking untouched and passing	holds
+2026-12-28T12:09:05Z	zero-dummy-setup-null	sync	88bd5b1	5c55e0fb2f2bf661	Only Spanish borrador wording changed in atlas-service; empty DB and NULL preservation untouched and passing	holds

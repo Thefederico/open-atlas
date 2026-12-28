@@ -174,6 +174,8 @@ async fn hitl_filter_approval_gates_disk_write_and_supports_allow_deny_modify() 
         ("Rarity >= Rare", "Hide\n  Rarity >= Rare\n  SetFontSize 20\nShow\n  Class \"Currency\"\n  SetFontSize 36\n"),
         ("Rarity > Magic", "Hide\n  Rarity > Magic\nShow\n  Class \"Currency\"\n  SetFontSize 36\n"),
         ("Rarity != Normal", "Hide\n  Rarity != Normal\nShow\n  Class \"Currency\"\n  SetFontSize 36\n"),
+        ("Class != Waystones", "Hide\n  Class != \"Waystones\"\nShow\n  Class \"Currency\"\n  SetFontSize 36\n"),
+        ("BaseType != Scroll", "Hide\n  BaseType != \"Scroll of Wisdom\"\nShow\n  Class \"Currency\"\n  SetFontSize 36\n"),
     ] {
         let svc_f2 = Arc::clone(&service);
         let appr_f2 = appr_id2.clone();
