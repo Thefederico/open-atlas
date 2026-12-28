@@ -172,4 +172,118 @@ export const atlasBridge = {
     if (isTauri()) return tauriInvoke("toggle_window", { label, visible });
     return { label, visible, preview: true };
   },
+  async startMissionStream(prompt, simulateFlawFirst = false) {
+    if (isTauri()) {
+      const session_id = await tauriInvoke("start_mission_stream_cmd", {
+        prompt,
+        simulateFlawFirst,
+      });
+      return { session_id, status: "started" };
+    }
+    return httpJson("/api/sessions", "POST", {
+      prompt,
+      simulate_flaw_first: simulateFlawFirst,
+    });
+  },
+  async cancelMission(sessionId) {
+    if (isTauri()) return tauriInvoke("cancel_mission_cmd", { sessionId });
+    return httpJson(`/api/sessions/${encodeURIComponent(sessionId)}/cancel`, "POST", {});
+  },
+  async decideApproval(approvalId, decision, modifiedContent = null) {
+    if (isTauri()) {
+      return tauriInvoke("decide_approval_cmd", {
+        approvalId,
+        decision,
+        modifiedContent,
+      });
+    }
+    return httpJson(`/api/approvals/${encodeURIComponent(approvalId)}/decide`, "POST", {
+      decision,
+      modified_content: modifiedContent,
+    });
+  },
+  async getSessionEvents(sessionId, afterSeq = 0) {
+    if (isTauri()) {
+      return tauriInvoke("get_session_events_cmd", { sessionId, afterSeq });
+    }
+    return httpJson(
+      `/api/sessions/${encodeURIComponent(sessionId)}/events?after_seq=${encodeURIComponent(afterSeq)}`
+    );
+  },
+  async getCloseGuardStatus() {
+    if (isTauri()) return tauriInvoke("get_close_guard_status_cmd");
+    return httpJson("/api/guard/close-status");
+  },
+  async confirmForceClose() {
+    if (isTauri()) return tauriInvoke("confirm_force_close_cmd");
+    return { ok: true };
+  },
+  subscribeSessionEvents(sessionId, onEvent, onError = null) {
+    if (isTauri() && window.__TAURI__?.event?.listen) {
+      let unlisten = null;
+      let closed = false;
+      window.__TAURI__.event
+        .listen("atlas:session-event", (msg) => {
+          const env = msg?.payload;
+          if (!closed && env && (!sessionId || env.session_id === sessionId)) {
+            onEvent(env);
+          }
+        })
+        .then((fn) => {
+          unlisten = fn;
+          if (closed && typeof fn === "function") fn();
+        })
+        .catch((err) => {
+          if (typeof onError === "function") onError(err);
+        });
+      return () => {
+        closed = true;
+        if (typeof unlisten === "function") unlisten();
+      };
+    }
+
+    const url = `/api/sessions/${encodeURIComponent(sessionId)}/stream`;
+    const es = new EventSource(url);
+    const EVENT_TYPES = [
+      "mission_started",
+      "step_recorded",
+      "specialist_delegated",
+      "token_delta",
+      "guardian_veto",
+      "approval_requested",
+      "approval_decided",
+      "deliverables_ready",
+      "mission_completed",
+      "mission_failed",
+    ];
+    for (const evType of EVENT_TYPES) {
+      es.addEventListener(evType, (e) => {
+        try {
+          onEvent(JSON.parse(e.data));
+        } catch {
+          // ignore malformed keepalive payload
+        }
+      });
+    }
+    es.onmessage = (e) => {
+      try {
+        onEvent(JSON.parse(e.data));
+      } catch {
+        // ignore keepalive
+      }
+    };
+    es.onerror = (err) => {
+      if (typeof onError === "function") onError(err);
+    };
+    return () => es.close();
+  },
+  onCloseGuardPrompt(callback) {
+    if (isTauri() && window.__TAURI__?.event?.listen) {
+      window.__TAURI__.event
+        .listen("atlas:close-guard-prompt", (msg) => {
+          if (typeof callback === "function") callback(msg?.payload || {});
+        })
+        .catch(() => {});
+    }
+  },
 };

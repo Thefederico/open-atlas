@@ -50,7 +50,16 @@
         <button type="button" class="btn btn-quiet setup-banner-btn" id="btnBannerOpenSetup">Abrir asistente</button>
       </div>
 
-      <ul class="tool-steps" id="toolSteps"></ul>
+      <div class="mago-controls-row">
+        <span class="league-tag" id="streamStateTag">listo</span>
+        <div class="mode-inline density-switch" role="group" aria-label="Densidad de pasos">
+          <button type="button" class="mode-link" data-density-opt="compact">Compacto</button>
+          <button type="button" class="mode-link active" data-density-opt="standard">Estándar</button>
+          <button type="button" class="mode-link" data-density-opt="verbose">Detallado</button>
+        </div>
+      </div>
+
+      <ul class="tool-steps" id="toolSteps" data-density="standard"></ul>
 
       <p class="reply-text" id="replyText">Conectando con SQLite WAL...</p>
 
@@ -418,6 +427,11 @@
 
   <aside class="char-panel" aria-label="Equipo del personaje">
     <div class="char-card">
+      <div class="right-pane-tabs" role="tablist" aria-label="Panel derecho">
+        <button type="button" class="mode-link active" id="btnRightTabChar" role="tab" aria-selected="true">Personaje</button>
+        <button type="button" class="mode-link" id="btnRightTabDiff" role="tab" aria-selected="false">Diff .filter</button>
+      </div>
+      <div id="rightPaneChar">
       <div class="char-head">
         <div class="char-mini" id="charPortrait" aria-hidden="true"></div>
         <div>
@@ -433,6 +447,18 @@
 
       <div class="oauth-row">
         <span id="charOriginRow">Zero-Config (sin OAuth) · SQLite WAL</span>
+      </div>
+      </div>
+      <div id="rightPaneDiff" hidden>
+        <div class="config-section-head" style="margin-bottom:8px;">
+          <strong>Propuesta .filter</strong>
+          <span class="league-tag" id="rightDiffState">UNSTAGED</span>
+        </div>
+        <div class="diff-list diff-list-compact" id="rightDiffList"></div>
+        <div class="action-row" style="margin-top:10px;">
+          <button type="button" class="btn btn-primary" id="btnRightDiffApply">Aplicar (.bak)</button>
+          <button type="button" class="btn btn-quiet" id="btnRightDiffOpenTab">Abrir pestaña Filtro</button>
+        </div>
       </div>
     </div>
   </aside>
@@ -619,8 +645,31 @@
   </div>
 </section>
 
+<div class="close-guard-banner" id="closeGuardBanner" hidden role="alertdialog" aria-label="Confirmar cierre">
+  <span id="closeGuardText">Hay una misión activa o un diff .filter sin aplicar.</span>
+  <div class="action-row" style="margin:0;">
+    <button type="button" class="btn btn-quiet" id="btnCloseGuardStay">Volver</button>
+    <button type="button" class="btn btn-primary" id="btnCloseGuardForce">Cerrar de todos modos</button>
+  </div>
+</div>
+
 <footer class="workspace-dock">
   <div class="prompt-wrap">
+    <div class="hitl-bar" id="hitlApprovalBar" hidden>
+      <div class="hitl-bar-head">
+        <strong>Aprobación HITL (.filter)</strong>
+        <span class="league-tag" id="hitlDiffMeta">+0 / -0 / =0 NULL</span>
+      </div>
+      <p class="hitl-summary" id="hitlSummary">Propuesta lista para revisión.</p>
+      <textarea id="hitlModifyEditor" class="import-textarea hitl-editor" rows="5" hidden aria-label="Editar contenido del filtro antes de aplicar"></textarea>
+      <div class="action-row" style="margin:6px 0 0;">
+        <button type="button" class="btn btn-primary" id="btnHitlAllow">Aprobar y aplicar (.bak) [Enter]</button>
+        <button type="button" class="btn btn-quiet" id="btnHitlModifyToggle">Modificar</button>
+        <button type="button" class="btn btn-primary" id="btnHitlModifyApply" hidden>Validar y aplicar edición</button>
+        <button type="button" class="btn btn-quiet" id="btnHitlDeny">Denegar [Esc]</button>
+      </div>
+      <div class="league-tag" id="hitlStatusNote"></div>
+    </div>
     <form class="prompt-form" id="promptForm">
       <div class="prompt-main-row">
         <span class="prompt-prefix">&gt;</span>
@@ -631,6 +680,7 @@
           placeholder="Pregunta a tu mago..."
           aria-label="Pregunta a tu mago"
         >
+        <button type="button" class="btn btn-quiet prompt-send-btn" id="btnMissionCancel" hidden>Cancelar [Esc]</button>
         <button type="submit" class="btn btn-quiet prompt-send-btn" id="btnPromptSend">Enviar</button>
       </div>
       <div class="model-bar">

@@ -2,6 +2,188 @@ import { atlasBridge } from "./bridge.js";
 import { FEATURES } from "./features.js";
 import { convertSeriesUnit, mountUnitSwitcher } from "./features/currency-unit.js";
 import { renderLibraryPanel, wireRollbackButton } from "./features/library-rollback.js";
+import { renderCardByKind } from "./cards/registry.js";
+
+// === Incremental keyed rAF reconciler & streaming/HITL state ===
+const cardNodes = new Map();
+const cardEntries = [];
+let densityMode = (() => {
+  try {
+    return localStorage.getItem("open_atlas_density") || "standard";
+  } catch {
+    return "standard";
+  }
+})();
+let activeStreamSessionId = null;
+let unsubscribeStream = null;
+let pendingApproval = null;
+let streamRafHandle = null;
+let pendingStreamText = null;
+let streamDirtyCards = false;
+let streamBuffer = "";
+
+function setRightPaneTab(tab) {
+  const charPane = document.getElementById("rightPaneChar");
+  const diffPane = document.getElementById("rightPaneDiff");
+  const btnChar = document.getElementById("btnRightTabChar");
+  const btnDiff = document.getElementById("btnRightTabDiff");
+  const showDiff = tab === "diff";
+  if (charPane) charPane.hidden = showDiff;
+  if (diffPane) diffPane.hidden = !showDiff;
+  if (btnChar) {
+    btnChar.classList.toggle("active", !showDiff);
+    btnChar.setAttribute("aria-selected", String(!showDiff));
+  }
+  if (btnDiff) {
+    btnDiff.classList.toggle("active", showDiff);
+    btnDiff.setAttribute("aria-selected", String(showDiff));
+  }
+}
+
+function renderRightPaneDiff(diff) {
+  const list = document.getElementById("rightDiffList");
+  const stateEl = document.getElementById("rightDiffState");
+  const applyBtn = document.getElementById("btnRightDiffApply");
+  if (!list || !diff) return;
+  if (stateEl) stateEl.textContent = diff.stage_state || "UNSTAGED";
+  if (applyBtn) applyBtn.disabled = diff.stage_state !== "STAGED_VALID";
+  list.innerHTML = (diff.diff_lines || [])
+    .slice(0, 120)
+    .map((l) => {
+      const cls =
+        l.kind === "add"
+          ? "diff-add"
+          : l.kind === "del"
+          ? "diff-del"
+          : l.kind === "null"
+          ? "diff-null"
+          : "diff-ctx";
+      return `<div class="diff-line ${cls}">${escapeHtml(l.text)}</div>`;
+    })
+    .join("");
+}
+
+function openRightPaneDiff(diff) {
+  if (diff) renderRightPaneDiff(diff);
+  setRightPaneTab("diff");
+}
+
+function clearStreamCards() {
+  cardEntries.length = 0;
+  cardNodes.clear();
+  const ul = document.getElementById("toolSteps");
+  if (ul) ul.textContent = "";
+}
+
+function upsertCardEntry(key, kind, entry) {
+  const existingIdx = cardEntries.findIndex((c) => c.key === key);
+  if (existingIdx >= 0) {
+    cardEntries[existingIdx] = { key, kind, entry };
+  } else {
+    cardEntries.push({ key, kind, entry });
+  }
+  streamDirtyCards = true;
+  scheduleStreamFlush();
+}
+
+function scheduleStreamFlush() {
+  if (streamRafHandle !== null) return;
+  streamRafHandle = window.requestAnimationFrame(() => {
+    streamRafHandle = null;
+    if (pendingStreamText !== null) {
+      const replyEl = document.getElementById("replyText");
+      if (replyEl) replyEl.textContent = pendingStreamText;
+      pendingStreamText = null;
+    }
+    if (streamDirtyCards) {
+      flushCardsKeyed();
+      streamDirtyCards = false;
+    }
+  });
+}
+
+function flushCardsKeyed() {
+  const ul = document.getElementById("toolSteps");
+  if (!ul) return;
+  ul.dataset.density = densityMode;
+
+  const activeKeys = new Set();
+  for (const item of cardEntries) {
+    activeKeys.add(item.key);
+    const sig = `${densityMode}:${item.kind}:${JSON.stringify(item.entry)}`;
+    let node = cardNodes.get(item.key);
+    if (!node || node.dataset.renderSig !== sig) {
+      const fresh = renderCardByKind(item.kind, item.entry, densityMode, {
+        onOpenRightDiff: openRightPaneDiff,
+      });
+      fresh.dataset.cardKey = item.key;
+      fresh.dataset.renderSig = sig;
+      if (node && node.parentNode === ul) {
+        ul.replaceChild(fresh, node);
+      } else {
+        ul.appendChild(fresh);
+      }
+      cardNodes.set(item.key, fresh);
+    }
+  }
+  for (const [k, node] of cardNodes.entries()) {
+    if (!activeKeys.has(k)) {
+      if (node.parentNode === ul) ul.removeChild(node);
+      cardNodes.delete(k);
+    }
+  }
+}
+
+function applyDensityMode(nextMode) {
+  densityMode = ["compact", "standard", "verbose"].includes(nextMode) ? nextMode : "standard";
+  try {
+    localStorage.setItem("open_atlas_density", densityMode);
+  } catch {
+    // ignore storage quota errors
+  }
+  document.querySelectorAll("[data-density-opt]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.densityOpt === densityMode);
+  });
+  streamDirtyCards = true;
+  scheduleStreamFlush();
+}
+
+function renderHitlBar(approval) {
+  pendingApproval = approval || null;
+  const bar = document.getElementById("hitlApprovalBar");
+  const metaEl = document.getElementById("hitlDiffMeta");
+  const sumEl = document.getElementById("hitlSummary");
+  const editor = document.getElementById("hitlModifyEditor");
+  const btnModApply = document.getElementById("btnHitlModifyApply");
+  const noteEl = document.getElementById("hitlStatusNote");
+  if (!bar) return;
+
+  if (!approval) {
+    bar.hidden = true;
+    if (editor) editor.hidden = true;
+    if (btnModApply) btnModApply.hidden = true;
+    return;
+  }
+  bar.hidden = false;
+  const m = approval.diff_meta || {};
+  if (metaEl) {
+    metaEl.textContent = `+${m.added_lines || 0} / -${m.removed_lines || 0} / =${m.null_preserved_lines || 0} NULL`;
+  }
+  if (sumEl) sumEl.textContent = approval.summary || "Propuesta .filter lista para revisión HITL.";
+  if (noteEl) noteEl.textContent = "";
+  if (editor && snapshot?.filter_preview?.staged_content) {
+    editor.value = snapshot.filter_preview.staged_content;
+  }
+}
+
+function setStreamingControls(active) {
+  const cancelBtn = document.getElementById("btnMissionCancel");
+  const sendBtn = document.getElementById("btnPromptSend");
+  const tag = document.getElementById("streamStateTag");
+  if (cancelBtn) cancelBtn.hidden = !active;
+  if (sendBtn) sendBtn.disabled = active;
+  if (tag) tag.textContent = active ? "transmitiendo..." : pendingApproval ? "esperando HITL" : "listo";
+}
 
 const PIXEL_PALETTE = {
   K: "var(--ink)",
@@ -475,6 +657,8 @@ function renderSnapshot(data) {
   renderAuthAndPolicyPanels(data);
   renderDoll(data.character);
   renderFilterDiff(data.filter_preview);
+  renderRightPaneDiff(data.filter_preview);
+  renderHitlBar(data.pending_approval || null);
   renderOverlayItems(data.market_items);
   renderMarket(data);
   renderSkills(data.skills || []);
@@ -489,7 +673,7 @@ function renderSnapshot(data) {
       data.character?.name
         ? "Sin análisis todavía. Escribe una pregunta abajo o ejecuta una acción rápida."
         : "Sin análisis todavía. Configura tu personaje o escribe una pregunta abajo.";
-    document.getElementById("toolSteps").innerHTML = "";
+    clearStreamCards();
     document.getElementById("replyText").textContent =
       data.character?.name
         ? `Listo para analizar a ${data.character.name}. Escribe una pregunta o pulsa "Probar veto del guardián".`
@@ -1263,16 +1447,33 @@ function renderDoll(c) {
 
 function renderMission(m, { syncFilterDiff = true } = {}) {
   document.getElementById("userPrompt").textContent = m.prompt;
-  document.getElementById("toolSteps").innerHTML = m.steps
-    .map((st) => {
-      const sqCls = st.data_status === "NULL" || st.vetoed ? "sq-null" : "sq-solid";
-      return `
-        <li class="tool-step ${st.vetoed ? "vetoed" : ""}">
-          <span class="step-head"><span class="${sqCls}"></span><span>${escapeHtml(st.role)} / ${escapeHtml(st.action)}</span></span>
-          <span class="note">${escapeHtml(st.summary)}</span>
-        </li>`;
-    })
-    .join("");
+  cardEntries.length = 0;
+  for (const st of m.steps || []) {
+    const kind = st.vetoed
+      ? "guardian_veto"
+      : st.role === "guardian"
+      ? "guardian_audit"
+      : st.role === "herrero"
+      ? "filter_forge"
+      : "generic_step";
+    cardEntries.push({
+      key: `step-${st.step_index}-${st.action}`,
+      kind,
+      entry: { step: st },
+    });
+  }
+  if (m.filter_diff || (m.upgrades && m.upgrades.length)) {
+    cardEntries.push({
+      key: "deliverables-tail",
+      kind: "deliverables",
+      entry: {
+        filter_diff: m.filter_diff || null,
+        upgrades: m.upgrades || [],
+        memory_note: m.memory_note || "",
+      },
+    });
+  }
+  flushCardsKeyed();
 
   const budget = snapshot?.character?.budget_exalted ?? Infinity;
   const inBudgetCount = (m.upgrades || []).filter(
@@ -1289,6 +1490,7 @@ function renderMission(m, { syncFilterDiff = true } = {}) {
 
   if (syncFilterDiff && m.filter_diff) {
     renderFilterDiff(m.filter_diff);
+    renderRightPaneDiff(m.filter_diff);
   }
   renderUpgrades(m.upgrades || []);
 }
@@ -1639,16 +1841,121 @@ async function loadAndDrawTimeMachine(itemId) {
   }
 }
 
+function handleSessionEnvelope(env) {
+  if (!env || !env.event) return;
+  const ev = env.event;
+  switch (ev.type) {
+    case "mission_started":
+      document.getElementById("userPrompt").textContent = ev.prompt || "";
+      document.getElementById("cursorStatus").textContent =
+        `en curso · ${ev.provider_name || "Gremio"} (${ev.model || ""})`;
+      break;
+    case "specialist_delegated":
+      upsertCardEntry(`handoff-${env.seq}`, "specialist_delegation", ev);
+      break;
+    case "guardian_veto":
+      upsertCardEntry(`veto-${env.seq}`, "guardian_veto", {
+        ...ev,
+        kind: "guardian_veto",
+      });
+      break;
+    case "step_recorded": {
+      const kind = ev.presentation_meta?.card_kind || (ev.step?.vetoed ? "guardian_veto" : "generic_step");
+      upsertCardEntry(`step-${env.seq}`, kind, ev);
+      break;
+    }
+    case "token_delta":
+      streamBuffer += ev.text || "";
+      pendingStreamText = streamBuffer;
+      scheduleStreamFlush();
+      break;
+    case "deliverables_ready":
+      upsertCardEntry("deliverables-tail", "deliverables", ev);
+      if (ev.filter_diff) {
+        renderFilterDiff(ev.filter_diff);
+        renderRightPaneDiff(ev.filter_diff);
+      }
+      if (Array.isArray(ev.upgrades)) renderUpgrades(ev.upgrades);
+      break;
+    case "approval_requested":
+      upsertCardEntry(`approval-${ev.approval_id}`, "approval_gate", ev);
+      renderHitlBar({
+        approval_id: ev.approval_id,
+        session_id: env.session_id,
+        kind: ev.kind,
+        summary: ev.summary,
+        diff_meta: ev.diff_meta,
+      });
+      finishStream();
+      document.getElementById("cursorStatus").textContent = "AWAITING_APPROVAL (Enter aprobar · Esc denegar)";
+      break;
+    case "approval_decided":
+      upsertCardEntry(`approval-${ev.approval_id}`, "approval_gate", {
+        decision: ev.decision,
+        summary: ev.note,
+      });
+      renderHitlBar(null);
+      break;
+    case "mission_completed":
+      if (ev.answer_summary) {
+        pendingStreamText = ev.answer_summary;
+        scheduleStreamFlush();
+      }
+      document.getElementById("cursorStatus").textContent =
+        `estado ${ev.state} (${ev.retries ?? 0}/3 vetos del guardián)`;
+      finishStream();
+      atlasBridge.getSnapshot().then(renderSnapshot).catch(() => {});
+      break;
+    case "mission_failed":
+      pendingStreamText = `Error en misión: ${ev.error?.message || "desconocido"}`;
+      scheduleStreamFlush();
+      finishStream();
+      break;
+    default:
+      break;
+  }
+}
+
+function finishStream() {
+  if (typeof unsubscribeStream === "function") {
+    unsubscribeStream();
+    unsubscribeStream = null;
+  }
+  activeStreamSessionId = null;
+  setThinking(false);
+  setStreamingControls(false);
+}
+
 async function launchMission(prompt, simulateFlaw) {
+  if (unsubscribeStream) finishStream();
+  switchView("mago");
+  clearStreamCards();
+  streamBuffer = "";
+  pendingStreamText = "Conectando con El Gremio...";
+  scheduleStreamFlush();
   setThinking(true);
+  setStreamingControls(true);
+
   try {
-    const res = await atlasBridge.runMission(prompt, simulateFlaw);
-    renderMission(res);
-    switchView("mago");
+    const started = await atlasBridge.startMissionStream(prompt, simulateFlaw);
+    activeStreamSessionId = started.session_id;
+    unsubscribeStream = atlasBridge.subscribeSessionEvents(
+      activeStreamSessionId,
+      handleSessionEnvelope,
+      () => {
+        // SSE closed or errored; ensure controls release only if no active session remains
+      }
+    );
   } catch (err) {
-    document.getElementById("replyText").textContent = `Error ejecutando El Gremio: ${err.message}`;
-  } finally {
-    setThinking(false);
+    // Graceful fallback to synchronous endpoint if stream unavailable
+    try {
+      const res = await atlasBridge.runMission(prompt, simulateFlaw);
+      renderMission(res);
+    } catch (inner) {
+      document.getElementById("replyText").textContent = `Error ejecutando El Gremio: ${inner.message || err.message}`;
+    } finally {
+      finishStream();
+    }
   }
 }
 
@@ -2504,6 +2811,114 @@ function wireControls() {
   });
 
   window.addEventListener("resize", resizeLava);
+
+  // Density switcher (Compacto / Estándar / Detallado)
+  applyDensityMode(densityMode);
+  document.querySelectorAll("[data-density-opt]").forEach((btn) => {
+    btn.addEventListener("click", () => applyDensityMode(btn.dataset.densityOpt));
+  });
+
+  // Right-pane tabs (Personaje | Diff .filter)
+  document.getElementById("btnRightTabChar")?.addEventListener("click", () => setRightPaneTab("char"));
+  document.getElementById("btnRightTabDiff")?.addEventListener("click", () => setRightPaneTab("diff"));
+  document.getElementById("btnRightDiffOpenTab")?.addEventListener("click", () => switchView("filtro"));
+  document.getElementById("btnRightDiffApply")?.addEventListener("click", async () => {
+    const btn = document.getElementById("btnRightDiffApply");
+    if (btn) btn.disabled = true;
+    try {
+      const applied = await atlasBridge.applyFilter();
+      renderFilterDiff(applied);
+      renderRightPaneDiff(applied);
+      snapshot = await atlasBridge.getSnapshot();
+      renderHitlBar(snapshot.pending_approval || null);
+    } catch (err) {
+      if (btn) btn.disabled = false;
+      document.getElementById("applyNote").textContent = err.message;
+    }
+  });
+
+  // Streaming cooperative cancel
+  document.getElementById("btnMissionCancel")?.addEventListener("click", async () => {
+    if (!activeStreamSessionId) return;
+    try {
+      await atlasBridge.cancelMission(activeStreamSessionId);
+      document.getElementById("cursorStatus").textContent = "Cancelación solicitada...";
+    } catch (err) {
+      document.getElementById("cursorStatus").textContent = err.message;
+    }
+  });
+
+  // HITL Composer approval actions (Allow / Deny / Modify)
+  const hitlNote = document.getElementById("hitlStatusNote");
+  const hitlEditor = document.getElementById("hitlModifyEditor");
+  const hitlModApply = document.getElementById("btnHitlModifyApply");
+  const submitHitl = async (decision, modifiedContent = null) => {
+    if (!pendingApproval) return;
+    try {
+      const updated = await atlasBridge.decideApproval(
+        pendingApproval.approval_id,
+        decision,
+        modifiedContent
+      );
+      renderSnapshot(updated);
+      setStreamingControls(false);
+    } catch (err) {
+      if (hitlNote) hitlNote.textContent = err.message;
+    }
+  };
+  document.getElementById("btnHitlAllow")?.addEventListener("click", () => submitHitl("allow"));
+  document.getElementById("btnHitlDeny")?.addEventListener("click", () => submitHitl("deny"));
+  document.getElementById("btnHitlModifyToggle")?.addEventListener("click", () => {
+    const open = hitlEditor?.hidden;
+    if (hitlEditor) {
+      hitlEditor.hidden = !open;
+      if (open && snapshot?.filter_preview?.staged_content) {
+        hitlEditor.value = snapshot.filter_preview.staged_content;
+      }
+    }
+    if (hitlModApply) hitlModApply.hidden = !open;
+  });
+  hitlModApply?.addEventListener("click", () =>
+    submitHitl("modify", hitlEditor ? hitlEditor.value : "")
+  );
+
+  // Keyboard shortcuts: Enter approves pending HITL (outside inputs/textarea), Esc cancels stream or denies HITL
+  document.addEventListener("keydown", (e) => {
+    const tag = (e.target?.tagName || "").toLowerCase();
+    const editing = tag === "input" || tag === "textarea" || tag === "select";
+    if (e.key === "Escape") {
+      if (activeStreamSessionId) {
+        e.preventDefault();
+        atlasBridge.cancelMission(activeStreamSessionId).catch(() => {});
+      } else if (pendingApproval && !editing) {
+        e.preventDefault();
+        submitHitl("deny");
+      }
+    } else if (e.key === "Enter" && pendingApproval && !editing) {
+      e.preventDefault();
+      submitHitl("allow");
+    }
+  });
+
+  // Close guard (Tauri event + web beforeunload)
+  const cgBanner = document.getElementById("closeGuardBanner");
+  const cgText = document.getElementById("closeGuardText");
+  atlasBridge.onCloseGuardPrompt((info) => {
+    if (cgText && info.reason) cgText.textContent = info.reason;
+    if (cgBanner) cgBanner.hidden = false;
+  });
+  document.getElementById("btnCloseGuardStay")?.addEventListener("click", () => {
+    if (cgBanner) cgBanner.hidden = true;
+  });
+  document.getElementById("btnCloseGuardForce")?.addEventListener("click", () => {
+    atlasBridge.confirmForceClose().catch(() => {});
+  });
+  window.addEventListener("beforeunload", (e) => {
+    if (activeStreamSessionId || pendingApproval) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
+  });
 }
 
 wireControls();
