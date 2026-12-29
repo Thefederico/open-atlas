@@ -3,6 +3,13 @@ import { FEATURES } from "./features.js";
 import { convertSeriesUnit, mountUnitSwitcher } from "./features/currency-unit.js";
 import { renderLibraryPanel, wireRollbackButton } from "./features/library-rollback.js";
 import { renderCardByKind } from "./cards/registry.js";
+import {
+  getLanguage,
+  localizeBackendText,
+  onLanguageChange,
+  t,
+  wireLanguageSwitcher,
+} from "./i18n/index.js";
 
 // === Incremental keyed rAF reconciler & streaming/HITL state ===
 const cardNodes = new Map();
@@ -22,6 +29,43 @@ let pendingStreamText = null;
 let streamDirtyCards = false;
 let streamBuffer = "";
 let missionHasStarted = false;
+let lastUpgrades = [];
+let lastTimeMachineSeries = null;
+let lastFilterDiff = null;
+let lastRightPaneDiff = null;
+let lastLibraryFacts = null;
+let lastMarketRefreshState = null;
+let platformNoteKey = "Una pulsación de tecla = una lectura. Selecciona un objeto para ver su tarjeta.";
+let platformNoteVars = null;
+
+function setPlatformNote(key, vars = null) {
+  platformNoteKey = key;
+  platformNoteVars = vars;
+  const el = document.getElementById("platformNote");
+  if (el) el.textContent = t(key, vars);
+}
+
+function updateThemeButtonLabel() {
+  const themeBtn = document.getElementById("modeTheme");
+  if (!themeBtn) return;
+  themeBtn.textContent = document.body.classList.contains("theme-instrument")
+    ? t("Tema: Panel")
+    : t("Tema: Ruby");
+}
+
+function missionCursorText(m) {
+  const mModel = m.llm_model
+    ? localizeBackendText(m.llm_model)
+    : m.llm_mode === "cloud"
+    ? t("nube")
+    : t("análisis offline verificado");
+  return t("{{state}} ({{retries}}/{{max}} vetos · {{model}})", {
+    state: humanizeState(m.state),
+    retries: m.retries ?? 0,
+    max: m.max_retries ?? 3,
+    model: mModel,
+  });
+}
 
 function humanizeState(state) {
   const s = String(state || "").trim();
@@ -42,14 +86,14 @@ function humanizeState(state) {
     NULL: "sin dato",
     SIN_DATOS: "sin dato",
   };
-  return map[s] || s;
+  return map[s] ? t(map[s]) : s;
 }
 
 function humanizeError(raw, context = "") {
   const msg = String(raw || "").trim();
   const lower = msg.toLowerCase();
   if (lower.includes("no valid positive poe 2 currency rates")) {
-    return "No hay tasas recientes para esta liga en poe.ninja. Prueba cambiar la liga a \"Standard\" en Config.";
+    return t("No hay tasas recientes para esta liga en poe.ninja. Prueba cambiar la liga a \"Standard\" en Config.");
   }
   if (
     lower.includes("connection refused") ||
@@ -58,14 +102,14 @@ function humanizeError(raw, context = "") {
     lower.includes("no se detectó servidor local")
   ) {
     if (context === "probe") {
-      return "No se detectó servidor local activo. Inicia Ollama o LM Studio, o agrega una API key en la nube.";
+      return t("No se detectó servidor local activo. Inicia Ollama o LM Studio, o agrega una API key en la nube.");
     }
-    return "No se pudo conectar con el servidor remoto. Verifica tu conexión o cambia a modo local.";
+    return t("No se pudo conectar con el servidor remoto. Verifica tu conexión o cambia a modo local.");
   }
   if (lower.includes("timed out") || lower.includes("timeout")) {
-    return "Tiempo de espera agotado al conectar. Verifica que el servicio esté activo e inténtalo de nuevo.";
+    return t("Tiempo de espera agotado al conectar. Verifica que el servicio esté activo e inténtalo de nuevo.");
   }
-  return msg;
+  return localizeBackendText(msg);
 }
 
 function setStatusNote(el, text, isError = false) {
@@ -116,15 +160,19 @@ function syncMagoVisibility() {
 function buildHumanReplyText(m) {
   if (!m) return "";
   if (m.state === "ESCALATED") {
-    return m.answer_summary || "El Guardián detuvo esta respuesta tras alcanzar el límite de seguridad.";
+    return localizeBackendText(
+      m.answer_summary || t("El Guardián detuvo esta respuesta tras alcanzar el límite de seguridad.")
+    );
   }
   const steps = Array.isArray(m.steps) ? m.steps : [];
   const magoStep = steps.find((s) => String(s.role).toLowerCase() === "mago");
   const estStep = steps.find((s) => String(s.role).toLowerCase() === "estratega");
   const estSummary = String(estStep?.summary || "");
-  const offlineMatch = estSummary.match(/^([^.]*no responde[^—]*—\s*análisis offline verificado\.?)/i);
+  const offlineMatch = estSummary.match(
+    /^([^.]*(?:no responde|is not responding)[^—]*—\s*(?:análisis offline verificado|verified offline analysis)\.?)/i
+  );
   const offlineNotice = offlineMatch
-    ? `${offlineMatch[1].trim().replace(/\.?$/, ".")} `
+    ? `${localizeBackendText(offlineMatch[1].trim().replace(/\.?$/, "."))} `
     : "";
   const budget = snapshot?.character?.budget_exalted ?? Infinity;
   const upgrades = Array.isArray(m.upgrades) ? m.upgrades : [];
@@ -132,16 +180,32 @@ function buildHumanReplyText(m) {
     (u) => u.price_state !== "NULL" && u.est_exalted != null && u.est_exalted <= budget
   ).length;
   const diffNote = m.filter_diff
-    ? `Filtro: ${m.filter_diff.affected_rules} reglas revisadas (${humanizeState(m.filter_diff.stage_state)}).`
-    : "Sin cambios propuestos en tu .filter.";
+    ? t("Filtro: {{rules}} reglas revisadas ({{state}}).", {
+        rules: m.filter_diff.affected_rules,
+        state: humanizeState(m.filter_diff.stage_state),
+      })
+    : t("Sin cambios propuestos en tu .filter.");
   const upgradeNote = upgrades.length
-    ? `${inBudgetCount} de ${upgrades.length} mejoras dentro de tu presupuesto.`
+    ? upgrades.length === 1
+      ? t("{{inBudget}} de 1 mejora dentro de tu presupuesto.", { inBudget: inBudgetCount })
+      : t("{{inBudget}} de {{total}} mejoras dentro de tu presupuesto.", {
+          inBudget: inBudgetCount,
+          total: upgrades.length,
+        })
     : "";
-  const mainBody = (magoStep?.summary ? magoStep.summary : m.answer_summary || "")
-    .replace(/\[síntesis local verificada\]\s*/gi, "")
-    .replace(/\bSIN_DATOS\b/g, "sin dato")
-    .replace(/\(NULL\)/g, "(sin dato)")
-    .replace(/\bNULL\b/g, "sin dato");
+  const noData = t("sin dato");
+  const mainBodyRaw = localizeBackendText(magoStep?.summary ? magoStep.summary : m.answer_summary || "")
+    .replace(/\[(?:síntesis local verificada|verified local synthesis)\]\s*/gi, "")
+    .replace(/\(\s*,\s*/g, "(")
+    .replace(/\b(?:SIN_DATOS|NO_DATA)\b/g, noData)
+    .replace(/\(NULL\)/g, t("(sin dato)"))
+    .replace(/\bNULL\b/g, noData);
+  const mainBody =
+    getLanguage() === "es"
+      ? mainBodyRaw
+          .replace(/\blvl\s+(\d+)\b/gi, "nivel $1")
+          .replace(/\borigen:\s*unconfigured\b/gi, "origen: sin configurar")
+      : mainBodyRaw;
   const lead =
     offlineNotice && mainBody.toLowerCase().startsWith(offlineNotice.trim().toLowerCase())
       ? ""
@@ -172,6 +236,7 @@ function renderRightPaneDiff(diff) {
   const stateEl = document.getElementById("rightDiffState");
   const applyBtn = document.getElementById("btnRightDiffApply");
   if (!list || !diff) return;
+  lastRightPaneDiff = diff;
   if (stateEl) {
     stateEl.textContent = humanizeState(diff.stage_state || "UNSTAGED");
   }
@@ -180,11 +245,13 @@ function renderRightPaneDiff(diff) {
     applyBtn.disabled = !isStaged;
     applyBtn.textContent =
       diff.stage_state === "APPLIED_WITH_BAK"
-        ? "Aplicado (.bak)"
-        : "Aplicar (.bak)";
+        ? t("Aplicado (.bak)")
+        : t("Aplicar (.bak)");
   }
   if (diff.stage_state === "APPLIED_WITH_BAK") {
-    list.innerHTML = `<div class="diff-line diff-ctx">Propuesta aplicada con respaldo .bak. Sin cambios pendientes.</div>`;
+    list.innerHTML = `<div class="diff-line diff-ctx">${escapeHtml(
+      t("Propuesta aplicada con respaldo .bak. Sin cambios pendientes.")
+    )}</div>`;
     return;
   }
   list.innerHTML = (diff.diff_lines || [])
@@ -268,7 +335,7 @@ function flushCardsKeyed() {
     const targetUl = isPrimaryCardKind(item.kind, item.entry) && primaryUl ? primaryUl : traceUl;
     if (!targetUl) continue;
     const pos = targetUl === primaryUl ? primaryPos++ : tracePos++;
-    const sig = `${densityMode}:${item.kind}:${JSON.stringify(item.entry)}`;
+    const sig = `${getLanguage()}:${densityMode}:${item.kind}:${JSON.stringify(item.entry)}`;
     let node = cardNodes.get(item.key);
     if (!node || node.dataset.renderSig !== sig) {
       const fresh = renderCardByKind(item.kind, item.entry, densityMode, {
@@ -299,8 +366,8 @@ function flushCardsKeyed() {
   if (traceSummary) {
     traceSummary.textContent =
       tracePos === 1
-        ? "Ver trazado de El Gremio (1 paso)"
-        : `Ver trazado de El Gremio (${tracePos} pasos)`;
+        ? t("Ver trazado de El Gremio (1 paso)")
+        : t("Ver trazado de El Gremio ({{count}} pasos)", { count: tracePos });
   }
   if (traceDetails) {
     traceDetails.hidden = tracePos === 0;
@@ -344,7 +411,7 @@ function renderHitlBar(approval) {
     bar.classList.remove("editing");
     if (editor) editor.hidden = true;
     if (btnAllow) btnAllow.hidden = false;
-    if (btnModToggle) btnModToggle.textContent = "Modificar";
+    if (btnModToggle) btnModToggle.textContent = t("Modificar");
     if (btnModApply) btnModApply.hidden = true;
     setStatusNote(noteEl, "", false);
     return;
@@ -353,13 +420,21 @@ function renderHitlBar(approval) {
   bar.classList.remove("editing");
   if (editor) editor.hidden = true;
   if (btnAllow) btnAllow.hidden = false;
-  if (btnModToggle) btnModToggle.textContent = "Modificar";
+  if (btnModToggle) btnModToggle.textContent = t("Modificar");
   if (btnModApply) btnModApply.hidden = true;
   const m = approval.diff_meta || {};
   if (metaEl) {
-    metaEl.textContent = `+${m.added_lines || 0} / -${m.removed_lines || 0} / =${m.null_preserved_lines || 0} sin dato`;
+    metaEl.textContent = t("+{{added}} / -{{removed}} / ={{nulls}} sin dato", {
+      added: m.added_lines || 0,
+      removed: m.removed_lines || 0,
+      nulls: m.null_preserved_lines || 0,
+    });
   }
-  if (sumEl) sumEl.textContent = approval.summary || "Propuesta de filtro lista para revisión.";
+  if (sumEl) {
+    sumEl.textContent = localizeBackendText(
+      approval.summary || t("Propuesta de filtro lista para revisión.")
+    );
+  }
   setStatusNote(noteEl, "", false);
   const stagedContent =
     snapshot?.last_mission?.filter_diff?.staged_content ||
@@ -370,13 +445,48 @@ function renderHitlBar(approval) {
   }
 }
 
+function refreshHitlLanguage() {
+  const bar = document.getElementById("hitlApprovalBar");
+  const btnModToggle = document.getElementById("btnHitlModifyToggle");
+  const editing = Boolean(
+    bar?.classList.contains("editing") &&
+      document.getElementById("hitlModifyEditor") &&
+      !document.getElementById("hitlModifyEditor").hidden
+  );
+  if (btnModToggle) {
+    btnModToggle.textContent = editing ? t("Cancelar edición") : t("Modificar");
+  }
+  if (!pendingApproval) return;
+  const metaEl = document.getElementById("hitlDiffMeta");
+  const sumEl = document.getElementById("hitlSummary");
+  const m = pendingApproval.diff_meta || {};
+  if (metaEl) {
+    metaEl.textContent = t("+{{added}} / -{{removed}} / ={{nulls}} sin dato", {
+      added: m.added_lines || 0,
+      removed: m.removed_lines || 0,
+      nulls: m.null_preserved_lines || 0,
+    });
+  }
+  if (sumEl) {
+    sumEl.textContent = localizeBackendText(
+      pendingApproval.summary || t("Propuesta de filtro lista para revisión.")
+    );
+  }
+}
+
 function setStreamingControls(active) {
   const cancelBtn = document.getElementById("btnMissionCancel");
   const sendBtn = document.getElementById("btnPromptSend");
   const tag = document.getElementById("streamStateTag");
   if (cancelBtn) cancelBtn.hidden = !active;
   if (sendBtn) sendBtn.disabled = active;
-  if (tag) tag.textContent = active ? "transmitiendo..." : pendingApproval ? "esperando aprobación" : "listo";
+  if (tag) {
+    tag.textContent = active
+      ? t("transmitiendo...")
+      : pendingApproval
+      ? t("esperando aprobación")
+      : t("listo");
+  }
 }
 
 const PIXEL_PALETTE = {
@@ -792,22 +902,56 @@ const PROVIDER_PRESETS = {
   },
 };
 
-function renderSnapshot(data) {
-  snapshot = data;
-
+function updateModeHint(data) {
   const modeHint = document.getElementById("modeHint");
-  const ggg = data.source_health.find((s) => s.source.includes("GGG Currency"));
+  if (!modeHint) return;
+  const ggg = (data.source_health || []).find((s) => s.source.includes("GGG Currency"));
   const capText = ggg
     ? `GGG 80%: ${ggg.available_tokens.toFixed(0)}/${ggg.effective_cap_80pct}`
     : "";
   const providers = data.providers || [];
   const activeProv = providers.find((p) => p.id === data.active_provider_id);
-  const localityWord = activeProv?.locality === "cloud" ? "nube" : "local";
+  const localityWord = activeProv?.locality === "cloud" ? t("nube") : t("local");
   const modelTag = data.active_model
     ? `${data.active_model} (${localityWord})`
-    : "fallback Rust";
-  const charName = data.character?.name?.trim() || "Sin personaje";
+    : t("fallback Rust");
+  const charName = data.character?.name?.trim() || t("Sin personaje");
   modeHint.textContent = `${charName} · ${modelTag}${capText ? ` · ${capText}` : ""}`;
+}
+
+function updateCharProfileFormMeta(data) {
+  const budgetInput = document.getElementById("inputBudgetEx");
+  const hasCharProfile = Boolean(data.character?.name?.trim());
+  if (budgetInput) {
+    budgetInput.placeholder = hasCharProfile ? "0" : t("Opcional");
+  }
+  const charForm = document.getElementById("charProfileForm");
+  if (charForm) {
+    charForm.title = hasCharProfile
+      ? ""
+      : t("Configura un personaje en el asistente para editar estos valores");
+  }
+}
+
+function platformText(value) {
+  return value ? localizeBackendText(t(String(value))) : "";
+}
+
+function renderPlatformDetails(data) {
+  const techDetails = document.getElementById("platformTechDetails");
+  if (!techDetails || !data?.platform) return;
+  techDetails.innerHTML = [
+    `<div class="quiet-row"><strong>${escapeHtml(t("Sistema:"))}</strong> ${escapeHtml(data.platform.os)}</div>`,
+    `<div class="quiet-row"><strong>${escapeHtml(t("Modo A:"))}</strong> ${escapeHtml(platformText(data.platform.mode_a_rule))}</div>`,
+    `<div class="quiet-row"><strong>${escapeHtml(t("Modo B:"))}</strong> ${escapeHtml(platformText(data.platform.mode_b_capture_rule))}</div>`,
+    `<div class="quiet-row"><strong>${escapeHtml(t("Política GGG:"))}</strong> ${escapeHtml(platformText(data.platform.ggg_tos_note))}</div>`,
+  ].join("");
+}
+
+function renderSnapshot(data) {
+  snapshot = data;
+
+  updateModeHint(data);
 
   const budgetInput = document.getElementById("inputBudgetEx");
   const chaosInput = document.getElementById("inputResChaos");
@@ -819,15 +963,14 @@ function renderSnapshot(data) {
       hasCharProfile || hasBudgetOrChaos
         ? String(Math.round(data.character.budget_exalted || 0))
         : "";
-    budgetInput.placeholder = hasCharProfile ? "0" : "Opcional";
   }
   if (chaosInput) chaosInput.value = data.character.res_chaos != null ? String(data.character.res_chaos) : "";
+  updateCharProfileFormMeta(data);
   const charForm = document.getElementById("charProfileForm");
   if (charForm) {
     charForm.querySelectorAll("input, button[type='submit']").forEach((el) => {
       el.disabled = !hasCharProfile;
     });
-    charForm.title = hasCharProfile ? "" : "Configura un personaje en el asistente para editar estos valores";
   }
 
   renderSetupSummaryCard(data);
@@ -854,17 +997,8 @@ function renderSnapshot(data) {
   renderMarket(data);
   renderSkills(data.skills || []);
   renderClientEvents(data.client_events || []);
-  document.getElementById("platformNote").textContent =
-    "Una pulsación de tecla = una lectura. Selecciona un objeto para ver su tarjeta.";
-  const techDetails = document.getElementById("platformTechDetails");
-  if (techDetails) {
-    techDetails.innerHTML = [
-      `<div class="quiet-row"><strong>Sistema:</strong> ${escapeHtml(data.platform.os)}</div>`,
-      `<div class="quiet-row"><strong>Modo A:</strong> ${escapeHtml(data.platform.mode_a_rule)}</div>`,
-      `<div class="quiet-row"><strong>Modo B:</strong> ${escapeHtml(data.platform.mode_b_capture_rule)}</div>`,
-      `<div class="quiet-row"><strong>Política GGG:</strong> ${escapeHtml(data.platform.ggg_tos_note)}</div>`,
-    ].join("");
-  }
+  setPlatformNote("Una pulsación de tecla = una lectura. Selecciona un objeto para ver su tarjeta.");
+  renderPlatformDetails(data);
 
   if (data.last_mission) {
     missionHasStarted = true;
@@ -890,13 +1024,12 @@ function renderSnapshot(data) {
         .catch(() => {});
     }
   } else {
-    document.getElementById("userPrompt").textContent =
-      data.character?.name
-        ? `¿En qué te ayudo hoy con ${data.character.name}?`
-        : "Configura tu personaje o elige una consulta rápida abajo.";
+    document.getElementById("userPrompt").textContent = data.character?.name
+      ? t("¿En qué te ayudo hoy con {{name}}?", { name: data.character.name })
+      : t("Configura tu personaje o elige una consulta rápida abajo.");
     clearStreamCards();
     document.getElementById("replyText").textContent = "";
-    document.getElementById("cursorStatus").textContent = "listo";
+    document.getElementById("cursorStatus").textContent = t("listo");
     renderUpgrades([]);
   }
   syncMagoVisibility();
@@ -904,6 +1037,113 @@ function renderSnapshot(data) {
   if (data.setup && !data.setup.completed && !setupDismissed && !setupOpenedManually) {
     openSetupWizard(data, { auto: true });
   }
+}
+
+function refreshLanguageUI() {
+  updateThemeButtonLabel();
+  wireLanguageSwitcher();
+  refreshPathBadges();
+
+  if (snapshot) {
+    updateModeHint(snapshot);
+    updateCharProfileFormMeta(snapshot);
+    renderSetupSummaryCard(snapshot);
+    const wizard = document.getElementById("setupWizard");
+    if (wizard && !wizard.hidden && setupStep === 3) renderSetupReview();
+    renderModelSelector(snapshot);
+    renderProvidersConfig(snapshot);
+    renderAuthAndPolicyPanels(snapshot, { preserveTransientNotes: false });
+    renderDoll(snapshot.character);
+    if (snapshot.filter_preview) {
+      renderFilterDiff(snapshot.filter_preview);
+      renderRightPaneDiff(snapshot.filter_preview);
+    } else {
+      if (lastFilterDiff) renderFilterDiff(lastFilterDiff);
+      if (lastRightPaneDiff) renderRightPaneDiff(lastRightPaneDiff);
+    }
+    renderOverlayItems(snapshot.market_items || []);
+    renderMarket(snapshot, { keepChart: true });
+    if (lastTimeMachineSeries !== null) renderTimeMachineChart(lastTimeMachineSeries);
+    renderSkills(snapshot.skills || []);
+    if (lastLibraryFacts) {
+      renderLibraryPanel(
+        document.getElementById("libraryList"),
+        lastLibraryFacts.map((f) => ({
+          ...f,
+          domain: t(f.domain),
+          rule: localizeBackendText(t(f.rule)),
+        }))
+      );
+    }
+    renderClientEvents(snapshot.client_events || []);
+    renderPlatformDetails(snapshot);
+    setPlatformNote(platformNoteKey, platformNoteVars);
+  }
+
+  const refreshBtn = document.getElementById("btnRefreshMarket");
+  if (refreshBtn) {
+    refreshBtn.textContent = refreshBtn.disabled ? t("Actualizando...") : t("Actualizar mercado");
+  }
+  const marketNoteEl = document.getElementById("refreshMarketNote");
+  if (marketNoteEl && lastMarketRefreshState) {
+    if (lastMarketRefreshState.kind === "key") {
+      setStatusNote(
+        marketNoteEl,
+        t(lastMarketRefreshState.key, lastMarketRefreshState.vars),
+        lastMarketRefreshState.isError
+      );
+    } else if (lastMarketRefreshState.kind === "error") {
+      setStatusNote(
+        marketNoteEl,
+        humanizeError(lastMarketRefreshState.raw, "market"),
+        true
+      );
+    } else if (lastMarketRefreshState.kind === "items") {
+      const itemsLabel =
+        lastMarketRefreshState.count === 1
+          ? t("1 ítem")
+          : t("{{count}} ítems", { count: lastMarketRefreshState.count });
+      const vars = { items: itemsLabel, latency: lastMarketRefreshState.latency };
+      setStatusNote(marketNoteEl, t(lastMarketRefreshState.key, vars), false);
+    }
+  }
+  const setupWizard = document.getElementById("setupWizard");
+  if (setupWizard && !setupWizard.hidden && setupStep === 2) {
+    const setupErrEl = document.getElementById("setupFormError");
+    if (setupErrEl && setupErrEl.textContent.trim()) {
+      const checked = validateSetupCharacterInputs();
+      setupErrEl.textContent = checked.ok ? "" : checked.error;
+    }
+  }
+
+  refreshProviderFormLanguage();
+  refreshHitlLanguage();
+  streamDirtyCards = true;
+  flushCardsKeyed();
+  const isActivelyStreaming = Boolean(activeStreamSessionId && !pendingApproval);
+  setStreamingControls(isActivelyStreaming);
+
+  if (!isActivelyStreaming) {
+    if (missionHasStarted && snapshot?.last_mission) {
+      const reply = document.getElementById("replyText");
+      if (reply) reply.textContent = buildHumanReplyText(snapshot.last_mission);
+      const cursor = document.getElementById("cursorStatus");
+      if (cursor) cursor.textContent = missionCursorText(snapshot.last_mission);
+    } else if (pendingApproval) {
+      const cursor = document.getElementById("cursorStatus");
+      if (cursor) cursor.textContent = t("pendiente de aprobación (Enter aprobar · Esc denegar)");
+    } else if (!missionHasStarted) {
+      const userPrompt = document.getElementById("userPrompt");
+      if (userPrompt) {
+        userPrompt.textContent = snapshot?.character?.name
+          ? t("¿En qué te ayudo hoy con {{name}}?", { name: snapshot.character.name })
+          : t("Configura tu personaje o elige una consulta rápida abajo.");
+      }
+      const cursor = document.getElementById("cursorStatus");
+      if (cursor && !pendingApproval) cursor.textContent = t("listo");
+    }
+  }
+  renderUpgrades(lastUpgrades);
 }
 
 function renderModelSelector(data) {
@@ -921,8 +1161,8 @@ function renderModelSelector(data) {
         p.models
           .map((m) => {
             const val = `${p.id}::${m}`;
-            const keyWarn = p.locality === "cloud" && !p.has_api_key ? " · falta API key" : "";
-            return `<option value="${escapeHtml(val)}">${escapeHtml(m)} · ${locLabel} (${escapeHtml(p.name)}${keyWarn})</option>`;
+            const keyWarn = p.locality === "cloud" && !p.has_api_key ? t(" · falta API key") : "";
+            return `<option value="${escapeHtml(val)}">${escapeHtml(m)} · ${escapeHtml(locLabel)} (${escapeHtml(p.name)}${escapeHtml(keyWarn)})</option>`;
           })
           .join("")
       )
@@ -930,14 +1170,14 @@ function renderModelSelector(data) {
 
   let html = "";
   if (localProvs.length) {
-    html += `<optgroup label="Local (en tu PC)">${buildOptions(localProvs, "local")}</optgroup>`;
+    html += `<optgroup label="${escapeHtml(t("Local (en tu PC)"))}">${buildOptions(localProvs, t("local"))}</optgroup>`;
   } else {
-    html += `<optgroup label="Local (en tu PC)"><option value="__open_config_local__">+ Agregar Ollama / LM Studio (local)</option></optgroup>`;
+    html += `<optgroup label="${escapeHtml(t("Local (en tu PC)"))}"><option value="__open_config_local__">${escapeHtml(t("+ Agregar Ollama / LM Studio (local)"))}</option></optgroup>`;
   }
   if (cloudProvs.length) {
-    html += `<optgroup label="Nube (API)">${buildOptions(cloudProvs, "nube")}</optgroup>`;
+    html += `<optgroup label="${escapeHtml(t("Nube (API)"))}">${buildOptions(cloudProvs, t("nube"))}</optgroup>`;
   } else {
-    html += `<optgroup label="Nube (API)"><option value="__open_config_cloud__">+ Agregar OpenAI / Anthropic / OpenRouter (nube)</option></optgroup>`;
+    html += `<optgroup label="${escapeHtml(t("Nube (API)"))}"><option value="__open_config_cloud__">${escapeHtml(t("+ Agregar OpenAI / Anthropic / OpenRouter (nube)"))}</option></optgroup>`;
   }
   select.innerHTML = html;
 
@@ -952,10 +1192,10 @@ function renderModelSelector(data) {
 
   if (activeProv) {
     const isCloud = activeProv.locality === "cloud";
-    badge.textContent = isCloud ? "nube" : "local";
+    badge.textContent = isCloud ? t("nube") : t("local");
     badge.className = `locality-badge ${isCloud ? "cloud" : "local"}`;
   } else {
-    badge.textContent = "rust";
+    badge.textContent = t("rust");
     badge.className = "locality-badge local";
   }
 }
@@ -972,10 +1212,10 @@ function applyProviderPreset(presetKey) {
   document.getElementById("provApiKey").value = "";
   document.getElementById("provEnabled").checked = true;
   const formTitle = document.getElementById("providerFormTitle");
-  if (formTitle) formTitle.textContent = "Agregar proveedor de IA";
+  if (formTitle) formTitle.textContent = t("Agregar proveedor de IA");
   const formSummary = document.getElementById("providerFormSummary");
-  if (formSummary) formSummary.textContent = "Agregar proveedor de IA";
-  document.getElementById("btnSaveProvider").textContent = "Agregar proveedor";
+  if (formSummary) formSummary.textContent = t("Agregar proveedor de IA");
+  document.getElementById("btnSaveProvider").textContent = t("Agregar proveedor");
   document.getElementById("btnCancelProvider").style.display = "none";
   const clearKey = document.getElementById("provClearApiKey");
   const clearWrap = document.getElementById("provClearKeyWrap");
@@ -988,11 +1228,11 @@ function updateApiKeyHint(locality, hasKey, hint) {
   const el = document.getElementById("provApiKeyHint");
   if (!el) return;
   if (hasKey) {
-    el.textContent = `(guardada ${hint} — deja vacío para mantener)`;
+    el.textContent = t("(guardada {{hint}} — deja vacío para mantener)", { hint });
   } else if (locality === "local") {
-    el.textContent = "(opcional en local)";
+    el.textContent = t("(opcional en local)");
   } else {
-    el.textContent = "(requerida para nube)";
+    el.textContent = t("(requerida para nube)");
   }
 }
 
@@ -1006,10 +1246,10 @@ function resetProviderForm() {
   document.getElementById("provModels").value = "";
   document.getElementById("provEnabled").checked = true;
   const formTitle = document.getElementById("providerFormTitle");
-  if (formTitle) formTitle.textContent = "Agregar proveedor de IA";
+  if (formTitle) formTitle.textContent = t("Agregar proveedor de IA");
   const formSummary = document.getElementById("providerFormSummary");
-  if (formSummary) formSummary.textContent = "Agregar proveedor de IA";
-  document.getElementById("btnSaveProvider").textContent = "Agregar proveedor";
+  if (formSummary) formSummary.textContent = t("Agregar proveedor de IA");
+  document.getElementById("btnSaveProvider").textContent = t("Agregar proveedor");
   document.getElementById("btnCancelProvider").style.display = "none";
   const clearKey = document.getElementById("provClearApiKey");
   const clearWrap = document.getElementById("provClearKeyWrap");
@@ -1034,10 +1274,10 @@ function editProviderInForm(p) {
   if (clearKey) clearKey.checked = false;
   if (clearWrap) clearWrap.style.display = p.has_api_key ? "inline-flex" : "none";
   const formTitle = document.getElementById("providerFormTitle");
-  if (formTitle) formTitle.textContent = `Editar proveedor: ${p.name}`;
+  if (formTitle) formTitle.textContent = t("Editar proveedor: {{name}}", { name: p.name });
   const formSummary = document.getElementById("providerFormSummary");
-  if (formSummary) formSummary.textContent = `Editar proveedor: ${p.name}`;
-  document.getElementById("btnSaveProvider").textContent = "Guardar cambios";
+  if (formSummary) formSummary.textContent = t("Editar proveedor: {{name}}", { name: p.name });
+  document.getElementById("btnSaveProvider").textContent = t("Guardar cambios");
   document.getElementById("btnCancelProvider").style.display = "inline-flex";
   updateApiKeyHint(p.locality, p.has_api_key, p.api_key_hint);
   document.getElementById("providerFormNote").textContent = "";
@@ -1045,6 +1285,30 @@ function editProviderInForm(p) {
     details.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
   document.getElementById("provName").focus();
+}
+
+function refreshProviderFormLanguage() {
+  const id = document.getElementById("provId")?.value.trim() || "";
+  const p = (snapshot?.providers || []).find((item) => item.id === id);
+  const formTitle = document.getElementById("providerFormTitle");
+  const formSummary = document.getElementById("providerFormSummary");
+  const saveBtn = document.getElementById("btnSaveProvider");
+  const cancelBtn = document.getElementById("btnCancelProvider");
+  if (p) {
+    const title = t("Editar proveedor: {{name}}", { name: p.name });
+    if (formTitle) formTitle.textContent = title;
+    if (formSummary) formSummary.textContent = title;
+    if (saveBtn) saveBtn.textContent = t("Guardar cambios");
+    if (cancelBtn) cancelBtn.textContent = t("Cancelar edición");
+    updateApiKeyHint(p.locality, p.has_api_key, p.api_key_hint);
+  } else {
+    if (formTitle) formTitle.textContent = t("Agregar proveedor de IA");
+    if (formSummary) formSummary.textContent = t("Agregar proveedor de IA");
+    if (saveBtn) saveBtn.textContent = t("Agregar proveedor");
+    if (cancelBtn) cancelBtn.textContent = t("Cancelar edición");
+    const locality = document.getElementById("provLocality")?.value || "local";
+    updateApiKeyHint(locality, false, "");
+  }
 }
 
 function setProvidersFeedback(text, isError = false) {
@@ -1056,14 +1320,12 @@ function setProvidersFeedback(text, isError = false) {
 
 function renderProviderRow(p, data) {
   const isCloud = p.locality === "cloud";
-  const locLabel = isCloud ? "nube" : "local";
+  const locLabel = isCloud ? t("nube") : t("local");
   const fmtLabel = p.api_format === "anthropic" ? "Anthropic API" : "OpenAI API";
   const keyLabel = p.has_api_key
     ? `API key: ${escapeHtml(p.api_key_hint)}`
-    : isCloud
-    ? "sin API key"
-    : "sin API key (local)";
-  const statusText = p.enabled ? "activo" : "desactivado";
+    : escapeHtml(isCloud ? t("sin API key") : t("sin API key (local)"));
+  const statusText = p.enabled ? t("activo") : t("desactivado");
   const modelChips = (p.models || [])
     .map((m) => {
       const isActive = data.active_provider_id === p.id && data.active_model === m;
@@ -1075,8 +1337,8 @@ function renderProviderRow(p, data) {
     <div class="provider-row ${p.enabled ? "" : "is-disabled"}">
       <div class="provider-row-head">
         <strong>${escapeHtml(p.name)}</strong>
-        <span class="locality-badge ${isCloud ? "cloud" : "local"}">${locLabel}</span>
-        <span class="league-tag">${fmtLabel} · ${statusText}</span>
+        <span class="locality-badge ${isCloud ? "cloud" : "local"}">${escapeHtml(locLabel)}</span>
+        <span class="league-tag">${fmtLabel} · ${escapeHtml(statusText)}</span>
       </div>
       <div class="provider-meta">
         <span>${escapeHtml(p.base_url)}</span>
@@ -1084,10 +1346,10 @@ function renderProviderRow(p, data) {
       </div>
       <div class="provider-models">${modelChips}</div>
       <div class="provider-actions">
-        <button type="button" class="text-link" data-toggle-prov="${escapeHtml(p.id)}">${p.enabled ? "Desactivar" : "Activar"}</button>
-        <button type="button" class="text-link" data-probe-prov="${escapeHtml(p.id)}">Probar / detectar</button>
-        <button type="button" class="text-link" data-edit-prov="${escapeHtml(p.id)}">Editar</button>
-        <button type="button" class="text-link" data-delete-prov="${escapeHtml(p.id)}">Eliminar</button>
+        <button type="button" class="text-link" data-toggle-prov="${escapeHtml(p.id)}">${escapeHtml(p.enabled ? t("Desactivar") : t("Activar"))}</button>
+        <button type="button" class="text-link" data-probe-prov="${escapeHtml(p.id)}">${escapeHtml(t("Probar / detectar"))}</button>
+        <button type="button" class="text-link" data-edit-prov="${escapeHtml(p.id)}">${escapeHtml(t("Editar"))}</button>
+        <button type="button" class="text-link" data-delete-prov="${escapeHtml(p.id)}">${escapeHtml(t("Eliminar"))}</button>
       </div>
     </div>`;
 }
@@ -1101,21 +1363,31 @@ function renderProvidersConfig(data) {
   const enabledProviders = providers.filter((p) => p.enabled);
   const disabledProviders = providers.filter((p) => !p.enabled);
   if (countEl) {
-    countEl.textContent = `${enabledProviders.length} activos de ${providers.length} configurados`;
+    countEl.textContent =
+      enabledProviders.length === 1
+        ? t("1 activo de {{total}} configurados", { total: providers.length })
+        : t("{{enabled}} activos de {{total}} configurados", {
+            enabled: enabledProviders.length,
+            total: providers.length,
+          });
   }
 
   if (!providers.length) {
-    listEl.innerHTML = `<div class="provider-row"><span class="note" style="color:var(--ink-mute);">Sin proveedores configurados. Abre "Agregar proveedor de IA" abajo para configurar Ollama local, OpenAI o Anthropic.</span></div>`;
+    listEl.innerHTML = `<div class="provider-row"><span class="note" style="color:var(--ink-mute);">${escapeHtml(
+      t("Sin proveedores configurados. Abre \"Agregar proveedor de IA\" abajo para configurar Ollama local, OpenAI o Anthropic.")
+    )}</span></div>`;
     return;
   }
 
   const prevDisabledOpen = Boolean(document.getElementById("disabledProvidersDetails")?.open);
   const enabledHtml = enabledProviders.length
     ? enabledProviders.map((p) => renderProviderRow(p, data)).join("")
-    : `<div class="provider-row"><span class="note" style="color:var(--ink-mute);">Ningún proveedor activo. Activa uno en la lista desplegable o agrega uno nuevo.</span></div>`;
+    : `<div class="provider-row"><span class="note" style="color:var(--ink-mute);">${escapeHtml(
+        t("Ningún proveedor activo. Activa uno en la lista desplegable o agrega uno nuevo.")
+      )}</span></div>`;
   const disabledHtml = disabledProviders.length
     ? `<details class="quiet-details config-details" id="disabledProvidersDetails"${prevDisabledOpen ? " open" : ""}>
-        <summary>Proveedores desactivados (${disabledProviders.length})</summary>
+        <summary>${escapeHtml(t("Proveedores desactivados ({{count}})", { count: disabledProviders.length }))}</summary>
         <div class="provider-list provider-list-nested">${disabledProviders.map((p) => renderProviderRow(p, data)).join("")}</div>
       </details>`
     : "";
@@ -1129,7 +1401,7 @@ function renderProvidersConfig(data) {
           await atlasBridge.selectActiveModel(btn.dataset.selectProv, btn.dataset.selectModel)
         );
       } catch (err) {
-        setProvidersFeedback(err.message);
+        setProvidersFeedback(localizeBackendText(err.message));
       }
     });
   });
@@ -1151,9 +1423,11 @@ function renderProvidersConfig(data) {
           enabled: !p.enabled,
         });
         renderSnapshot(updated);
-        setProvidersFeedback(`${p.name} ${p.enabled ? "desactivado" : "activado"}.`);
+        setProvidersFeedback(
+          t(p.enabled ? "{{name}} desactivado." : "{{name}} activado.", { name: p.name })
+        );
       } catch (err) {
-        setProvidersFeedback(err.message);
+        setProvidersFeedback(localizeBackendText(err.message));
       }
     });
   });
@@ -1169,7 +1443,7 @@ function renderProvidersConfig(data) {
     btn.addEventListener("click", async () => {
       const p = providers.find((item) => item.id === btn.dataset.probeProv);
       if (!p) return;
-      setProvidersFeedback(`Probando ${p.name}...`);
+      setProvidersFeedback(t("Probando {{name}}...", { name: p.name }));
       try {
         const res = await atlasBridge.probeAiProvider({ provider_id: p.id });
         if (res.ok && p.locality === "local" && res.discovered_models?.length) {
@@ -1191,7 +1465,7 @@ function renderProvidersConfig(data) {
           ? ` (${res.discovered_models.slice(0, 5).join(", ")}${res.discovered_models.length > 5 ? "..." : ""})`
           : "";
         setProvidersFeedback(
-          res.ok ? `${res.message}${preview}` : humanizeError(res.message, "probe"),
+          res.ok ? `${localizeBackendText(res.message)}${preview}` : humanizeError(res.message, "probe"),
           !res.ok
         );
       } catch (err) {
@@ -1204,9 +1478,9 @@ function renderProvidersConfig(data) {
     btn.addEventListener("click", async () => {
       try {
         renderSnapshot(await atlasBridge.deleteAiProvider(btn.dataset.deleteProv));
-        setProvidersFeedback("Proveedor eliminado.");
+        setProvidersFeedback(t("Proveedor eliminado."));
       } catch (err) {
-        setProvidersFeedback(err.message);
+        setProvidersFeedback(localizeBackendText(err.message));
       }
     });
   });
@@ -1234,12 +1508,21 @@ function setPathBadge(id, exists, value) {
   const el = document.getElementById(id);
   if (!el) return;
   if (!value || !value.trim()) {
-    el.textContent = "opcional";
+    el.dataset.i18nKey = "opcional";
+    el.textContent = t("opcional");
     el.className = "path-badge";
     return;
   }
-  el.textContent = exists ? "encontrado" : "no encontrado en disco";
+  const key = exists ? "encontrado" : "no encontrado en disco";
+  el.dataset.i18nKey = key;
+  el.textContent = t(key);
   el.className = `path-badge ${exists ? "ok" : "missing"}`;
+}
+
+function refreshPathBadges() {
+  document.querySelectorAll(".path-badge[data-i18n-key]").forEach((el) => {
+    el.textContent = t(el.dataset.i18nKey);
+  });
 }
 
 function populateSetupForm(data, { preservePaths = false } = {}) {
@@ -1289,52 +1572,61 @@ function validateSetupCharacterInputs() {
   if (!name) {
     return {
       ok: false,
-      error: "Ingresa el nombre del personaje o marca 'Saltar personaje por ahora'.",
+      error: t("Ingresa el nombre del personaje o marca 'Saltar personaje por ahora'."),
     };
   }
   if (name.length > 64) {
-    return { ok: false, error: "El nombre del personaje no puede superar 64 caracteres." };
+    return {
+      ok: false,
+      error: t("El nombre del personaje no puede superar 64 caracteres."),
+    };
   }
   const readNum = (id, label, { min = -Infinity, max = Infinity, integer = false } = {}) => {
     const raw = document.getElementById(id)?.value.trim() || "";
     if (raw === "") return { ok: true, value: null };
     const n = Number(raw);
     if (!Number.isFinite(n)) {
-      return { ok: false, error: `${label} debe ser un número válido.` };
+      return { ok: false, error: t("{{label}} debe ser un número válido.", { label }) };
     }
     if (integer && !Number.isInteger(n)) {
-      return { ok: false, error: `${label} debe ser un número entero.` };
+      return { ok: false, error: t("{{label}} debe ser un número entero.", { label }) };
     }
     if (n < min || n > max) {
       if (!Number.isFinite(max)) {
-        return { ok: false, error: `${label} debe ser mayor o igual a ${min}.` };
+        return {
+          ok: false,
+          error: t("{{label}} debe ser mayor o igual a {{min}}.", { label, min }),
+        };
       }
-      return { ok: false, error: `${label} debe estar entre ${min} y ${max}.` };
+      return {
+        ok: false,
+        error: t("{{label}} debe estar entre {{min}} y {{max}}.", { label, min, max }),
+      };
     }
     return { ok: true, value: n };
   };
 
-  const budgetEx = readNum("setupCharBudgetEx", "Presupuesto Exalted", { min: 0 });
+  const budgetEx = readNum("setupCharBudgetEx", t("Presupuesto Exalted"), { min: 0 });
   if (!budgetEx.ok) return budgetEx;
-  const budgetDiv = readNum("setupCharBudgetDiv", "Presupuesto Divine", { min: 0 });
+  const budgetDiv = readNum("setupCharBudgetDiv", t("Presupuesto Divine"), { min: 0 });
   if (!budgetDiv.ok) return budgetDiv;
-  const level = readNum("setupCharLevel", "Nivel", { min: 1, max: 100, integer: true });
+  const level = readNum("setupCharLevel", t("Nivel"), { min: 1, max: 100, integer: true });
   if (!level.ok) return level;
-  const resFire = readNum("setupCharResFire", "Resistencia de Fuego %", { min: -100, max: 90, integer: true });
+  const resFire = readNum("setupCharResFire", t("Resistencia de Fuego %"), { min: -100, max: 90, integer: true });
   if (!resFire.ok) return resFire;
-  const resCold = readNum("setupCharResCold", "Resistencia de Frío %", { min: -100, max: 90, integer: true });
+  const resCold = readNum("setupCharResCold", t("Resistencia de Frío %"), { min: -100, max: 90, integer: true });
   if (!resCold.ok) return resCold;
-  const resLight = readNum("setupCharResLight", "Resistencia de Rayo %", { min: -100, max: 90, integer: true });
+  const resLight = readNum("setupCharResLight", t("Resistencia de Rayo %"), { min: -100, max: 90, integer: true });
   if (!resLight.ok) return resLight;
-  const resChaos = readNum("setupCharResChaos", "Resistencia de Caos %", { min: -100, max: 90, integer: true });
+  const resChaos = readNum("setupCharResChaos", t("Resistencia de Caos %"), { min: -100, max: 90, integer: true });
   if (!resChaos.ok) return resChaos;
-  const life = readNum("setupCharLife", "Vida", { min: 0, integer: true });
+  const life = readNum("setupCharLife", t("Vida"), { min: 0, integer: true });
   if (!life.ok) return life;
-  const es = readNum("setupCharEs", "Energy Shield", { min: 0, integer: true });
+  const es = readNum("setupCharEs", t("Energy Shield"), { min: 0, integer: true });
   if (!es.ok) return es;
-  const spiritUsed = readNum("setupCharSpiritUsed", "Spirit usado", { min: 0, integer: true });
+  const spiritUsed = readNum("setupCharSpiritUsed", t("Spirit usado"), { min: 0, integer: true });
   if (!spiritUsed.ok) return spiritUsed;
-  const spiritMax = readNum("setupCharSpiritMax", "Spirit máx", { min: 0, integer: true });
+  const spiritMax = readNum("setupCharSpiritMax", t("Spirit máx"), { min: 0, integer: true });
   if (!spiritMax.ok) return spiritMax;
 
   return {
@@ -1377,34 +1669,34 @@ function renderSetupReview() {
   const ch = checked.ok ? checked.draft : null;
   const fmt = (v, suffix = "") =>
     v == null || v === ""
-      ? `<strong class="is-null">Sin configurar</strong>`
+      ? `<strong class="is-null">${escapeHtml(t("Sin configurar"))}</strong>`
       : `<strong>${escapeHtml(String(v) + suffix)}</strong>`;
 
   const charBlock = ch
     ? `
       <div class="setup-review-block">
-        <h3>Personaje (manual / precargado)</h3>
-        <div class="setup-review-row"><span>Nombre</span>${fmt(ch.name)}</div>
-        <div class="setup-review-row"><span>Clase / Ascendencia</span><strong>${escapeHtml([ch.class_name, ch.ascendancy].filter(Boolean).join(" · ") || "—")}</strong></div>
-        <div class="setup-review-row"><span>Nivel</span>${fmt(ch.level)}</div>
-        <div class="setup-review-row"><span>Presupuesto</span><strong>${ch.budget_exalted} Ex · ${ch.budget_divine} Div</strong></div>
-        <div class="setup-review-row is-stack"><span>Res. F/C/L/Caos</span><strong>${[ch.res_fire, ch.res_cold, ch.res_lightning, ch.res_chaos].map((v) => (v == null ? `<span class="is-null">Sin dato</span>` : `${v}%`)).join(" / ")}</strong></div>
-        <div class="setup-review-row is-stack"><span>Vida / ES / Spirit</span><strong>${[ch.life, ch.energy_shield, ch.spirit_max].map((v) => (v == null ? `<span class="is-null">Sin dato</span>` : v)).join(" / ")}</strong></div>
+        <h3>${escapeHtml(t("Personaje (manual / precargado)"))}</h3>
+        <div class="setup-review-row"><span>${escapeHtml(t("Nombre"))}</span>${fmt(ch.name)}</div>
+        <div class="setup-review-row"><span>${escapeHtml(t("Clase / Ascendencia"))}</span><strong>${escapeHtml([ch.class_name, ch.ascendancy].filter(Boolean).join(" · ") || "—")}</strong></div>
+        <div class="setup-review-row"><span>${escapeHtml(t("Nivel"))}</span>${fmt(ch.level)}</div>
+        <div class="setup-review-row"><span>${escapeHtml(t("Presupuesto"))}</span><strong>${ch.budget_exalted} Ex · ${ch.budget_divine} Div</strong></div>
+        <div class="setup-review-row is-stack"><span>${escapeHtml(t("Res. F/C/L/Caos"))}</span><strong>${[ch.res_fire, ch.res_cold, ch.res_lightning, ch.res_chaos].map((v) => (v == null ? `<span class="is-null">${escapeHtml(t("Sin dato"))}</span>` : `${v}%`)).join(" / ")}</strong></div>
+        <div class="setup-review-row is-stack"><span>${escapeHtml(t("Vida / ES / Spirit"))}</span><strong>${[ch.life, ch.energy_shield, ch.spirit_max].map((v) => (v == null ? `<span class="is-null">${escapeHtml(t("Sin dato"))}</span>` : v)).join(" / ")}</strong></div>
       </div>`
     : `
       <div class="setup-review-block">
-        <h3>Personaje</h3>
-        <div class="setup-review-row"><span>Estado</span><strong class="is-null">sin configurar todavía</strong></div>
-        <p class="league-tag" style="margin:8px 0 0;">Podrás importar un código PoB2 o configurarlo manualmente en cualquier momento.</p>
+        <h3>${escapeHtml(t("Personaje"))}</h3>
+        <div class="setup-review-row"><span>${escapeHtml(t("Estado"))}</span><strong class="is-null">${escapeHtml(t("sin configurar todavía"))}</strong></div>
+        <p class="league-tag" style="margin:8px 0 0;">${escapeHtml(t("Podrás importar un código PoB2 o configurarlo manualmente en cualquier momento."))}</p>
       </div>`;
 
   host.innerHTML = `
     <div class="setup-review-block">
-      <h3>Rutas de PoE 2 y liga</h3>
-      <div class="setup-review-row is-stack"><span>Instalación</span>${fmt(install)}</div>
+      <h3>${escapeHtml(t("Rutas de PoE 2 y liga"))}</h3>
+      <div class="setup-review-row is-stack"><span>${escapeHtml(t("Instalación"))}</span>${fmt(install)}</div>
       <div class="setup-review-row is-stack"><span>Client.txt</span>${fmt(clientTxt)}</div>
-      <div class="setup-review-row is-stack"><span>Filtro (.filter)</span>${fmt(filterPath)}</div>
-      <div class="setup-review-row"><span>Liga activa</span>${fmt(league)}</div>
+      <div class="setup-review-row is-stack"><span>${escapeHtml(t("Filtro (.filter)"))}</span>${fmt(filterPath)}</div>
+      <div class="setup-review-row"><span>${escapeHtml(t("Liga activa"))}</span>${fmt(league)}</div>
     </div>
     ${charBlock}
   `;
@@ -1463,16 +1755,16 @@ function renderSetupSummaryCard(data) {
   const bodyEl = document.getElementById("setupSummaryBody");
   if (!stateEl || !bodyEl || !data?.setup) return;
   const s = data.setup;
-  stateEl.textContent = s.completed ? "configurado" : "pendiente";
+  stateEl.textContent = s.completed ? t("configurado") : t("pendiente");
   bodyEl.innerHTML = [
-    `<div class="quiet-row"><strong>Instalación:</strong> ${escapeHtml(s.poe2_install_path || "sin configurar")} (${s.install_path_exists ? "encontrada" : "no verificada"})</div>`,
-    `<div class="quiet-row"><strong>Client.txt:</strong> ${escapeHtml(s.client_txt_path || "sin configurar")} (${s.client_txt_exists ? "encontrado" : "no verificado"})</div>`,
-    `<div class="quiet-row"><strong>Filtro (.filter):</strong> ${escapeHtml(s.filter_path || "sin configurar")} (${s.filter_path_exists ? "existe" : "se creará al aplicar"})</div>`,
-    `<div class="quiet-row"><strong>Liga:</strong> ${escapeHtml(s.league || "sin definir")}</div>`,
+    `<div class="quiet-row"><strong>${escapeHtml(t("Instalación:"))}</strong> ${escapeHtml(s.poe2_install_path || t("sin configurar"))} (${escapeHtml(s.install_path_exists ? t("encontrada") : t("no verificada"))})</div>`,
+    `<div class="quiet-row"><strong>Client.txt:</strong> ${escapeHtml(s.client_txt_path || t("sin configurar"))} (${escapeHtml(s.client_txt_exists ? t("encontrado") : t("no verificado"))})</div>`,
+    `<div class="quiet-row"><strong>${escapeHtml(t("Filtro (.filter):"))}</strong> ${escapeHtml(s.filter_path || t("sin configurar"))} (${escapeHtml(s.filter_path_exists ? t("existe") : t("se creará al aplicar"))})</div>`,
+    `<div class="quiet-row"><strong>${escapeHtml(t("Liga:"))}</strong> ${escapeHtml(s.league || t("sin definir"))}</div>`,
   ].join("");
 }
 
-function renderAuthAndPolicyPanels(data) {
+function renderAuthAndPolicyPanels(data, { preserveTransientNotes = false } = {}) {
   const auth = data.auth;
   const plat = data.platform;
 
@@ -1484,8 +1776,8 @@ function renderAuthAndPolicyPanels(data) {
   if (hotkeyLabel && plat) hotkeyLabel.textContent = plat.mode_b_hotkey || "Ctrl+Shift+D";
   if (policyTag && plat) {
     policyTag.textContent = plat.mode_b_strict_hotkey
-      ? "Estricto · 1 acción humana = 1 captura"
-      : "Flexible (activar estricto antes de OAuth GGG)";
+      ? t("Estricto · 1 acción humana = 1 captura")
+      : t("Flexible (activar estricto antes de OAuth GGG)");
   }
 
   if (!auth) return;
@@ -1501,16 +1793,19 @@ function renderAuthAndPolicyPanels(data) {
   const btnBillingCredits = document.getElementById("btnBillingCredits");
   if (clerkStateTag) {
     clerkStateTag.textContent = clerk.authenticated
-      ? `Sesión activa: ${clerk.display_name || clerk.clerk_user_id}`
-      : "Modo Local $0 (sin sesión)";
+      ? t("Sesión activa: {{name}}", { name: clerk.display_name || clerk.clerk_user_id })
+      : t("Modo Local $0 (sin sesión)");
   }
   if (clerkVaultLabel) clerkVaultLabel.textContent = clerk.vault_backend || "in-memory";
   if (clerkCreditNote) {
     const bal =
       clerk.credit_cache?.balance_credits != null
-        ? `${clerk.credit_cache.balance_credits} créditos`
-        : "sin saldo remoto sincronizado";
-    clerkCreditNote.textContent = `Caché de créditos: ${bal} · modo activo: ${clerk.credit_cache?.billing_mode || "local"}.`;
+        ? t("{{credits}} créditos", { credits: clerk.credit_cache.balance_credits })
+        : t("sin saldo remoto sincronizado");
+    clerkCreditNote.textContent = t(
+      "Caché de créditos: {{bal}} · modo activo: {{mode}}.",
+      { bal, mode: clerk.credit_cache?.billing_mode || "local" }
+    );
   }
   if (btnClerkLogin) btnClerkLogin.style.display = clerk.authenticated ? "none" : "";
   if (btnClerkLogout) btnClerkLogout.style.display = clerk.authenticated ? "" : "none";
@@ -1532,8 +1827,8 @@ function renderAuthAndPolicyPanels(data) {
   const btnLogoutGgg = document.getElementById("btnLogoutGggOAuth");
   if (gggFlagTag) {
     gggFlagTag.textContent = ggg.feature_enabled
-      ? "feature_ggg_oauth: activo"
-      : "feature_ggg_oauth: desactivado";
+      ? t("feature_ggg_oauth: activo")
+      : t("feature_ggg_oauth: desactivado");
   }
   if (chkGgg) chkGgg.checked = Boolean(ggg.feature_enabled);
   if (gggBox) gggBox.style.display = ggg.feature_enabled ? "" : "none";
@@ -1547,10 +1842,18 @@ function renderAuthAndPolicyPanels(data) {
   if (gggUa) {
     const ua = ggg.config?.user_agent_preview;
     gggUa.textContent = ua
-      ? `User-Agent: ${ua} · Scopes prohibidos: service:*, account:stashes. Tokens 10h/7d solo en ${ggg.vault_backend}.`
-      : `Configura client_id y email para previsualizar User-Agent. Tokens 10h/7d solo en ${ggg.vault_backend}.`;
+      ? t(
+          "User-Agent: {{ua}} · Scopes prohibidos: service:*, account:stashes. Tokens 10h/7d solo en {{vault}}.",
+          { ua, vault: ggg.vault_backend }
+        )
+      : t(
+          "Configura client_id y email para previsualizar User-Agent. Tokens 10h/7d solo en {{vault}}.",
+          { vault: ggg.vault_backend }
+        );
   }
-  if (gggNote) gggNote.textContent = ggg.status_note || "";
+  if (gggNote && !preserveTransientNotes) {
+    gggNote.textContent = localizeBackendText(ggg.status_note || "");
+  }
   if (btnLogoutGgg) btnLogoutGgg.style.display = ggg.authenticated ? "" : "none";
 }
 
@@ -1580,33 +1883,35 @@ function renderDollDefenses(c) {
       ? String(c.spirit_used)
       : null;
   el.innerHTML = `
-    ${formatDefenseItem("vida", c?.life)}
+    ${formatDefenseItem(t("vida"), c?.life)}
     ${formatDefenseItem("ES", c?.energy_shield)}
-    ${formatDefenseItem("spirit", spirit)}
+    ${formatDefenseItem(t("spirit"), spirit)}
   `;
 }
 
 function renderDoll(c) {
-  const originLabel = SOURCE_ORIGIN_LABELS[c.source_origin] || c.source_origin || "unconfigured";
+  const originLabel = localizeBackendText(
+    t(SOURCE_ORIGIN_LABELS[c.source_origin] || c.source_origin || "Sin configurar")
+  );
   const hasChar = Boolean(c.name && c.name.trim());
   document.getElementById("charPortrait").innerHTML = pixelIcon("invoker", 34);
 
   if (!hasChar) {
-    document.getElementById("charName").textContent = "Sin personaje";
-    document.getElementById("charSub").textContent = "Configura tu build o importa PoB2";
-    document.getElementById("charLeague").textContent = snapshot?.setup?.league || "Sin liga";
+    document.getElementById("charName").textContent = t("Sin personaje");
+    document.getElementById("charSub").textContent = t("Configura tu build o importa PoB2");
+    document.getElementById("charLeague").textContent = snapshot?.setup?.league || t("Sin liga");
     document.getElementById("dollGrid").innerHTML = "";
     document.getElementById("dollRes").innerHTML = `
-      ${formatResItem("fuego", null)}
-      ${formatResItem("frío", null)}
-      ${formatResItem("rayo", null)}
-      ${formatResItem("caos", null)}
+      ${formatResItem(t("fuego"), null)}
+      ${formatResItem(t("frío"), null)}
+      ${formatResItem(t("rayo"), null)}
+      ${formatResItem(t("caos"), null)}
     `;
     renderDollDefenses(null);
     document.getElementById("dollDetail").innerHTML = `
       <div class="empty-doll-cta">
-        <div>Aún no hay personaje configurado.</div>
-        <button type="button" class="btn btn-quiet" id="btnDollOpenSetup" style="margin-top:8px;">Configurar personaje</button>
+        <div>${escapeHtml(t("Aún no hay personaje configurado."))}</div>
+        <button type="button" class="btn btn-quiet" id="btnDollOpenSetup" style="margin-top:8px;">${escapeHtml(t("Configurar personaje"))}</button>
       </div>
     `;
     document.getElementById("btnDollOpenSetup")?.addEventListener("click", () => {
@@ -1614,20 +1919,23 @@ function renderDoll(c) {
       setSetupStep(2);
     });
     const originRow = document.getElementById("charOriginRow");
-    if (originRow) originRow.textContent = "Zero-Config · sin configurar";
+    if (originRow) originRow.textContent = t("Zero-Config · sin configurar");
     return;
   }
 
-  const lvlText = c.level != null ? `Nivel ${c.level}` : "Nivel —";
+  const lvlText = c.level != null ? t("Nivel {{level}}", { level: c.level }) : t("Nivel —");
   document.getElementById("charName").textContent = c.name;
   document.getElementById("charSub").textContent = `${lvlText}${c.ascendancy ? ` ${c.ascendancy}` : c.class_name ? ` ${c.class_name}` : ""}`;
   document.getElementById("charLeague").textContent = `${c.area_tier || c.league || "—"} (${c.budget_exalted} Ex)`;
   const originRow = document.getElementById("charOriginRow");
   if (originRow) {
     const extras = [];
-    if (c.gems?.length) extras.push(`${c.gems.length} gemas`);
-    if (c.passive_nodes_count != null) extras.push(`${c.passive_nodes_count} nodos`);
-    originRow.textContent = `Zero-Config · origen: ${originLabel}${extras.length ? ` (${extras.join(", ")})` : ""}`;
+    if (c.gems?.length) extras.push(t("{{count}} gemas", { count: c.gems.length }));
+    if (c.passive_nodes_count != null) {
+      extras.push(t("{{count}} nodos", { count: c.passive_nodes_count }));
+    }
+    originRow.textContent = t("Zero-Config · origen: {{origin}}", { origin: originLabel }) +
+      (extras.length ? ` (${extras.join(", ")})` : "");
   }
 
   const slots = c.slots || [];
@@ -1653,11 +1961,11 @@ function renderDoll(c) {
         ? `<button type="button" class="${cls}" data-slot-idx="${idx}">
              <span class="slot-k">${escapeHtml(s.slot)}</span>
              ${iconHtml}
-             <span class="slot-v">${escapeHtml(s.item_name)}</span>
+             <span class="slot-v">${escapeHtml(localizeBackendText(s.item_name))}</span>
            </button>`
         : `<button type="button" class="${cls}" data-slot-idx="${idx}">
              <span class="slot-top"><span class="slot-k">${escapeHtml(s.slot)}</span>${iconHtml}</span>
-             <span class="slot-v">${escapeHtml(s.item_name)}</span>
+             <span class="slot-v">${escapeHtml(localizeBackendText(s.item_name))}</span>
            </button>`;
     })
     .join("");
@@ -1670,31 +1978,40 @@ function renderDoll(c) {
   });
 
   document.getElementById("dollRes").innerHTML = `
-    ${formatResItem("fuego", c.res_fire)}
-    ${formatResItem("frío", c.res_cold)}
-    ${formatResItem("rayo", c.res_lightning)}
-    ${formatResItem("caos", c.res_chaos)}
+    ${formatResItem(t("fuego"), c.res_fire)}
+    ${formatResItem(t("frío"), c.res_cold)}
+    ${formatResItem(t("rayo"), c.res_lightning)}
+    ${formatResItem(t("caos"), c.res_chaos)}
   `;
   renderDollDefenses(c);
 
   const sel = slots[selectedSlotIdx];
   if (sel) {
+    const selName = localizeBackendText(sel.item_name);
+    const selStats = localizeBackendText(sel.stats_summary);
     document.getElementById("dollDetail").innerHTML = `
       <div class="doll-detail-head">
         ${pixelIcon(slotIconKey(sel.slot), 20)}
-        <strong>${escapeHtml(sel.item_name)}</strong>
+        <strong>${escapeHtml(selName)}</strong>
       </div>
-      <div>${escapeHtml(sel.stats_summary)}</div>
+      <div>${escapeHtml(selStats)}</div>
       <div style="margin-top:4px;">
-        <button type="button" class="text-link" id="askSlotBtn">preguntar al mago sobre esto</button>
+        <button type="button" class="text-link" id="askSlotBtn">${escapeHtml(t("preguntar al mago sobre esto"))}</button>
       </div>
     `;
     document.getElementById("askSlotBtn").addEventListener("click", () => {
-      launchMission(`Revisa mi ${sel.slot}: ${sel.item_name} (${sel.stats_summary})`, false);
+      launchMission(
+        t("Revisa mi {{slot}}: {{item}} ({{stats}})", {
+          slot: sel.slot,
+          item: selName,
+          stats: selStats,
+        }),
+        false
+      );
     });
   } else {
     document.getElementById("dollDetail").innerHTML = `
-      <div class="league-tag">Sin equipo importado aún. Importa un código PoB2 o un ítem con Ctrl+C en Mejoras.</div>
+      <div class="league-tag">${escapeHtml(t("Sin equipo importado aún. Importa un código PoB2 o un ítem con Ctrl+C en Mejoras."))}</div>
     `;
   }
 }
@@ -1737,13 +2054,7 @@ function renderMission(m, { syncFilterDiff = true } = {}) {
   flushCardsKeyed();
 
   document.getElementById("replyText").textContent = buildHumanReplyText(m);
-  const mModel = m.llm_model
-    ? `${m.llm_model}`
-    : m.llm_mode === "cloud"
-    ? "nube"
-    : "análisis offline verificado";
-  document.getElementById("cursorStatus").textContent =
-    `${humanizeState(m.state)} (${m.retries}/${m.max_retries} vetos · ${mModel})`;
+  document.getElementById("cursorStatus").textContent = missionCursorText(m);
   syncMagoVisibility();
 
   if (syncFilterDiff && m.filter_diff) {
@@ -1755,6 +2066,7 @@ function renderMission(m, { syncFilterDiff = true } = {}) {
 
 function renderFilterDiff(diff) {
   if (!diff) return;
+  lastFilterDiff = diff;
   const isReady = diff.stage_state === "STAGED_VALID";
   const hasBak = Boolean(diff.backup_path);
 
@@ -1763,11 +2075,11 @@ function renderFilterDiff(diff) {
   applyBtn.textContent =
     diff.stage_state === "APPLIED_WITH_BAK"
       ? hasBak
-        ? "Aplicado con copia"
-        : "Aplicado (archivo creado)"
+        ? t("Aplicado con copia")
+        : t("Aplicado (archivo creado)")
       : diff.stage_state === "UNSTAGED"
-      ? "Restaurado (sin cambios pendientes)"
-      : "Aplicar y guardar copia";
+      ? t("Restaurado (sin cambios pendientes)")
+      : t("Aplicar y guardar copia");
 
   const rbBtn = document.getElementById("rollbackFilterBtn");
   if (FEATURES.libraryAndRollback && hasBak) {
@@ -1777,9 +2089,18 @@ function renderFilterDiff(diff) {
     rbBtn.style.display = "none";
   }
 
+  const stateLabel = humanizeState(diff.stage_state);
+  const target = shortWorkspacePath(diff.target_path);
   document.getElementById("applyNote").textContent = hasBak
-    ? `estado ${humanizeState(diff.stage_state)} · destino ${shortWorkspacePath(diff.target_path)} (respaldo ${shortWorkspacePath(diff.backup_path)})`
-    : `estado ${humanizeState(diff.stage_state)} · destino ${shortWorkspacePath(diff.target_path)}`;
+    ? t("estado {{state}} · destino {{path}} (respaldo {{backup}})", {
+        state: stateLabel,
+        path: target,
+        backup: shortWorkspacePath(diff.backup_path),
+      })
+    : t("estado {{state}} · destino {{path}}", {
+        state: stateLabel,
+        path: target,
+      });
 
   document.getElementById("diffList").innerHTML = diff.diff_lines
     .map((l) => {
@@ -1797,58 +2118,72 @@ function renderFilterDiff(diff) {
 }
 
 function renderUpgrades(upgrades) {
+  lastUpgrades = Array.isArray(upgrades) ? upgrades : [];
   const tbody = document.getElementById("upgradesBody");
-  if (!upgrades.length) {
-    tbody.innerHTML = `<tr><td colspan="4" style="color:var(--ink-mute);">Ejecuta al mago para generar recomendaciones dentro del presupuesto.</td></tr>`;
+  if (!lastUpgrades.length) {
+    tbody.innerHTML = `<tr><td colspan="4" style="color:var(--ink-mute);">${escapeHtml(
+      t("Ejecuta al mago para generar recomendaciones dentro del presupuesto.")
+    )}</td></tr>`;
     return;
   }
   const budget = snapshot?.character?.budget_exalted ?? Infinity;
   let inBudgetSum = 0;
   let overBudgetCount = 0;
-  tbody.innerHTML = upgrades
+  tbody.innerHTML = lastUpgrades
     .map((u) => {
       const isNull = u.price_state === "NULL" || u.est_exalted == null;
       const isOver = !isNull && u.est_exalted > budget;
       if (!isNull && !isOver) inBudgetSum += u.est_exalted;
       if (isOver) overBudgetCount += 1;
       const safeUrl = safeHttpsUrl(u.trade2_url);
+      const priceText = isNull
+        ? "—"
+        : isOver
+        ? escapeHtml(t("{{price}} ex (>presupuesto)", { price: u.est_exalted.toFixed(1) }))
+        : `${u.est_exalted.toFixed(1)} ex`;
       return `
         <tr class="${isNull ? "is-null" : ""}">
-          <td><strong>${escapeHtml(u.target_item)}</strong><div style="color:var(--ink-mute); font-size:12px;">${escapeHtml(u.slot)}</div></td>
-          <td style="color:var(--ink-soft);">${escapeHtml(u.reason)}</td>
-          <td class="num">${isNull ? "—" : `${u.est_exalted.toFixed(1)} ex${isOver ? " (>presupuesto)" : ""}`}</td>
+          <td><strong>${escapeHtml(localizeBackendText(u.target_item))}</strong><div style="color:var(--ink-mute); font-size:12px;">${escapeHtml(u.slot)}</div></td>
+          <td style="color:var(--ink-soft);">${escapeHtml(localizeBackendText(u.reason))}</td>
+          <td class="num">${priceText}</td>
           <td class="num">
-            <a class="text-link" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">abrir trade2</a>
+            <a class="text-link" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t("abrir trade2"))}</a>
           </td>
         </tr>`;
     })
     .join("");
 
-  const overNote = overBudgetCount > 0 ? `, ${overBudgetCount} fuera de presupuesto` : "";
-  document.getElementById("upgradesTotal").textContent =
-    `Total verificable en presupuesto: ${inBudgetSum.toFixed(1)} exalted (objetos sin datos${overNote} excluidos de la suma).`;
+  const overNote = overBudgetCount > 0
+    ? t(", {{count}} fuera de presupuesto", { count: overBudgetCount })
+    : "";
+  document.getElementById("upgradesTotal").textContent = t(
+    "Total verificable en presupuesto: {{sum}} exalted (objetos sin datos{{overNote}} excluidos de la suma).",
+    { sum: inBudgetSum.toFixed(1), overNote }
+  );
 }
 
 function renderClientEvents(events) {
   const host = document.getElementById("clientLogList");
   if (!events || !events.length) {
-    host.innerHTML = `<div class="quiet-row" style="color:var(--ink-mute);">Sin ruta de Client.txt configurada o sin eventos recientes.</div>`;
+    host.innerHTML = `<div class="quiet-row" style="color:var(--ink-mute);">${escapeHtml(
+      t("Sin ruta de Client.txt configurada o sin eventos recientes.")
+    )}</div>`;
     return;
   }
   host.innerHTML = events
     .map(
       (e) =>
-        `<div class="quiet-row"><strong>${escapeHtml(e.kind)}</strong> ${escapeHtml(e.timestamp)} — ${escapeHtml(e.detail)}</div>`
+        `<div class="quiet-row"><strong>${escapeHtml(e.kind)}</strong> ${escapeHtml(e.timestamp)} — ${escapeHtml(localizeBackendText(e.detail))}</div>`
     )
     .join("");
 }
 
 function renderSkills(skills) {
   document.getElementById("skillsList").innerHTML = skills
-    .map(
-      (sk) =>
-        `<div class="quiet-row"><strong>${escapeHtml(sk.name)}</strong> v${escapeHtml(sk.version)} (${sk.verified ? "SHA-256 verificado" : "sin verificar"}) — herramientas: ${escapeHtml(sk.allowed_tools.join(", "))}</div>`
-    )
+    .map((sk) => {
+      const statusText = sk.verified ? t("SHA-256 verificado") : t("sin verificar");
+      return `<div class="quiet-row"><strong>${escapeHtml(localizeBackendText(sk.name))}</strong> v${escapeHtml(sk.version)} (${escapeHtml(statusText)}) — ${escapeHtml(t("herramientas:"))} ${escapeHtml(sk.allowed_tools.join(", "))}</div>`;
+    })
     .join("");
 }
 
@@ -1857,13 +2192,14 @@ function renderOverlayItems(items) {
   if (!items || !items.length) {
     document.getElementById("itemPicks").innerHTML = "";
     document.getElementById("ovIcon").innerHTML = "";
-    document.getElementById("ovName").textContent = "Sin ítems todavía";
-    document.getElementById("ovType").textContent = "sin dato";
+    document.getElementById("ovName").textContent = t("Sin ítems todavía");
+    document.getElementById("ovType").textContent = t("sin dato");
     const priceEl = document.getElementById("ovPrice");
-    priceEl.textContent = "sin datos";
+    priceEl.textContent = t("sin datos");
     priceEl.classList.add("is-null");
-    document.getElementById("ovMeta").textContent =
-      "Aún no hay precios cargados. Pulsa Actualizar mercado en la vista Mercado.";
+    document.getElementById("ovMeta").textContent = t(
+      "Aún no hay precios cargados. Pulsa Actualizar mercado en la vista Mercado."
+    );
     if (askBtn) {
       askBtn.disabled = true;
       askBtn.classList.remove("btn-primary");
@@ -1902,14 +2238,18 @@ function renderOverlayItems(items) {
   document.getElementById("ovName").textContent = sel.name;
   document.getElementById("ovType").textContent = `${sel.category} (${humanizeState(sel.price.state)})`;
   const priceEl = document.getElementById("ovPrice");
-  priceEl.textContent = isNull ? "sin datos" : `${sel.price.exalted.toFixed(1)} exalted`;
+  priceEl.textContent = isNull ? t("sin datos") : `${sel.price.exalted.toFixed(1)} exalted`;
   priceEl.classList.toggle("is-null", isNull);
   document.getElementById("ovMeta").textContent = isNull
-    ? "cero ofertas verificables — prohibido asumir 0"
-    : `${sel.price.chaos ?? "—"} chaos, ${sel.price.divine ?? "—"} divine (muestra n=${sel.price.sample_size})`;
+    ? t("cero ofertas verificables — prohibido asumir 0")
+    : t("{{chaos}} chaos, {{divine}} divine (muestra n={{n}})", {
+        chaos: sel.price.chaos ?? "—",
+        divine: sel.price.divine ?? "—",
+        n: sel.price.sample_size,
+      });
 }
 
-function renderMarket(data) {
+function renderMarket(data, { keepChart = false } = {}) {
   const demoTag = document.getElementById("marketDemoTag");
   if (demoTag) {
     const items = data.market_items || [];
@@ -1918,15 +2258,17 @@ function renderMarket(data) {
       return src.includes("(live)") || src.includes("en vivo");
     });
     demoTag.textContent = !items.length
-      ? "Sin datos · historial vacío"
+      ? t("Sin datos · historial vacío")
       : hasLive
-      ? "En vivo · historial local"
-      : "Datos locales · historial local";
+      ? t("En vivo · historial local")
+      : t("Datos locales · historial local");
   }
 
   const mBody = document.getElementById("marketBody");
   if (!data.market_items || !data.market_items.length) {
-    mBody.innerHTML = `<tr><td colspan="6" style="color:var(--ink-mute);">Sin ítems todavía. Pulsa "Actualizar mercado" para consultar precios reales.</td></tr>`;
+    mBody.innerHTML = `<tr><td colspan="6" style="color:var(--ink-mute);">${escapeHtml(
+      t("Sin ítems todavía. Pulsa \"Actualizar mercado\" para consultar precios reales.")
+    )}</td></tr>`;
   } else {
     mBody.innerHTML = data.market_items
       .map((it) => {
@@ -1944,16 +2286,21 @@ function renderMarket(data) {
       .join("");
   }
 
-  renderTimeMachineChart(data.time_machine);
+  if (!keepChart) renderTimeMachineChart(data.time_machine);
 
   document.getElementById("arbitrageBody").innerHTML = data.arbitrage_routes
     .map(
       (r) => `
       <div class="quiet-row">
-        <strong>${escapeHtml(r.path)}</strong> (oro ${r.gold_fee}) — ${
+        <strong>${escapeHtml(r.path)}</strong> (${escapeHtml(t("oro {{fee}}", { fee: r.gold_fee }))}) — ${
         r.excluded_reason
-          ? `<span style="color:var(--warn)">${escapeHtml(r.excluded_reason)}</span>`
-          : `+${r.net_profit_pct}% neto (score ${r.opportunity_score})`
+          ? `<span style="color:var(--warn)">${escapeHtml(localizeBackendText(r.excluded_reason))}</span>`
+          : escapeHtml(
+              t("+{{pct}}% neto (score {{score}})", {
+                pct: r.net_profit_pct,
+                score: r.opportunity_score,
+              })
+            )
       }
       </div>`
     )
@@ -1963,7 +2310,7 @@ function renderMarket(data) {
   if (tabsHost) {
     const items = data.market_items || [];
     if (!items.length) {
-      tabsHost.innerHTML = `<span class="league-tag" style="margin-right:8px;">Sin ítems aún</span>`;
+      tabsHost.innerHTML = `<span class="league-tag" style="margin-right:8px;">${escapeHtml(t("Sin ítems aún"))}</span>`;
     } else {
       if (!items.some((it) => it.id === currentTmItem)) currentTmItem = items[0].id;
       tabsHost.innerHTML = items
@@ -1986,14 +2333,22 @@ function renderMarket(data) {
   const a = data.signal_audit;
   document.getElementById("auditSummary").textContent =
     a.total_signals === 0
-      ? "Auditoría de señales: sin señales emitidas todavía (acierto —, retorno mediano —, sin verificar —)."
-      : `Auditoría de señales: ${a.total_signals} emitidas, acierto ${a.win_rate_pct}%, retorno mediano ${a.median_return_pct}%, sin verificar ${a.null_unverifiable_pct}%.`;
+      ? t("Auditoría de señales: sin señales emitidas todavía (acierto —, retorno mediano —, sin verificar —).")
+      : t(
+          "Auditoría de señales: {{signals}} emitidas, acierto {{win}}%, retorno mediano {{median}}%, sin verificar {{nulls}}%.",
+          {
+            signals: a.total_signals,
+            win: a.win_rate_pct,
+            median: a.median_return_pct,
+            nulls: a.null_unverifiable_pct,
+          }
+        );
 
   document.getElementById("sourceHealthBody").innerHTML = data.source_health
     .map(
       (s) => `
       <tr>
-        <td>${escapeHtml(s.source)}${s.last_error ? `<div style="color:var(--ink-mute); font-size:12px;">${escapeHtml(s.last_error)}</div>` : ""}</td>
+        <td>${escapeHtml(s.source)}${s.last_error ? `<div style="color:var(--ink-mute); font-size:12px;">${escapeHtml(localizeBackendText(s.last_error))}</div>` : ""}</td>
         <td>${escapeHtml(s.breaker)}</td>
         <td class="num">${s.available_tokens.toFixed(0)}/${s.effective_cap_80pct}</td>
         <td class="num hide-sm">${s.reported_limit}</td>
@@ -2004,11 +2359,14 @@ function renderMarket(data) {
 }
 
 function renderTimeMachineChart(rawPoints) {
+  lastTimeMachineSeries = rawPoints || null;
   const svg = document.getElementById("timeMachineSvg");
   if (!rawPoints || !rawPoints.length) {
     svg.innerHTML = `
       <rect x="24" y="24" width="632" height="172" fill="rgba(225,29,72,0.05)" stroke="var(--line-strong)" stroke-dasharray="4 4"/>
-      <text x="340" y="114" text-anchor="middle" fill="var(--ink-mute)" font-size="13">sin datos históricos para este ítem</text>`;
+      <text x="340" y="114" text-anchor="middle" fill="var(--ink-mute)" font-size="13">${escapeHtml(
+        t("sin datos históricos para este ítem")
+      )}</text>`;
     return;
   }
 
@@ -2025,7 +2383,9 @@ function renderTimeMachineChart(rawPoints) {
   if (!vals.length) {
     svg.innerHTML = `
       <rect x="24" y="24" width="${W - 48}" height="${H - 48}" fill="rgba(251,191,36,0.07)" stroke="var(--warn)" stroke-dasharray="4 4"/>
-      <text x="${W / 2}" y="${H / 2 + 4}" text-anchor="middle" fill="var(--warn)" font-size="13">sin datos verificables (prohibido bajar a 0)</text>`;
+      <text x="${W / 2}" y="${H / 2 + 4}" text-anchor="middle" fill="var(--warn)" font-size="13">${escapeHtml(
+        t("sin datos verificables (prohibido bajar a 0)")
+      )}</text>`;
     return;
   }
 
@@ -2070,7 +2430,9 @@ function renderTimeMachineChart(rawPoints) {
     if (p.display_value === null || p.display_value === undefined) {
       flush();
       out.push(`<rect x="${(x - 22).toFixed(1)}" y="${padT}" width="44" height="${H - padT - padB}" fill="rgba(225,29,72,0.06)" stroke="var(--warn)" stroke-dasharray="4 4" />`);
-      out.push(`<text x="${x.toFixed(1)}" y="${((padT + H - padB) / 2 + 4).toFixed(1)}" text-anchor="middle" fill="var(--warn)" font-size="12">n/d</text>`);
+      out.push(`<text x="${x.toFixed(1)}" y="${((padT + H - padB) / 2 + 4).toFixed(1)}" text-anchor="middle" fill="var(--warn)" font-size="12">${escapeHtml(
+        t("n/d")
+      )}</text>`);
     } else {
       const y = yFor(p.display_value);
       if (showMadBand && FEATURES.timeMachineMadBand && p.display_mad != null) {
@@ -2095,7 +2457,7 @@ async function loadAndDrawTimeMachine(itemId) {
     const series = await atlasBridge.getTimeMachine(itemId);
     renderTimeMachineChart(series);
   } catch (err) {
-    document.getElementById("chartNote").textContent = err.message;
+    document.getElementById("chartNote").textContent = localizeBackendText(err.message);
   }
 }
 
@@ -2106,8 +2468,13 @@ function handleSessionEnvelope(env, opts = {}) {
   switch (ev.type) {
     case "mission_started":
       document.getElementById("userPrompt").textContent = ev.prompt || "";
-      document.getElementById("cursorStatus").textContent =
-        `en curso · ${ev.provider_name || "Gremio"} (${ev.model || ""})`;
+      document.getElementById("cursorStatus").textContent = t(
+        "en curso · {{provider}} ({{model}})",
+        {
+          provider: ev.provider_name ? localizeBackendText(ev.provider_name) : t("Gremio"),
+          model: localizeBackendText(ev.model || ""),
+        }
+      );
       break;
     case "specialist_delegated":
       upsertCardEntry(`handoff-${env.seq}`, "specialist_delegation", ev);
@@ -2129,7 +2496,7 @@ function handleSessionEnvelope(env, opts = {}) {
     }
     case "token_delta":
       streamBuffer += ev.text || "";
-      pendingStreamText = streamBuffer;
+      pendingStreamText = localizeBackendText(streamBuffer);
       scheduleStreamFlush();
       break;
     case "deliverables_ready":
@@ -2153,7 +2520,9 @@ function handleSessionEnvelope(env, opts = {}) {
         });
         setThinking(false);
         setStreamingControls(false);
-        document.getElementById("cursorStatus").textContent = "pendiente de aprobación (Enter aprobar · Esc denegar)";
+        document.getElementById("cursorStatus").textContent = t(
+          "pendiente de aprobación (Enter aprobar · Esc denegar)"
+        );
         atlasBridge
           .getSnapshot()
           .then((fresh) => {
@@ -2191,16 +2560,20 @@ function handleSessionEnvelope(env, opts = {}) {
     }
     case "mission_completed":
       if (ev.answer_summary) {
-        pendingStreamText = ev.answer_summary;
+        pendingStreamText = localizeBackendText(ev.answer_summary);
         scheduleStreamFlush();
       }
-      document.getElementById("cursorStatus").textContent =
-        `${humanizeState(ev.state)} (${ev.retries ?? 0}/3 vetos del guardián)`;
+      document.getElementById("cursorStatus").textContent = t(
+        "{{state}} ({{retries}}/3 vetos del guardián)",
+        { state: humanizeState(ev.state), retries: ev.retries ?? 0 }
+      );
       finishStream();
       atlasBridge.getSnapshot().then(renderSnapshot).catch(() => {});
       break;
     case "mission_failed":
-      pendingStreamText = `Error en misión: ${ev.error?.message || "desconocido"}`;
+      pendingStreamText = t("Error en misión: {{message}}", {
+        message: localizeBackendText(ev.error?.message || t("desconocido")),
+      });
       scheduleStreamFlush();
       finishStream();
       break;
@@ -2225,7 +2598,7 @@ async function launchMission(prompt, simulateFlaw) {
   switchView("mago");
   clearStreamCards();
   streamBuffer = "";
-  pendingStreamText = "Conectando con El Gremio...";
+  pendingStreamText = t("Conectando con El Gremio...");
   scheduleStreamFlush();
   setThinking(true);
   setStreamingControls(true);
@@ -2247,7 +2620,10 @@ async function launchMission(prompt, simulateFlaw) {
       const res = await atlasBridge.runMission(prompt, simulateFlaw);
       renderMission(res);
     } catch (inner) {
-      document.getElementById("replyText").textContent = `Error ejecutando El Gremio: ${inner.message || err.message}`;
+      document.getElementById("replyText").textContent = t(
+        "Error ejecutando El Gremio: {{message}}",
+        { message: localizeBackendText(inner.message || err.message) }
+      );
     } finally {
       finishStream();
     }
@@ -2466,7 +2842,7 @@ function wireControls() {
   // Setup wizard flow controls
   const runDetectPaths = async (noteId) => {
     const noteEl = document.getElementById(noteId);
-    if (noteEl) noteEl.textContent = "Buscando rutas de Path of Exile 2...";
+    if (noteEl) noteEl.textContent = t("Buscando rutas de Path of Exile 2...");
     try {
       const det = await atlasBridge.detectPaths();
       const foundParts = [];
@@ -2474,7 +2850,7 @@ function wireControls() {
         const el = document.getElementById("setupInstallPath");
         if (el) el.value = det.poe2_install_path;
         setPathBadge("statusInstallPath", true, det.poe2_install_path);
-        foundParts.push("instalación");
+        foundParts.push(t("instalación"));
       }
       if (det.client_txt_path) {
         const el = document.getElementById("setupClientTxtPath");
@@ -2486,16 +2862,21 @@ function wireControls() {
         const el = document.getElementById("setupFilterPath");
         if (el && !el.value.trim()) el.value = det.filter_path;
         setPathBadge("statusFilterPath", Boolean(det.filter_path), det.filter_path);
-        foundParts.push("filtro");
+        foundParts.push(t("filtro"));
       }
       if (noteEl) {
         noteEl.textContent = foundParts.length
-          ? `Detectado: ${foundParts.join(", ")}. Puedes ajustar cualquier ruta manualmente.`
-          : `No se detectó instalación automática (${det.checked_locations?.length || 0} ubicaciones revisadas). Escribe la ruta manualmente si lo deseas.`;
+          ? t("Detectado: {{parts}}. Puedes ajustar cualquier ruta manualmente.", {
+              parts: foundParts.join(", "),
+            })
+          : t(
+              "No se detectó instalación automática ({{count}} ubicaciones revisadas). Escribe la ruta manualmente si lo deseas.",
+              { count: det.checked_locations?.length || 0 }
+            );
       }
       return det;
     } catch (err) {
-      if (noteEl) noteEl.textContent = err.message;
+      if (noteEl) noteEl.textContent = localizeBackendText(err.message);
       return null;
     }
   };
@@ -2592,7 +2973,14 @@ function wireControls() {
       if (noteEl) {
         setStatusNote(
           noteEl,
-          `PoB2 decodificado (sin guardar aún): ${preview.name} (${pendingCharMeta.slots.length} ítems, ${pendingCharMeta.gems.length} gemas). Confirma en el paso 3.`,
+          t(
+            "PoB2 decodificado (sin guardar aún): {{name}} ({{items}}, {{gems}}). Confirma en el paso 3.",
+            {
+              name: preview.name,
+              items: t("{{count}} ítems", { count: pendingCharMeta.slots.length }),
+              gems: t("{{count}} gemas", { count: pendingCharMeta.gems.length }),
+            }
+          ),
           false
         );
       }
@@ -2631,7 +3019,7 @@ function wireControls() {
       renderSnapshot(updated);
       switchView("mago");
     } catch (err) {
-      errEl.textContent = err.message;
+      errEl.textContent = localizeBackendText(err.message);
     } finally {
       btn.disabled = false;
     }
@@ -2654,7 +3042,7 @@ function wireControls() {
       try {
         renderSnapshot(await atlasBridge.selectActiveModel(providerId, model));
       } catch (err) {
-        document.getElementById("cursorStatus").textContent = err.message;
+        document.getElementById("cursorStatus").textContent = localizeBackendText(err.message);
       }
     });
   }
@@ -2716,9 +3104,12 @@ function wireControls() {
         });
         renderSnapshot(updated);
         resetProviderForm();
-        noteEl.textContent = `Proveedor "${name}" guardado y disponible en la selección de modelos.`;
+        noteEl.textContent = t(
+          "Proveedor \"{{name}}\" guardado y disponible en la selección de modelos.",
+          { name }
+        );
       } catch (err) {
-        noteEl.textContent = err.message;
+        noteEl.textContent = localizeBackendText(err.message);
       }
     });
   }
@@ -2734,7 +3125,7 @@ function wireControls() {
       const apiKeyRaw = document.getElementById("provApiKey").value.trim();
 
       probeBtn.disabled = true;
-      noteEl.textContent = "Probando conexión...";
+      noteEl.textContent = t("Probando conexión...");
       try {
         const res = await atlasBridge.probeAiProvider({
           provider_id: provId,
@@ -2751,7 +3142,7 @@ function wireControls() {
           : "";
         setStatusNote(
           noteEl,
-          res.ok ? `${res.message}${preview}` : humanizeError(res.message, "probe"),
+          res.ok ? `${localizeBackendText(res.message)}${preview}` : humanizeError(res.message, "probe"),
           !res.ok
         );
       } catch (err) {
@@ -2794,7 +3185,7 @@ function wireControls() {
     themeBtn.addEventListener("click", () => {
       const inst = document.body.classList.toggle("theme-instrument");
       themeBtn.classList.toggle("active", inst);
-      themeBtn.textContent = inst ? "Tema: Panel" : "Tema: Ruby";
+      updateThemeButtonLabel();
       syncOverlayThemes(inst);
       if (reducedMotionQuery.matches) renderLavaFrame(performance.now());
     });
@@ -2803,7 +3194,7 @@ function wireControls() {
   document.getElementById("btnGoFiltro").addEventListener("click", () => switchView("filtro"));
   document.getElementById("btnGoMejoras").addEventListener("click", () => switchView("mejoras"));
   document.getElementById("btnRunVeto").addEventListener("click", () =>
-    launchMission("Probar veto del guardián ante conversión NULL a 0", true)
+    launchMission(t("Probar veto del guardián ante conversión NULL a 0"), true)
   );
 
   document.getElementById("btnApply").addEventListener("click", async () => {
@@ -2814,7 +3205,7 @@ function wireControls() {
       const fresh = await atlasBridge.getSnapshot();
       renderSnapshot(fresh);
     } catch (err) {
-      document.getElementById("applyNote").textContent = err.message;
+      document.getElementById("applyNote").textContent = localizeBackendText(err.message);
       btn.disabled = false;
     }
   });
@@ -2830,7 +3221,7 @@ function wireControls() {
         snapshot = fresh;
         renderSetupSummaryCard(fresh);
       } catch (err) {
-        document.getElementById("applyNote").textContent = err.message;
+        document.getElementById("applyNote").textContent = localizeBackendText(err.message);
         rb.disabled = false;
       }
     });
@@ -2845,21 +3236,28 @@ function wireControls() {
   document.getElementById("ovAskMago").addEventListener("click", () => {
     const sel = snapshot?.market_items?.find((m) => m.id === selectedItemId);
     if (!sel) return;
-    launchMission(`Evalúa ${sel.name} y ajusta mi filtro respetando sin datos`, false);
+    launchMission(
+      t("Evalúa {{name}} y ajusta mi filtro respetando sin datos", { name: sel.name }),
+      false
+    );
   });
   document.getElementById("ovGoMarket").addEventListener("click", () => switchView("mercado"));
 
   document.getElementById("btnOpenModeA").addEventListener("click", async () => {
     const res = await atlasBridge.toggleWindow("overlay-card", true);
-    document.getElementById("platformNote").textContent = res.preview
-      ? "Modo A activo en vista previa (en Tauri abre la ventana flotante overlay-card)."
-      : "Ventana overlay-card mostrada.";
+    setPlatformNote(
+      res.preview
+        ? "Modo A activo en vista previa (en Tauri abre la ventana flotante overlay-card)."
+        : "Ventana overlay-card mostrada."
+    );
   });
   document.getElementById("btnOpenModeB").addEventListener("click", async () => {
     const res = await atlasBridge.toggleWindow("overlay-hud", true);
-    document.getElementById("platformNote").textContent = res.preview
-      ? "Modo B activo en vista previa (en Tauri abre la ventana overlay-hud)."
-      : "Ventana overlay-hud mostrada.";
+    setPlatformNote(
+      res.preview
+        ? "Modo B activo en vista previa (en Tauri abre la ventana overlay-hud)."
+        : "Ventana overlay-hud mostrada."
+    );
   });
 
   document.querySelectorAll("[data-tm-item]").forEach((btn) => {
@@ -2893,8 +3291,9 @@ function wireControls() {
     const btn = document.getElementById("btnRefreshMarket");
     const noteEl = document.getElementById("refreshMarketNote");
     btn.disabled = true;
-    btn.textContent = "Actualizando...";
-    if (noteEl) noteEl.textContent = "Consultando poe.ninja...";
+    btn.textContent = t("Actualizando...");
+    lastMarketRefreshState = { kind: "key", key: "Consultando poe.ninja...", vars: null, isError: false };
+    if (noteEl) noteEl.textContent = t("Consultando poe.ninja...");
     try {
       const updated = await atlasBridge.refreshMarket();
       renderSnapshot(updated);
@@ -2906,13 +3305,34 @@ function wireControls() {
           (s.source || "").toLowerCase().includes("poe.ninja")
         );
         const count = (updated.market_items || []).length;
-        const unitLabel = count === 1 ? "ítem" : "ítems";
+        const itemsLabel = count === 1 ? t("1 ítem") : t("{{count}} ítems", { count });
         if (count > 0 && eco?.freshness === "FRESH") {
-          setStatusNote(noteEl, `Actualizado (${count} ${unitLabel} · ${eco.latency_ms ?? "—"}ms).`, false);
+          const latency = eco.latency_ms ?? "—";
+          lastMarketRefreshState = {
+            kind: "items",
+            key: "Actualizado ({{items}} · {{latency}}ms).",
+            count,
+            latency,
+          };
+          setStatusNote(
+            noteEl,
+            t("Actualizado ({{items}} · {{latency}}ms).", {
+              items: itemsLabel,
+              latency,
+            }),
+            false
+          );
         } else if (eco?.last_error) {
+          lastMarketRefreshState = { kind: "error", raw: eco.last_error };
           setStatusNote(noteEl, humanizeError(eco.last_error, "market"), true);
         } else {
-          setStatusNote(noteEl, `Completado (${count} ${unitLabel}).`, false);
+          lastMarketRefreshState = {
+            kind: "items",
+            key: "Completado ({{items}}).",
+            count,
+            latency: "—",
+          };
+          setStatusNote(noteEl, t("Completado ({{items}}).", { items: itemsLabel }), false);
         }
       }
       ["iframeOverlayCard", "iframeOverlayHud"].forEach((id) => {
@@ -2922,10 +3342,10 @@ function wireControls() {
         }
       });
     } catch (err) {
-      document.getElementById("auditSummary").textContent = err.message;
+      document.getElementById("auditSummary").textContent = localizeBackendText(err.message);
     } finally {
       btn.disabled = false;
-      btn.textContent = "Actualizar mercado";
+      btn.textContent = t("Actualizar mercado");
     }
   });
 
@@ -2945,15 +3365,17 @@ function wireControls() {
       const budgetRaw = document.getElementById("inputBudgetEx").value.trim();
       const chaosRaw = document.getElementById("inputResChaos").value.trim();
       if (budgetRaw === "") {
-        document.getElementById("upgradesTotal").textContent =
-          "Error guardando perfil: Presupuesto Exalted es obligatorio.";
+        document.getElementById("upgradesTotal").textContent = t(
+          "Error guardando perfil: Presupuesto Exalted es obligatorio."
+        );
         return;
       }
       const budget = Number(budgetRaw);
       const resChaos = chaosRaw === "" ? null : Number(chaosRaw);
       if (!Number.isFinite(budget) || (resChaos !== null && !Number.isFinite(resChaos))) {
-        document.getElementById("upgradesTotal").textContent =
-          "Error guardando perfil: Ingresa valores numéricos válidos.";
+        document.getElementById("upgradesTotal").textContent = t(
+          "Error guardando perfil: Ingresa valores numéricos válidos."
+        );
         return;
       }
       try {
@@ -2961,7 +3383,10 @@ function wireControls() {
         const updated = await atlasBridge.getSnapshot();
         renderSnapshot(updated);
       } catch (err) {
-        document.getElementById("upgradesTotal").textContent = `Error guardando perfil: ${err.message}`;
+        document.getElementById("upgradesTotal").textContent = t(
+          "Error guardando perfil: {{message}}",
+          { message: localizeBackendText(err.message) }
+        );
       }
     });
   }
@@ -2974,10 +3399,18 @@ function wireControls() {
       const updated = await atlasBridge.importPob2(importRaw?.value || "");
       renderSnapshot(updated);
       if (importNote) {
-        importNote.textContent = `PoB2 importado: ${updated.character.name} (${updated.character.slots.length} ítems, ${updated.character.gems.length} gemas, origen: ${updated.character.source_origin}).`;
+        importNote.textContent = t(
+          "PoB2 importado: {{name}} ({{items}}, {{gems}}, origen: {{origin}}).",
+          {
+            name: updated.character.name,
+            items: t("{{count}} ítems", { count: updated.character.slots.length }),
+            gems: t("{{count}} gemas", { count: updated.character.gems.length }),
+            origin: updated.character.source_origin,
+          }
+        );
       }
     } catch (err) {
-      if (importNote) importNote.textContent = err.message;
+      if (importNote) importNote.textContent = localizeBackendText(err.message);
     }
   });
   document.getElementById("btnImportClipboard")?.addEventListener("click", async () => {
@@ -2985,10 +3418,13 @@ function wireControls() {
       const updated = await atlasBridge.importClipboard(importRaw?.value || "");
       renderSnapshot(updated);
       if (importNote) {
-        importNote.textContent = `Portapapeles aplicado (origen: ${updated.character.source_origin}). Campos no observados quedan sin dato.`;
+        importNote.textContent = t(
+          "Portapapeles aplicado (origen: {{origin}}). Campos no observados quedan sin dato.",
+          { origin: updated.character.source_origin }
+        );
       }
     } catch (err) {
-      if (importNote) importNote.textContent = err.message;
+      if (importNote) importNote.textContent = localizeBackendText(err.message);
     }
   });
   document.getElementById("btnSyncClientLog")?.addEventListener("click", async () => {
@@ -2996,10 +3432,16 @@ function wireControls() {
       const updated = await atlasBridge.syncClientLogCharacter();
       renderSnapshot(updated);
       if (importNote) {
-        importNote.textContent = `Sincronizado con Client.txt: zona "${updated.character.area_tier}", nivel ${updated.character.level ?? "—"}.`;
+        importNote.textContent = t(
+          "Sincronizado con Client.txt: zona \"{{area}}\", nivel {{level}}.",
+          {
+            area: updated.character.area_tier,
+            level: updated.character.level ?? "—",
+          }
+        );
       }
     } catch (err) {
-      if (importNote) importNote.textContent = err.message;
+      if (importNote) importNote.textContent = localizeBackendText(err.message);
     }
   });
 
@@ -3013,17 +3455,17 @@ function wireControls() {
         { type: "open-atlas:refresh" },
         window.location.origin
       );
-      if (modeBNote) modeBNote.textContent = updated.platform.mode_b_capture_rule;
+      if (modeBNote) modeBNote.textContent = platformText(updated.platform.mode_b_capture_rule);
     } catch (err) {
-      if (modeBNote) modeBNote.textContent = err.message;
+      if (modeBNote) modeBNote.textContent = localizeBackendText(err.message);
     }
   });
   document.getElementById("btnModeBCapture")?.addEventListener("click", async () => {
     try {
       const ack = await atlasBridge.triggerModeBCapture(true);
-      if (modeBNote) modeBNote.textContent = ack.message;
+      if (modeBNote) modeBNote.textContent = localizeBackendText(ack.message);
     } catch (err) {
-      if (modeBNote) modeBNote.textContent = err.message;
+      if (modeBNote) modeBNote.textContent = localizeBackendText(err.message);
     }
   });
 
@@ -3033,34 +3475,45 @@ function wireControls() {
     try {
       const view = await atlasBridge.startClerkLogin(false);
       if (clerkNote) {
-        clerkNote.textContent = `Handoff PKCE generado. Abrir en navegador externo: ${view.pending_login_url} (redirect: ${view.redirect_uri})`;
+        clerkNote.textContent = t(
+          "Handoff PKCE generado. Abrir en navegador externo: {{url}} (redirect: {{redirect}})",
+          { url: view.pending_login_url, redirect: view.redirect_uri }
+        );
       }
     } catch (err) {
-      if (clerkNote) clerkNote.textContent = err.message;
+      if (clerkNote) clerkNote.textContent = localizeBackendText(err.message);
     }
   });
   document.getElementById("btnClerkLogout")?.addEventListener("click", async () => {
     try {
       renderSnapshot(await atlasBridge.logoutClerk());
-      if (clerkNote) clerkNote.textContent = "Sesión Clerk cerrada y tokens eliminados de la bóveda SO.";
+      if (clerkNote) {
+        clerkNote.textContent = t(
+          "Sesión Clerk cerrada y tokens eliminados de la bóveda SO."
+        );
+      }
     } catch (err) {
-      if (clerkNote) clerkNote.textContent = err.message;
+      if (clerkNote) clerkNote.textContent = localizeBackendText(err.message);
     }
   });
   document.getElementById("btnBillingLocal")?.addEventListener("click", async () => {
     try {
       renderSnapshot(await atlasBridge.setBillingMode("local"));
-      if (clerkNote) clerkNote.textContent = "Modo Local / BYOK ($0) activo.";
+      if (clerkNote) clerkNote.textContent = t("Modo Local / BYOK ($0) activo.");
     } catch (err) {
-      if (clerkNote) clerkNote.textContent = err.message;
+      if (clerkNote) clerkNote.textContent = localizeBackendText(err.message);
     }
   });
   document.getElementById("btnBillingCredits")?.addEventListener("click", async () => {
     try {
       renderSnapshot(await atlasBridge.setBillingMode("cloud_credits"));
-      if (clerkNote) clerkNote.textContent = "Modo Cloud Credits seleccionado (requiere sesión Clerk).";
+      if (clerkNote) {
+        clerkNote.textContent = t(
+          "Modo Cloud Credits seleccionado (requiere sesión Clerk)."
+        );
+      }
     } catch (err) {
-      if (clerkNote) clerkNote.textContent = err.message;
+      if (clerkNote) clerkNote.textContent = localizeBackendText(err.message);
     }
   });
 
@@ -3072,7 +3525,7 @@ function wireControls() {
     try {
       renderSnapshot(await atlasBridge.setGggOAuthFlag(Boolean(e.target.checked)));
     } catch (err) {
-      if (gggNote) gggNote.textContent = err.message;
+      if (gggNote) gggNote.textContent = localizeBackendText(err.message);
     }
   });
   document.getElementById("btnSaveGggConfig")?.addEventListener("click", async () => {
@@ -3080,34 +3533,48 @@ function wireControls() {
       const cid = document.getElementById("gggClientId")?.value || "";
       const email = document.getElementById("gggContactEmail")?.value || "";
       renderSnapshot(await atlasBridge.updateGggOAuthConfig(cid, email, selectedGggScopes()));
-      if (gggNote) gggNote.textContent = "Configuración Public Client guardada (sin client_secret).";
+      if (gggNote) {
+        gggNote.textContent = t(
+          "Configuración Public Client guardada (sin client_secret)."
+        );
+      }
     } catch (err) {
-      if (gggNote) gggNote.textContent = err.message;
+      if (gggNote) gggNote.textContent = localizeBackendText(err.message);
     }
   });
   document.getElementById("btnStartGggOAuth")?.addEventListener("click", async () => {
     try {
       const view = await atlasBridge.startGggOAuthLogin();
       if (gggNote) {
-        gggNote.textContent = `PKCE S256 preparado. Redirect efímero: ${view.ephemeral_redirect_uri}. Authorize URL: ${view.pending_authorize_url}`;
+        gggNote.textContent = t(
+          "PKCE S256 preparado. Redirect efímero: {{redirect}}. Authorize URL: {{url}}",
+          {
+            redirect: view.ephemeral_redirect_uri,
+            url: view.pending_authorize_url,
+          }
+        );
       }
     } catch (err) {
-      if (gggNote) gggNote.textContent = err.message;
+      if (gggNote) gggNote.textContent = localizeBackendText(err.message);
     }
   });
   document.getElementById("btnLogoutGggOAuth")?.addEventListener("click", async () => {
     try {
       renderSnapshot(await atlasBridge.logoutGggOAuth());
-      if (gggNote) gggNote.textContent = "Sesión GGG desconectada y tokens borrados de la bóveda SO.";
+      if (gggNote) {
+        gggNote.textContent = t(
+          "Sesión GGG desconectada y tokens borrados de la bóveda SO."
+        );
+      }
     } catch (err) {
-      if (gggNote) gggNote.textContent = err.message;
+      if (gggNote) gggNote.textContent = localizeBackendText(err.message);
     }
   });
 
   document.querySelectorAll("[data-starter-prompt]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const q = btn.dataset.starterPrompt;
-      if (q) launchMission(q, false);
+      if (q) launchMission(t(q), false);
     });
   });
 
@@ -3147,7 +3614,7 @@ function wireControls() {
       renderSnapshot(fresh);
     } catch (err) {
       if (btn) btn.disabled = false;
-      document.getElementById("applyNote").textContent = err.message;
+      document.getElementById("applyNote").textContent = localizeBackendText(err.message);
     }
   });
 
@@ -3156,9 +3623,9 @@ function wireControls() {
     if (!activeStreamSessionId) return;
     try {
       await atlasBridge.cancelMission(activeStreamSessionId);
-      document.getElementById("cursorStatus").textContent = "Cancelación solicitada...";
+      document.getElementById("cursorStatus").textContent = t("Cancelación solicitada...");
     } catch (err) {
-      document.getElementById("cursorStatus").textContent = err.message;
+      document.getElementById("cursorStatus").textContent = localizeBackendText(err.message);
     }
   });
 
@@ -3189,7 +3656,7 @@ function wireControls() {
     const open = Boolean(hitlEditor?.hidden);
     if (bar) bar.classList.toggle("editing", open);
     if (btnAllow) btnAllow.hidden = open;
-    if (btnModToggle) btnModToggle.textContent = open ? "Cancelar edición" : "Modificar";
+    if (btnModToggle) btnModToggle.textContent = open ? t("Cancelar edición") : t("Modificar");
     if (hitlEditor) {
       hitlEditor.hidden = !open;
       const stagedContent =
@@ -3237,7 +3704,7 @@ function wireControls() {
   const cgBanner = document.getElementById("closeGuardBanner");
   const cgText = document.getElementById("closeGuardText");
   atlasBridge.onCloseGuardPrompt((info) => {
-    if (cgText && info.reason) cgText.textContent = info.reason;
+    if (cgText && info.reason) cgText.textContent = localizeBackendText(info.reason);
     if (cgBanner) cgBanner.hidden = false;
   });
   document.getElementById("btnCloseGuardStay")?.addEventListener("click", () => {
@@ -3254,6 +3721,8 @@ function wireControls() {
   });
 }
 
+wireLanguageSwitcher();
+onLanguageChange(() => refreshLanguageUI());
 wireControls();
 startLavaLoop();
 
@@ -3263,9 +3732,20 @@ startLavaLoop();
     renderSnapshot(snap);
     if (FEATURES.libraryAndRollback) {
       const facts = await atlasBridge.getLibraryFacts();
-      renderLibraryPanel(document.getElementById("libraryList"), facts);
+      lastLibraryFacts = facts;
+      renderLibraryPanel(
+        document.getElementById("libraryList"),
+        facts.map((f) => ({
+          ...f,
+          domain: t(f.domain),
+          rule: localizeBackendText(t(f.rule)),
+        }))
+      );
     }
   } catch (err) {
-    document.getElementById("replyText").textContent = `No se pudo iniciar el núcleo Rust: ${err.message}`;
+    document.getElementById("replyText").textContent = t(
+      "No se pudo iniciar el núcleo Rust: {{message}}",
+      { message: localizeBackendText(err.message) }
+    );
   }
 })();

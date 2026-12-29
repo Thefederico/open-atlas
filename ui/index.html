@@ -15,6 +15,10 @@
     <div class="mode-inline" role="group" aria-label="Apariencia">
       <button type="button" class="mode-link theme-pill" id="modeTheme" aria-label="Cambiar tema visual">Tema: Ruby</button>
     </div>
+    <div class="mode-inline language-switch" role="group" aria-label="Idioma">
+      <button type="button" class="mode-link" data-lang="es" aria-pressed="false">ES</button>
+      <button type="button" class="mode-link" data-lang="en" aria-pressed="false">EN</button>
+    </div>
   </div>
   <div class="league-tag" id="modeHint">cargando núcleo Rust...</div>
 </header>
@@ -209,7 +213,7 @@
         <details class="quiet-details">
           <summary>Vista integrada de overlays A y B</summary>
           <div class="overlay-iframes-grid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:16px; align-items:start; padding-top:12px;">
-            <iframe id="iframeOverlayCard" src="./overlay-card.html" title="Overlay Modo A" style="width:100%; height:320px; border:1px solid var(--line); background:var(--bg);"></iframe>
+            <iframe id="iframeOverlayCard" src="./overlay-card.html" title="Overlay Modo A" style="width:100%; height:360px; border:1px solid var(--line); background:var(--bg);"></iframe>
             <iframe id="iframeOverlayHud" src="./overlay-hud.html" title="Overlay Modo B" style="width:100%; height:156px; border:1px solid var(--line); background:var(--bg);"></iframe>
           </div>
         </details>
@@ -719,7 +723,7 @@
   </div>
 
   <div class="ggg-disclaimer">
-    This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
+    Este producto no está afiliado ni respaldado por Grinding Gear Games de ninguna manera.
   </div>
 
   <div class="dither-floor" aria-hidden="true">
@@ -727,6 +731,7 @@
   </div>
 </footer>
 
+<script src="./vendor/i18next.min.js"></script>
 <script type="module" src="./app.js"></script>
 </body>
 </html>

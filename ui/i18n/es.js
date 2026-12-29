@@ -1,0 +1,20 @@
+// Spanish overrides for keys that are not already Spanish source strings.
+export default {
+  "unconfigured": "sin configurar",
+  "campaign": "campaña",
+  "resistances": "resistencias",
+  "economy": "economía",
+  "gems": "gemas",
+  "defenses": "defensas",
+  "ilvl": "ilvl",
+  "ggg_api": "API GGG",
+  "filter": "filtro",
+  "PoE 2 v1.0 has 6 full Acts (Area Level 1-64); Cruel and Interludes were removed.": "PoE 2 v1.0 tiene 6 actos completos (nivel de zona 1-64); Cruel e Interludios fueron eliminados.",
+  "Maps (T1+, Area Level 65+) apply -60% elemental penalty (135% total needed for 75% cap). Chaos target: 40-50% at T6, 75% at T11+.": "Los mapas (T1+, nivel de zona 65+) aplican -60% de penalización elemental (135% total necesario para llegar a 75%). Objetivo de Caos: 40-50% en T6, 75% en T11+.",
+  "Exalted Orb is the Early/Mid base currency; Divine Orb is Endgame store of value. Static live ratios are SIN_DATOS until fetched.": "Exalted Orb es la divisa base en Early/Mid; Divine Orb es reserva de valor en Endgame. Los ratios en vivo son SIN_DATOS hasta consultarlos.",
+  "2-5 support sockets live on active Skill Gems (Jeweller's Orbs). Armour/weapon sockets hold Runes and Soul Cores only.": "Los 2-5 engarces de soporte viven en las gemas de habilidad activas (Jeweller's Orbs). Armaduras y armas solo aceptan Runas y Soul Cores.",
+  "Chaos deals 2x damage to Energy Shield (does NOT bypass ES); Bleeding bypasses ES without Chaos Inoculation. Base Block cap is 50%.": "El daño de Caos inflige 2x al Energy Shield (NO atraviesa el ES); el Sangrado atraviesa el ES sin Chaos Inoculation. El tope base de Bloqueo es 50%.",
+  "Boots ilvl 71 optimizes T2 Ele Res crafting; ilvl 81 covers Caster/Chaos T1; ilvl 82 covers Phys/MS/Ele T1.": "Botas ilvl 71 optimizan el crafteo de Res. Elemental T2; ilvl 81 cubre Caster/Caos T1; ilvl 82 cubre Físico/Velocidad/Elemental T1.",
+  "realm=poe2 has NO account:stashes, NO account:league_accounts, and NO Public Stash River API. Max 1 read per manual keypress.": "realm=poe2 NO tiene account:stashes, NO tiene account:league_accounts ni Public Stash River API. Máximo 1 lectura por pulsación manual.",
+  "PoE 2 filters use Show/Hide, Rarity, Waystones, UnidentifiedItemTier, Gold. Items with SIN_DATOS/NULL must NEVER be hidden.": "Los filtros de PoE 2 usan Show/Hide, Rarity, Waystones, UnidentifiedItemTier y Gold. Los ítems con SIN_DATOS/NULL jamás deben ocultarse.",
+};

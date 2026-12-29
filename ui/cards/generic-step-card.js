@@ -1,5 +1,7 @@
 // GenericStepCard — safe default fallback card for any tool or step event.
 
+import { localizeBackendText, t } from "../i18n/index.js";
+
 function esc(s) {
   return String(s ?? "")
     .replace(/&/g, "&amp;")
@@ -19,9 +21,9 @@ function compactText(s, max = 72) {
 
 export function renderGenericStepCard(entry, density = "standard") {
   const step = entry.step || entry;
-  const role = String(step.role || "gremio");
+  const role = t(String(step.role || "gremio"));
   const action = String(step.action || "paso");
-  const summary = String(step.summary || "");
+  const summary = localizeBackendText(step.summary || "");
   const status = String(step.data_status || "NULL");
   const vetoed = Boolean(step.vetoed);
 
@@ -31,28 +33,34 @@ export function renderGenericStepCard(entry, density = "standard") {
   el.dataset.density = density;
 
   const badge = vetoed
-    ? "veto"
+    ? t("veto")
     : status === "FRESH"
-      ? "verificado"
+      ? t("verificado")
       : status === "STALE"
-        ? "desactualizado"
+        ? t("desactualizado")
         : status === "LOW_LIQUIDITY"
-          ? "baja liquidez"
-          : "sin dato";
+          ? t("baja liquidez")
+          : t("sin dato");
 
   const statusLabel =
     status === "FRESH"
-      ? "verificado"
+      ? t("verificado")
       : status === "STALE"
-        ? "desactualizado"
+        ? t("desactualizado")
         : status === "LOW_LIQUIDITY"
-          ? "baja liquidez"
-          : "sin dato";
+          ? t("baja liquidez")
+          : t("sin dato");
   const detailHtml =
     density === "compact"
       ? `<span class="oa-card-summary oa-card-summary-clip" title="${esc(summary)}">${esc(compactText(summary, 74))}</span>`
       : density === "verbose"
-        ? `<span class="oa-card-summary">${esc(summary)}</span><span class="oa-card-meta">${esc(action)} · privilegio: ${esc(step.privilege || "read_only")} · estado: ${esc(statusLabel)}</span>`
+        ? `<span class="oa-card-summary">${esc(summary)}</span><span class="oa-card-meta">${esc(
+            t("{{action}} · privilegio: {{privilege}} · estado: {{status}}", {
+              action,
+              privilege: step.privilege || "read_only",
+              status: statusLabel,
+            })
+          )}</span>`
         : `<span class="oa-card-summary">${esc(summary)}</span>`;
 
   el.innerHTML = `<span class="role">${esc(role)}</span><div class="oa-card-body">${detailHtml}</div><span class="status">${esc(badge)}</span>`;
